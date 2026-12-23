@@ -31,11 +31,23 @@ export function firstRunSyncReadinessKey(profileId: string | null, snapshot: Syn
 }
 
 /** Read through the existing domain stores; never import or write remote data here. */
+export interface FirstRunSyncHoldings { comics: number; books: number; novels: number }
+
+/**
+ * Another computer's comics are not part of its bootstrap: this window adds them to its own
+ * Suwayomi, extensions first. Resolves when that run ended.
+ */
+export async function bringJoinedComics(): Promise<void> {
+  const { runJoinedComicSync } = await import("../comicSync/desktopComicBridge");
+  await runJoinedComicSync();
+}
+
+/** Reads the synced library back into the app and says how many works of each kind it holds. */
 export async function refreshFirstRunSyncLibrary(
   profileId: string,
   stillCurrent: () => boolean,
   options: { requiresMangaRefresh?: boolean } = {},
-): Promise<void> {
+): Promise<FirstRunSyncHoldings> {
   const serverUrl = store.runtimeServerUrl;
   const assertCurrent = () => {
     if (!stillCurrent() || profileId !== (store.runtimeResolvedLocalProfileId ?? store.settings.defaultLocalProfileId)
@@ -73,4 +85,5 @@ export async function refreshFirstRunSyncLibrary(
     })));
   }
   bumpContentSetupVersion();
+  return { comics: manga?.mangas.nodes.length ?? 0, books: books.books.length, novels: novels.entries.length };
 }

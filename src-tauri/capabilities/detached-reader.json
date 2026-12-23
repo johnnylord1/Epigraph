@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "detached-reader",
   "description": "Detached manga and book reader windows. They run no application commands of their own; the main window relays the few reads they need, so only window controls, events and HTTP to the reading server are allowed here.",
-  "windows": ["detached-reader-*"],
+  "webviews": ["detached-reader-*"],
   "permissions": [
     "core:default",
     "core:window:allow-close",

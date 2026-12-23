@@ -29,4 +29,12 @@ describe("search ranking", () => {
 
     expect(ranked.map((entry) => entry.id)).toEqual(["match"]);
   });
+
+  test("matches words split between the title and the keywords", () => {
+    const both: SearchResult = { ...result("both", "Moon — Tides"), keywords: ["Fantasía", "Drama"] };
+    const ranked = rankSearchResults([both, result("title", "Moon Garden")], "moon fantasia", "home");
+    expect(ranked.map((entry) => [entry.id, entry.score])).toEqual([["both", 18]]);
+    const [first] = rankSearchResults([both, { ...result("other", "Moon Tides Moon"), keywords: [] }], "moon tides", "home");
+    expect(first).toMatchObject({ id: "both", score: 118 });
+  });
 });

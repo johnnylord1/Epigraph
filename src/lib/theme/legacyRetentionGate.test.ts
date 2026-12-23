@@ -221,7 +221,7 @@ describe("Legacy theme retirement evidence", () => {
       expect(referencesIn(NOCTURNE_PATH, token), token).toBeGreaterThan(0);
     }
     expect(read("src/components/pages/Downloads.svelte")).toContain("n-popover-menu");
-    expect(read("src/components/library/LibraryToolbar.svelte")).toContain("n-popover-menu");
+    expect(read("src/components/library/LibraryToolbar.svelte")).toContain("ep-layer");
   });
 
   test("removes the three port-local declarations without consumers", () => {

@@ -32,7 +32,7 @@ describe("library update runtime helpers", () => {
       skippedMangasCount: 3,
     };
 
-    expect(formatLibraryUpdateProgress(jobsInfo)).toBe("Checking titles 7/20 - 35%, 3 skipped by folder rules.");
+    expect(formatLibraryUpdateProgress(jobsInfo)).toBe("Checking titles 7/20 - 35%, 3 skipped by shelf rules.");
     expect(libraryUpdateProgressNumbers(jobsInfo)).toEqual({
       current: 7,
       total: 20,

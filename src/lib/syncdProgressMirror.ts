@@ -1,8 +1,9 @@
-import { invoke } from "@tauri-apps/api/core";
+import { isTauri } from "./bridge";
+import { invoke } from "./bridge";
 
-/** Edits within this window share one request; Core also spaces requested mirror ticks. */
+/** Reading edits that follow each other, as when flipping pages, share one request. */
 export const PROGRESS_MIRROR_DEBOUNCE_MS = 750;
-/** Shorter for catalog edits, which paired devices wait on; Core coalesces close requests itself. */
+/** Shorter for catalog edits and chapters marked by hand, which paired devices wait on; Core coalesces close requests itself. */
 export const CATALOG_MIRROR_DEBOUNCE_MS = 150;
 /** Core rejects larger lists; past this the title ids alone still trigger a rescan. */
 const MAX_IDS_PER_REQUEST = 1_000;
@@ -11,6 +12,7 @@ let pendingMangaIds = new Set<number>();
 let pendingChapterIds = new Set<number>();
 let pendingCatalog = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
+let pendingSoon = false;
 
 /**
  * Mutation fields that change only reading progress, downloads, trackers or source browsing. Any other
@@ -79,6 +81,15 @@ export function mutationMayChangeCatalog(document: string): boolean {
   return fields.length === 0 || fields.some((field) => !CATALOG_NEUTRAL_MUTATIONS.has(field));
 }
 
+/**
+ * The title a mutation adds to or removes from the library. Core finds a new title by itself, but not one
+ * that was removed or added back: without its id, paired devices would keep the old state.
+ */
+export function libraryEditMangaIds(document: string, variables: Record<string, unknown> | undefined): number[] {
+  if (typeof variables?.id !== "number" || typeof variables.inLibrary !== "boolean") return [];
+  return topLevelFields(document).includes("updateManga") ? [variables.id] : [];
+}
+
 function addIds(target: Set<number>, ids: readonly number[] | undefined) {
   for (const id of ids ?? []) {
     if (Number.isSafeInteger(id) && id > 0 && target.size < MAX_IDS_PER_REQUEST) target.add(id);
@@ -87,6 +98,7 @@ function addIds(target: Set<number>, ids: readonly number[] | undefined) {
 
 function flush() {
   timer = null;
+  pendingSoon = false;
   const mangaIds = [...pendingMangaIds];
   const chapterIds = [...pendingChapterIds];
   pendingMangaIds = new Set();
@@ -103,10 +115,12 @@ function flush() {
 /**
  * Asks Core to mirror Suwayomi reading progress soon, after this window changed chapter read, page or bookmark
  * state, so paired devices see the edit without waiting for the periodic mirror. Only pass chapters this window
- * actually wrote: Core treats them as desktop edits made now. Main window only; detached windows cannot invoke it.
+ * actually wrote: Core treats them as desktop edits made now. `byHand` is for chapters marked in a list: they do
+ * not come in a series like page turns, so they leave sooner. Main window only; detached windows cannot invoke it.
  */
-export function requestProgressMirror(edit: { mangaIds?: readonly number[]; chapterIds?: readonly number[] }) {
-  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+export function requestProgressMirror(edit: { mangaIds?: readonly number[]; chapterIds?: readonly number[]; byHand?: boolean }) {
+  if (typeof window === "undefined" || !(isTauri())) return;
+  if (edit.byHand) pendingSoon = true;
   addIds(pendingMangaIds, edit.mangaIds);
   addIds(pendingChapterIds, edit.chapterIds);
   schedule();
@@ -114,16 +128,17 @@ export function requestProgressMirror(edit: { mangaIds?: readonly number[]; chap
 
 function schedule() {
   if (timer !== null) clearTimeout(timer);
-  timer = setTimeout(flush, pendingCatalog ? CATALOG_MIRROR_DEBOUNCE_MS : PROGRESS_MIRROR_DEBOUNCE_MS);
+  timer = setTimeout(flush, pendingCatalog || pendingSoon ? CATALOG_MIRROR_DEBOUNCE_MS : PROGRESS_MIRROR_DEBOUNCE_MS);
 }
 
 /**
  * Asks Core to mirror Suwayomi categories and title assignments soon, after this window changed the library,
  * its categories or extensions. Core also drops the catalog revision paired devices compare against until
- * that tick reads the change.
+ * that tick reads the change. `mangaIds` are the titles this window added or removed.
  */
-export function requestCatalogMirror() {
-  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+export function requestCatalogMirror(mangaIds: readonly number[] = []) {
+  if (typeof window === "undefined" || !(isTauri())) return;
+  addIds(pendingMangaIds, mangaIds);
   pendingCatalog = true;
   schedule();
 }
@@ -131,6 +146,7 @@ export function requestCatalogMirror() {
 export function resetProgressMirrorRequestsForTests() {
   if (timer !== null) clearTimeout(timer);
   timer = null;
+  pendingSoon = false;
   pendingMangaIds = new Set();
   pendingChapterIds = new Set();
   pendingCatalog = false;

@@ -4,6 +4,7 @@ import { closeActivityPanel, openActivityPanel, openBookReader, openHomeDashboar
 describe("navigation subscriptions", () => {
   afterEach(() => {
     openHomeDashboard();
+    store.setRuntimeSettingsTab(null);
     store.activeManga = null;
     store.activeBookId = null;
     store.activeBookReaderId = null;
@@ -29,6 +30,18 @@ describe("navigation subscriptions", () => {
     setNavPage("home");
 
     expect(seen).toEqual(["downloads", "library"]);
+  });
+
+  test("opens General from the shell and preserves an explicit Settings destination", () => {
+    setNavPage("library");
+    setSettingsOpen(true);
+    expect(store.runtimeSettingsTab).toBe("general");
+
+    setSettingsOpen(false);
+    expect(store.navPage).toBe("library");
+    store.setRuntimeSettingsTab("storage");
+    setSettingsOpen(true);
+    expect(store.runtimeSettingsTab).toBe("storage");
   });
 
   test("openHomeDashboard clears active detail state", () => {
@@ -83,6 +96,15 @@ describe("navigation subscriptions", () => {
     expect(store.homePanelHint).toBeNull();
   });
 
+  test("openMangaDetail covers the page it was opened from, so Back returns there", () => {
+    for (const [from, under] of [["home", "home"], ["search", "search"], ["library", "library"], ["downloads", "library"]] as const) {
+      setNavPage(from);
+      openMangaDetail({ id: 42, title: "Opened", thumbnailUrl: "" } as never);
+      expect(store.navPage).toBe(under);
+      store.activeManga = null;
+    }
+  });
+
   test("openMangaDetail navigates to library without clearing the selected manga", () => {
     store.activeBookId = "book-1";
     store.activeBookReaderId = "book-1";
@@ -93,6 +115,7 @@ describe("navigation subscriptions", () => {
     store.previewManga = { id: 11, title: "Preview", thumbnailUrl: "" } as never;
     store.activeSource = { id: "source-1" } as never;
 
+    store.navPage = "library";
     openMangaDetail({ id: 42, title: "Opened", thumbnailUrl: "" } as never);
 
     expect(store.navPage).toBe("library");
@@ -387,5 +410,27 @@ describe("navigation subscriptions", () => {
       store.settings = previousSettings;
       store.runtimeResolvedLocalProfileId = previousRuntimeProfileId;
     }
+  });
+
+  test("has no front page while a comic, book or novel reader covers the shell", () => {
+    setNavPage("library");
+    expect(store.readerOpen).toBe(false);
+    expect(store.frontPage).toBe("library");
+
+    store.activeBookReaderId = "book-1";
+    expect(store.readerOpen).toBe(true);
+    expect(store.frontPage).toBeNull();
+    expect(store.navPage).toBe("library");
+
+    store.activeBookReaderId = null;
+    store.activeChapter = { id: 1 } as NonNullable<typeof store.activeChapter>;
+    expect(store.frontPage).toBeNull();
+
+    store.activeChapter = null;
+    store.activeNovelReader = {} as NonNullable<typeof store.activeNovelReader>;
+    expect(store.frontPage).toBeNull();
+
+    store.activeNovelReader = null;
+    expect(store.frontPage).toBe("library");
   });
 });

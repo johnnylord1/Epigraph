@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
-  import { X, FloppyDisk, UploadSimple, DownloadSimple, ArrowLeft, Trash } from "phosphor-svelte";
+  import { X, FloppyDisk, UploadSimple, DownloadSimple, ArrowLeft, Trash, CaretDown } from "phosphor-svelte";
   import {
     store, saveCustomTheme, deleteCustomTheme,
     type HudThemeTokens,
@@ -20,9 +21,15 @@
     serializeThemeDocument,
   } from "../../lib/theme/document";
   import { applyThemeContract, readBuiltinThemeContract } from "../../lib/theme/provider";
+  import { contrastRatio, parseThemeColor } from "../../lib/theme/paletteQuality";
+  import { builtinThemeLabel } from "../../lib/theme/themeLabels";
+  import Cover from "../ui/Cover.svelte";
+  import { setupCovers } from "../firstRun/setupCovers";
   import NocturneState from "../shared/NocturneState.svelte";
+  import ThemeDeleteDialog from "./ThemeDeleteDialog.svelte";
   import {
     DEFAULT_BUILTIN_THEME_ID,
+    BUILTIN_THEMES,
     THEME_PRIMITIVE_TOKEN_KEYS,
     getBuiltinThemeFallbackContract,
     isBuiltinTheme,
@@ -34,10 +41,17 @@
 
   interface Props {
     editingId?: string | null;
+    initialImport?: File;
+    embedded?: boolean;
     onClose: () => void;
   }
 
-  let { editingId = $bindable(null), onClose }: Props = $props();
+  let { editingId = $bindable(null), initialImport, embedded = false, onClose }: Props = $props();
+  let titleElement = $state<HTMLHeadingElement>();
+  onMount(() => {
+    titleElement?.focus();
+    if (initialImport) void importFile(initialImport);
+  });
   type EditorTab = "colors" | "hud";
 
   // ── Token group definitions ───────────────────────────────────────────────
@@ -188,6 +202,7 @@
     },
   ]);
 
+  const cornerRadius = { token: "hud-control-radius", min: 2, max: 16, step: 1, unit: "px" } as const;
   const HUD_SLIDER_TOKENS: {
     token: keyof HudThemeTokens;
     min: number;
@@ -197,7 +212,7 @@
   }[] = [
     { token: "hud-control-height", min: 24, max: 38, step: 1, unit: "px" },
     { token: "hud-icon-button-size", min: 24, max: 38, step: 1, unit: "px" },
-    { token: "hud-control-radius", min: 2, max: 16, step: 1, unit: "px" },
+    cornerRadius,
     { token: "hud-popover-radius", min: 4, max: 20, step: 1, unit: "px" },
     { token: "hud-sidebar-width", min: 48, max: 72, step: 1, unit: "px" },
     { token: "hud-toolbar-gap", min: 4, max: 16, step: 1, unit: "px" },
@@ -220,15 +235,16 @@
   const PRIMITIVE_TOKEN_SET = new Set<keyof ThemeTokens>(THEME_PRIMITIVE_TOKEN_KEYS);
 
   function loadInitial(): InitialThemeState {
-    if (editingId) {
-      const existing = store.settings.customThemes.find(t => t.id === editingId);
+    const sourceId = editingId ?? store.settings.theme;
+    if (sourceId.startsWith("custom:")) {
+      const existing = store.settings.customThemes.find((theme) => theme.id === sourceId);
       if (existing) {
         const migrated = migrateThemeDocument(existing);
         if (migrated.ok) {
           const baseContract = readBuiltinThemeContract(migrated.document.base);
           const resolved = resolveThemeDocument(migrated.document, baseContract.tokens, baseContract.hud);
           return {
-            name: migrated.document.name,
+            name: editingId ? migrated.document.name : translate("themeEditor_defaultName"),
             base: migrated.document.base,
             primitives: { ...migrated.document.primitives },
             semanticOverrides: { ...(migrated.document.semanticOverrides ?? {}) },
@@ -265,21 +281,81 @@
   let editorTab: EditorTab = $state("colors");
   let saveStatus: "idle" | "saved" = $state("idle");
   let importError: string | null   = $state(null);
+  const baseColors = [
+    ["bg-base", "reader_panel_background", "themeEditor_baseWindowPages"],
+    ["bg-surface", "themeEditor_token_bgSurface", "themeEditor_baseSurfaceHint"],
+    ["text-primary", "ui_text", ""],
+    ["text-tertiary", "themeEditor_token_textMuted", "themeEditor_baseTextHint"],
+    ["accent", "ui_accent", "themeEditor_baseAccentHint"],
+  ] as const;
+  const statusColors = [
+    ["color-success", "themeEditor_token_colorSuccess", "suwayomi_update_state_upToDate"],
+    ["color-warning", "themeEditor_token_colorWarning", "themeEditor_statusWarningSample"],
+    ["color-danger", "themeEditor_token_colorDanger", "downloads_status_failed"],
+    ["color-info", "themeEditor_token_colorInfo", "activity_newCount"],
+  ] as const;
+  const baseLabel = $derived.by(() => {
+    const theme = BUILTIN_THEMES.find((entry) => entry.id === base);
+    return theme ? builtinThemeLabel(theme, $_) : base;
+  });
+  const contrastChecks = [
+    ["themeEditor_contrastTextOnBackground", "text-primary", "bg-base"],
+    ["themeEditor_contrastMutedOnBackground", "text-tertiary", "bg-base"],
+    ["themeEditor_contrastLinksOnBackground", "accent", "bg-base"],
+    ["themeEditor_contrastTextOnSurface", "text-primary", "bg-surface"],
+  ] as const;
+  const sampleBooks = [
+    [setupCovers.frieren, "46%"],
+    [setupCovers.onepiece, "100%"],
+    [setupCovers.chainsaw, "12%"],
+    [setupCovers.spyfamily, "70%"],
+  ] as const;
 
-  function toValidColorPickerValue(v: string): string {
-    if (!v || typeof v !== "string") return "#000000";
-    let clean = v.trim();
-    if (!clean.startsWith("#")) return "#000000";
-    if (clean.length === 4) {
-      return `#${clean[1]}${clean[1]}${clean[2]}${clean[2]}${clean[3]}${clean[3]}`.toLowerCase();
+  const TOKEN_COUNT = $derived(TOKEN_GROUPS.reduce((count, group) => count + group.tokens.length, 0));
+  const cornerStops = Array.from({ length: (cornerRadius.max - cornerRadius.min) / 2 + 1 }, (_, i) => cornerRadius.min + i * 2);
+  const cornerPercent = (value: number) => ((value - cornerRadius.min) / (cornerRadius.max - cornerRadius.min)) * 100;
+  let everyColorOpen = $state(false);
+
+  // The nine colors with their own row above are picked there; any other override was set by hand.
+  const pickedTokens = new Set<keyof ThemeTokens>([...baseColors, ...statusColors].map(([token]) => token));
+  function setByHand(token: keyof ThemeTokens): boolean {
+    return !pickedTokens.has(token) && (token in primitiveOverrides || token in semanticOverrides);
+  }
+
+  function measureContrast(foreground: string, background: string): number | null {
+    try { return contrastRatio(foreground, background); }
+    catch { return null; }
+  }
+
+  function statusSample(token: keyof ThemeTokens, key: string): string {
+    return token === "color-info" ? $_(key, { count: 3 }) : $_(key);
+  }
+
+  function motionLabel(option: ThemeMotionPreset): string {
+    return $_(option === "minimal" ? "themeEditor_motionMinimal" : option === "soft" ? "themeEditor_motionSoft" : "themeEditor_motionExpressive");
+  }
+
+  function changeBase(next: BuiltinTheme) {
+    const currentBase = readBuiltinThemeContract(base);
+    const hudOverrides = Object.fromEntries(Object.entries(hud).filter(([key, value]) => currentBase.hud[key as keyof HudThemeTokens] !== value));
+    const nextBase = readBuiltinThemeContract(next);
+    if (motion === getBuiltinThemeFallbackContract(base).motion) motion = getBuiltinThemeFallbackContract(next).motion;
+    hud = { ...nextBase.hud, ...hudOverrides };
+    base = next;
+    refreshResolvedTokens();
+  }
+
+  const DEFAULT_PICKER_COLOR = "#000000";
+
+  function toValidColorPickerValue(value: string): string {
+    if (!value) return DEFAULT_PICKER_COLOR;
+    const clean = value.trim();
+    if (/^#[0-9a-f]{8}$/i.test(clean)) return clean.slice(0, 7).toLowerCase();
+    try {
+      return `#${parseThemeColor(clean).slice(0, 3).map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`;
+    } catch {
+      return DEFAULT_PICKER_COLOR;
     }
-    if (clean.length === 7) {
-      return clean.toLowerCase();
-    }
-    if (clean.length === 9) {
-      return clean.slice(0, 7).toLowerCase();
-    }
-    return "#000000";
   }
 
   // ── CSS vars helper ───────────────────────────────────────────────────────
@@ -372,7 +448,7 @@
         baseContract.tokens,
         baseContract.hud,
       );
-      if (!saveCustomTheme(theme, true)) throw new Error("Could not persist the theme. Your previous document was preserved.");
+      if (!saveCustomTheme(theme, true)) throw new Error(translate("themeEditor_saveFailed"));
       editingId = id;
       importError = null;
       saveStatus = "saved";
@@ -383,10 +459,16 @@
     }
   }
 
+  let deleteAsked = $state(false);
+
   function handleDelete() {
     if (!editingId) { onClose(); return; }
-    if (!confirm(translate("themeEditor_deleteConfirm", { name: themeName }))) return;
-    deleteCustomTheme(editingId);
+    deleteAsked = true;
+  }
+
+  function confirmDelete() {
+    deleteAsked = false;
+    if (editingId) deleteCustomTheme(editingId);
     onClose();
   }
 
@@ -419,32 +501,35 @@
   }
 
   function handleImport() {
-    const inp    = document.createElement("input");
-    inp.type     = "file";
-    inp.accept   = ".json";
-    inp.onchange = async () => {
-      const file = inp.files?.[0];
-      if (!file) return;
-      try {
-        const text = await file.text();
-        const imported = importThemeDocument(text);
-        if (!imported.ok) throw new Error(imported.error);
-        const baseContract = readBuiltinThemeContract(imported.document.base);
-        const resolved = resolveThemeDocument(imported.document, baseContract.tokens, baseContract.hud);
-        themeName   = imported.document.name;
-        base        = imported.document.base;
-        primitiveOverrides = { ...imported.document.primitives };
-        semanticOverrides = { ...(imported.document.semanticOverrides ?? {}) };
-        tokens      = resolved.tokens;
-        hud         = resolved.hud;
-        motion      = imported.document.motion;
-        importError = null;
-      } catch (e: any) {
-        importError = e.message ?? translate("themeEditor_parseFailed");
-        setTimeout(() => (importError = null), 3000);
-      }
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json,application/json";
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (file) void importFile(file);
     };
-    inp.click();
+    input.click();
+  }
+
+  async function importFile(file: File) {
+    try {
+      const text = await file.text();
+      const imported = importThemeDocument(text);
+      if (!imported.ok) throw new Error(imported.error);
+      const baseContract = readBuiltinThemeContract(imported.document.base);
+      const resolved = resolveThemeDocument(imported.document, baseContract.tokens, baseContract.hud);
+      themeName = imported.document.name;
+      base = imported.document.base;
+      primitiveOverrides = { ...imported.document.primitives };
+      semanticOverrides = { ...(imported.document.semanticOverrides ?? {}) };
+      tokens = resolved.tokens;
+      hud = resolved.hud;
+      motion = imported.document.motion;
+      importError = null;
+    } catch (error) {
+      importError = error instanceof Error ? error.message : translate("themeEditor_parseFailed");
+      setTimeout(() => (importError = null), 3000);
+    }
   }
 
   function resetToDefaults() {
@@ -457,18 +542,26 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    if (e.key === "Escape") onClose();
+    if (e.key === "Escape" && !e.defaultPrevented && !deleteAsked) {
+      e.preventDefault();
+      onClose();
+    }
   }
 </script>
 
 <svelte:window onkeydown={onKey} />
 
+{#if deleteAsked}
+  <ThemeDeleteDialog name={themeName} onConfirm={confirmDelete} onClose={() => (deleteAsked = false)} />
+{/if}
+
 <!-- ── Main editor ────────────────────────────────────────────────────────────── -->
 <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-<div class="te-backdrop" onclick={onClose} role="presentation">
+<div class="te-backdrop" class:te-page={embedded} onclick={embedded ? undefined : onClose} role="presentation">
   <div
     class="te-shell"
-    role="dialog"
+    role={embedded ? "region" : "dialog"}
+    aria-modal={embedded ? undefined : true}
     aria-label={$_("ui_themeEditor")}
     tabindex="-1"
     onclick={(e) => e.stopPropagation()}
@@ -477,16 +570,17 @@
     <!-- ── Header ──────────────────────────────────────────────────────── -->
     <header class="te-header">
       <div class="te-header-left">
-        <button class="te-icon-btn" onclick={onClose} title={$_("ui_closeEditor")}>
-          <ArrowLeft size={14} weight="bold" />
-        </button>
-        <input
-          bind:value={themeName}
-          class="te-name-input"
-          placeholder={$_("ui_themeName")}
-          maxlength={40}
-          spellcheck={false}
-        />
+        {#if embedded}
+          <div class="te-page-heading">
+            <h1 bind:this={titleElement} tabindex="-1">{$_("ui_themeEditor")}</h1>
+            <p>{$_("themeEditor_makeThemeDescription")}</p>
+          </div>
+        {:else}
+          <button class="te-icon-btn" onclick={onClose} title={$_("ui_closeEditor")}>
+            <ArrowLeft size={14} weight="bold" />
+          </button>
+          {@render nameInput()}
+        {/if}
       </div>
 
       <div class="te-header-actions">
@@ -498,21 +592,25 @@
           <DownloadSimple size={13} />
           <span>{$_("ui_export")}</span>
         </button>
-        <button class="te-action-btn te-ghost" onclick={resetToDefaults} title={$_("ui_reset")}>
-          {$_("ui_reset")}
-        </button>
-        {#if editingId}
-          <button class="te-action-btn te-danger" onclick={handleDelete} title={$_("ui_deleteTheme")}>
-            <Trash size={13} />
+        {#if !embedded}
+          <button class="te-action-btn te-ghost" onclick={resetToDefaults} title={$_("ui_reset")}>
+            {$_("ui_reset")}
           </button>
+          {#if editingId}
+            <button class="te-action-btn te-danger" onclick={handleDelete} title={$_("ui_deleteTheme")}>
+              <Trash size={13} />
+            </button>
+          {/if}
         {/if}
         <button class="te-save-btn" class:saved={saveStatus === "saved"} onclick={handleSave}>
           <FloppyDisk size={13} />
           <span>{saveStatus === "saved" ? $_("common_saved") : $_("ui_saveTheme")}</span>
         </button>
-        <button class="te-icon-btn" onclick={onClose} title={$_("ui_close_bbfa773e")}>
-          <X size={14} weight="bold" />
-        </button>
+        {#if !embedded}
+          <button class="te-icon-btn" onclick={onClose} title={$_("ui_close_bbfa773e")}>
+            <X size={14} weight="bold" />
+          </button>
+        {/if}
       </div>
     </header>
 
@@ -524,6 +622,57 @@
     <div class="te-body">
 
       <!-- Left: live preview -->
+      {#if embedded}
+        <aside class="te-page-preview">
+          <section>
+            <h2>{$_("bookDetail_preview")}</h2>
+            <div class="te-library-preview" use:themePreview={{ tokens, hud, motion }}>
+              <div class="te-library-rail" aria-hidden="true">
+                <span>{$_("shell_navigation_home")}</span><strong>{$_("shell_navigation_library")}</strong><span>{$_("shell_navigation_browse")}</span><span>{$_("browse_tabs_sources")}</span><span>{$_("shell_navigation_downloads")}</span>
+              </div>
+              <div class="te-library-body">
+                <strong>{$_("shell_navigation_library")}</strong>
+                <small>{$_("settings_library_worksCount", { count: 142 })} · {$_("preview_unreadCount", { count: 9 })}</small>
+                <div class="te-library-covers">
+                  {#each sampleBooks as [book, progress] (book.src)}
+                    <div>
+                      <Cover src={book.src} size="sm" />
+                      <span aria-hidden="true"><i style:width={progress}></i></span>
+                      <b title={book.title}>{book.title}</b>
+                    </div>
+                  {/each}
+                </div>
+                <div class="te-library-actions">
+                  <strong style:color={(measureContrast(tokens["text-inverse"], tokens.accent) ?? 0) >= (measureContrast(tokens["text-primary"], tokens.accent) ?? 0) ? tokens["text-inverse"] : tokens["text-primary"]}>{$_("firstRun_shell_continue")}</strong>
+                  <span>{$_("home_seeAll")}</span>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section>
+            <h2>{$_("library_filter_status")}</h2>
+            <div class="te-page-status">
+              {#each statusColors as [token, , sample]}
+                <span><i style:background={tokens[token]}></i>{statusSample(token, sample)}</span>
+              {/each}
+            </div>
+            <h2>{$_("themeEditor_readability")}</h2>
+            {#each contrastChecks as [label, foreground, background]}
+              {@const contrast = measureContrast(tokens[foreground], tokens[background])}
+              <div class="te-page-contrast">
+                <span>{$_(label)}</span>
+                <span>{contrast === null ? "—" : `${contrast.toFixed(1)} : 1`}</span>
+                <strong class:low={contrast !== null && contrast < 4.5}>{contrast === null ? "—" : contrast >= 7 ? "AAA" : contrast >= 4.5 ? "AA" : $_("themeEditor_lowContrast")}</strong>
+              </div>
+            {/each}
+            <h2>{$_("themeEditor_readerControls")}</h2>
+            <div class="te-reader-example" use:themePreview={{ tokens, hud, motion }} aria-hidden="true">
+              <div class="te-reader-menu"><span>{$_("settings_reader_singlePage")}</span><strong>{$_("settings_reader_longStrip")}</strong><span>{$_("reader_panel_twoPages")}</span></div>
+              <div class="te-reader-bar"><span>12</span><i><b></b></i><span>38</span></div>
+            </div>
+          </section>
+        </aside>
+      {:else}
       <aside class="te-preview-pane">
         <div class="te-pane-label">{$_("ui_livePreview")}</div>
 
@@ -601,15 +750,111 @@
           {/each}
         </div>
       </aside>
+      {/if}
 
       <!-- Right: token editor -->
       <div class="te-editor-pane">
+        {#if embedded}
+          <section class="te-page-group">
+            <h2>{$_("ui_theme")}</h2>
+            <label class="te-page-row"><span>{$_("settings_novelStyle_name")}</span>{@render nameInput()}</label>
+            <label class="te-page-row">
+              <span>{$_("themeEditor_startFrom")}<small>{$_("themeEditor_startFromHint")}</small></span>
+              <span class="te-page-select">
+                <select value={base} onchange={(event) => changeBase(event.currentTarget.value as BuiltinTheme)}>
+                  {#each BUILTIN_THEMES as theme (theme.id)}
+                    <option value={theme.id}>{builtinThemeLabel(theme, $_)}</option>
+                  {/each}
+                </select>
+                <CaretDown size={14} aria-hidden="true" />
+              </span>
+            </label>
+            <div class="te-page-row"><span>{$_("ui_reset")}<small>{$_("settings_inline_backToThemeColors", { theme: baseLabel })}</small></span><button type="button" onclick={resetToDefaults}>{$_("ui_reset")}</button></div>
+            {#if editingId}
+              <div class="te-page-row">
+                <span>{$_("ui_deleteTheme")}{#if store.settings.theme === editingId}<small>{$_("settings_inline_appearanceBackToNocturne")}</small>{/if}</span>
+                <button class="te-danger" type="button" onclick={handleDelete}>{$_("common_delete")}</button>
+              </div>
+            {/if}
+          </section>
+          <section class="te-page-group">
+            <h2>{$_("ui_colors")}</h2>
+            <p>{$_("themeEditor_colorsDescription")}</p>
+            {#each baseColors as [token, label, hint]}
+              {@render colorRow(token, $_(label), hint ? $_(hint) : "")}
+            {/each}
+          </section>
+          <section class="te-page-group">
+            <h2>{$_("library_filter_status")}</h2>
+            {#each statusColors as [token, label]}
+              {@render colorRow(token, $_(label))}
+            {/each}
+          </section>
+          <section class="te-page-group">
+            <h2>{$_("themeEditor_readerControls")}</h2>
+            <div class="te-page-row">
+              <span>{$_("ui_motion")}<small>{$_("themeEditor_motionDescription")}</small></span>
+              <div class="te-page-motion" role="group" aria-label={$_("ui_motion")}>
+                {#each ["minimal", "soft", "expressive"] as option (option)}
+                  <button type="button" aria-pressed={motion === option} onclick={() => (motion = option as ThemeMotionPreset)}>{motionLabel(option as ThemeMotionPreset)}</button>
+                {/each}
+              </div>
+            </div>
+            <label class="te-page-row">
+              <span>{$_("themeEditor_cornerRoundness")}</span>
+              <span class="te-page-range">
+                <span class="te-page-rail" style:--te-rail={`${cornerPercent(parseHudNumber(cornerRadius.token))}%`}>
+                  <input type="range" min={cornerRadius.min} max={cornerRadius.max} step={cornerRadius.step}
+                    aria-label={$_("themeEditor_cornerRoundness")} value={parseHudNumber(cornerRadius.token)}
+                    oninput={(e) => setHudNumeric(cornerRadius.token, e.currentTarget.valueAsNumber, cornerRadius.unit)} />
+                  {#each cornerStops as stop (stop)}
+                    <i class:on={stop <= parseHudNumber(cornerRadius.token)} style:left={`${cornerPercent(stop)}%`} aria-hidden="true"></i>
+                  {/each}
+                  <b aria-hidden="true"></b>
+                </span>
+                <span class="te-page-range-value">{parseHudNumber(cornerRadius.token)}</span>
+              </span>
+            </label>
+            {@render colorRow("hud-selection-bg", $_("themeEditor_selection"), $_("themeEditor_selectionDescription"))}
+            {@render colorRow("hud-selection-border", $_("themeEditor_selectionEdge"))}
+            <details class="te-advanced">
+              <summary>{$_("themeEditor_advancedReaderControls")}</summary>
+              {@render editorControls("hud")}
+            </details>
+          </section>
+          <section class="te-page-group">
+            <h2>
+              {$_("themeEditor_everyColor")}
+              <button type="button" aria-expanded={everyColorOpen} onclick={() => (everyColorOpen = !everyColorOpen)}>
+                {everyColorOpen ? $_("settings_about_hide") : $_("settings_inline_showAllCount", { count: TOKEN_COUNT })}
+              </button>
+            </h2>
+            <p>{$_("settings_inline_everyColorHint")}</p>
+            {#if everyColorOpen}
+              {#each TOKEN_GROUPS as group (group.label)}
+                <h3>{group.label}</h3>
+                {#each group.tokens as token (token)}
+                  {@render tokenRow(token)}
+                {/each}
+              {/each}
+            {/if}
+          </section>
+        {:else}
         <div class="te-editor-tabs">
           <button class:active={editorTab === "colors"} onclick={() => (editorTab = "colors")}>{$_("ui_colors")}</button>
           <button class:active={editorTab === "hud"} onclick={() => (editorTab = "hud")}>{$_("ui_hud")}</button>
         </div>
 
-        {#if editorTab === "colors"}
+        {@render editorControls()}
+        {/if}
+      </div>
+
+    </div>
+  </div>
+</div>
+
+{#snippet editorControls(controls: EditorTab = editorTab)}
+        {#if controls === "colors"}
           {#each TOKEN_GROUPS as group}
             <div class="te-group">
               <div class="te-group-label">{group.label}</div>
@@ -664,31 +909,33 @@
             </div>
           </div>
 
-          <div class="te-group">
-            <div class="te-group-label">{$_("ui_motion")}</div>
-            <div class="te-motion-row">
-              {#each ["minimal", "soft", "expressive"] as option}
-                <button
-                  class="te-motion-btn"
-                  class:active={motion === option}
-                  onclick={() => (motion = option as ThemeMotionPreset)}
-                >
-                  {option}
-                </button>
-              {/each}
+          {#if !embedded}
+            <div class="te-group">
+              <div class="te-group-label">{$_("ui_motion")}</div>
+              <div class="te-motion-row">
+                {#each ["minimal", "soft", "expressive"] as option}
+                  <button
+                    class="te-motion-btn"
+                    class:active={motion === option}
+                    onclick={() => (motion = option as ThemeMotionPreset)}
+                  >
+                    {motionLabel(option as ThemeMotionPreset)}
+                  </button>
+                {/each}
+              </div>
             </div>
-          </div>
-
+          {/if}
           <div class="te-group">
             <div class="te-group-label">{$_("ui_hudGeometry")}</div>
             <div class="te-token-list">
-              {#each HUD_SLIDER_TOKENS as item}
+              {#each HUD_SLIDER_TOKENS.filter(item => !embedded || item !== cornerRadius) as item (item.token)}
                 <div class="te-token-row te-slider-row">
                   <span class="te-color-swatch te-shape-swatch" style="border-radius: {hud[item.token]}"></span>
                   <span class="te-token-name">{$_(HUD_TOKEN_LABELS[item.token])}</span>
                   <span class="te-token-key">{item.token}</span>
                   <input
                     type="range"
+                    aria-label={$_(HUD_TOKEN_LABELS[item.token])}
                     class="te-range-input"
                     min={item.min}
                     max={item.max}
@@ -736,13 +983,237 @@
             </div>
           </div>
         {/if}
-      </div>
+{/snippet}
 
-    </div>
+{#snippet colorRow(token: keyof ThemeTokens | "hud-selection-bg" | "hud-selection-border", label: string, hint = "")}
+  {@const value = token === "hud-selection-bg" || token === "hud-selection-border" ? hud[token] : tokens[token]}
+  <label class="te-page-row">
+    <span>{label}{#if hint}<small>{hint}</small>{/if}</span>
+    <span class="te-page-color">
+      <span class="te-color-swatch" style:background={value}>
+        <input class="te-color-picker-input" type="color" value={toValidColorPickerValue(value)}
+          aria-label={label} oninput={(event) => {
+            if (token === "hud-selection-bg" || token === "hud-selection-border") hud = { ...hud, [token]: event.currentTarget.value };
+            else setThemeToken(token, event.currentTarget.value);
+          }} />
+      </span>
+      <span title={value}>{value.startsWith("#") ? value.toUpperCase() : toValidColorPickerValue(value).toUpperCase()}</span>
+    </span>
+  </label>
+{/snippet}
+
+{#snippet tokenRow(token: keyof ThemeTokens)}
+  <div class="te-page-token" class:own={setByHand(token)} title={$_(TOKEN_LABELS[token])}>
+    <span class="te-color-swatch" style:background={tokens[token]}>
+      <input class="te-color-picker-input" type="color" value={toValidColorPickerValue(tokens[token])}
+        aria-label={$_(TOKEN_LABELS[token])} oninput={(event) => setThemeToken(token, event.currentTarget.value)} />
+    </span>
+    <span>{token}</span>
+    <input type="text" class:hex={tokens[token].startsWith("#")} value={tokens[token]} aria-label={token} spellcheck={false}
+      oninput={(event) => {
+        const value = event.currentTarget.value.trim();
+        if (isValidThemeTokenValue(value)) setThemeToken(token, value);
+      }}
+      onblur={(event) => {
+        if (!isValidThemeTokenValue(event.currentTarget.value.trim())) event.currentTarget.value = tokens[token];
+      }} />
   </div>
-</div>
+{/snippet}
+
+{#snippet nameInput()}
+  <input
+    bind:value={themeName}
+    class="te-name-input"
+    aria-label={$_("ui_themeName")}
+    placeholder={$_("ui_themeName")}
+    maxlength={40}
+    spellcheck={false}
+  />
+{/snippet}
 
 <style>
+  .te-backdrop.te-page {
+    position: static;
+    height: 100%;
+    background: none;
+  }
+  .te-page .te-shell {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: var(--ep-radius-sheet);
+    background: none;
+    container-type: inline-size;
+  }
+  .te-page .te-header {
+    height: auto;
+    padding: 32px clamp(28px, 3.4cqw, 56px) 20px;
+    align-items: baseline;
+    flex-wrap: wrap;
+    border: 0;
+    background: none;
+  }
+  .te-page-heading { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  .te-page-heading p { margin: 0; color: var(--ep-ink-2); }
+  .te-page-heading h1 {
+    margin: 0;
+    color: var(--ep-ink-1);
+    font: 600 24px/30px var(--ep-font-ui);
+    letter-spacing: -0.022em;
+  }
+  .te-page-heading h1:focus { outline: none; }
+  .te-page .te-header-actions { gap: 10px; }
+  .te-page .te-header-actions button { height: auto; padding: 0; border: 0; background: none; color: var(--ep-ink-2); font: 500 13px/18px var(--ep-font-ui); letter-spacing: normal; }
+  .te-page .te-header-actions button:hover { color: var(--ep-ink-1); }
+  .te-page .te-header-actions :global(svg) { display: none; }
+  .te-page .te-header-actions .te-save-btn { color: var(--ep-accent); font-weight: 600; }
+  .te-page .te-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 30cqw, 380px);
+    align-content: start;
+    gap: 30px clamp(40px, 5cqw, 80px);
+    padding: 12px clamp(28px, 3.4cqw, 56px) 32px;
+    overflow-y: auto;
+    background: none;
+  }
+  .te-page .te-editor-pane {
+    display: grid;
+    grid-column: 1;
+    grid-row: 1 / span 5;
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    padding: 0;
+    min-width: 0;
+    overflow: visible;
+    gap: 30px clamp(40px, 4cqw, 72px);
+  }
+  /* Preview rows follow Colors and Status even when the theme actions change height. */
+  .te-page-preview {
+    display: grid;
+    grid-column: 2;
+    grid-row: 2 / span 3;
+    grid-template-rows: subgrid;
+    align-items: start;
+    min-width: 0;
+  }
+  .te-page-group, .te-page-preview > section { min-width: 0; }
+  .te-page-preview > section + section { grid-row: span 2; }
+  .te-page-group h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 2px; color: var(--ep-ink-1); font: 600 14px/20px var(--ep-font-ui); }
+  .te-page-group h2 button { padding: 0; border: 0; background: none; color: var(--ep-ink-2); font: 500 12px/18px var(--ep-font-ui); }
+  .te-page-group h2 button:hover { color: var(--ep-ink-1); }
+  .te-page-group h3 { margin: 16px 0 4px; color: var(--ep-ink-3); font: 500 12px/18px var(--ep-font-ui); }
+  .te-page-preview h2 { margin: 2px 0 12px; color: var(--ep-ink-3); font: 500 12px/16px var(--ep-font-ui); }
+  .te-page-preview h2:not(:first-child) { margin-top: 36px; }
+  .te-page-group p { max-width: 60ch; margin: 0 0 4px; color: var(--ep-ink-3); font-size: 12px; line-height: 17px; }
+  .te-page-row {
+    display: flex;
+    gap: 24px;
+    justify-content: space-between;
+    align-items: center;
+    min-height: 50px;
+    padding: 7px 0;
+    color: var(--ep-ink-1);
+    font: 500 13px/18px var(--ep-font-ui);
+  }
+  .te-page-row + .te-page-row { box-shadow: inset 0 1px 0 var(--ep-line); }
+  .te-page-row > span:first-child { min-width: 0; }
+  .te-page-row > :not(:first-child) { flex-shrink: 0; }
+  .te-page-row small { display: block; margin-top: 2px; color: var(--ep-ink-3); font: 400 12px/16px var(--ep-font-ui); }
+  .te-page-row .te-name-input { flex: 0 1 166px; height: 30px; padding: 0; font: 500 12px/18px var(--ep-font-ui); color: var(--ep-ink-1); border-bottom-color: var(--ep-line); }
+  .te-page-row .te-name-input:focus { border-bottom-color: var(--ep-accent); }
+  .te-page-row select, .te-page-row button { padding: 0; background: none; border: 0; color: var(--ep-ink-2); font: 500 13px/18px var(--ep-font-ui); cursor: default; }
+  .te-page-row button:hover { color: var(--ep-ink-1); }
+  .te-page-row option { background: var(--ep-bg-overlay); }
+  .te-page-row .te-danger, .te-page-row .te-danger:hover { color: var(--ep-danger); }
+  .te-page-select { position: relative; display: flex; align-items: center; color: var(--ep-ink-3); }
+  .te-page-select select { appearance: none; field-sizing: content; padding-right: 20px; color: var(--ep-ink-1); }
+  .te-page-select :global(svg) { position: absolute; right: 0; pointer-events: none; }
+  .te-page-select:hover { color: var(--ep-ink-1); }
+  .te-page-motion { display: flex; gap: 18px; }
+  .te-page-motion button { position: relative; height: 28px; font-size: 12px; text-transform: capitalize; }
+  .te-page-motion button[aria-pressed="true"] { color: var(--ep-ink-1); }
+  .te-page-motion button[aria-pressed="true"]::after { content: ""; position: absolute; bottom: 1px; left: calc(50% - 8px); width: 16px; height: 2px; border-radius: var(--radius-full); background: var(--ep-accent); }
+  .te-page-range { display: flex; align-items: center; gap: 24px; }
+  .te-page-range-value { min-width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
+  .te-page-rail { position: relative; width: 160px; height: 26px; }
+  .te-page-rail::before, .te-page-rail::after { content: ""; position: absolute; left: 0; top: 12px; width: 100%; height: 2px; border-radius: var(--radius-full); background: var(--ep-track); }
+  .te-page-rail::after { width: var(--te-rail); background: var(--ep-accent); }
+  .te-page-rail i { position: absolute; top: 11px; z-index: 1; width: 4px; height: 4px; margin-left: -2px; border-radius: var(--radius-full); background: var(--ep-ink-3); }
+  .te-page-rail i.on { background: var(--ep-accent); }
+  .te-page-rail b { position: absolute; left: var(--te-rail); top: 7px; z-index: 1; width: 12px; height: 12px; margin-left: -6px; border-radius: var(--radius-full); background: var(--ep-ink-1); box-shadow: var(--ep-shadow-cover); transition: transform 140ms var(--ep-ease-out); }
+  .te-page-rail:hover b { transform: scale(1.15); }
+  .te-page-rail:has(input:focus-visible) b { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
+  .te-page-rail input { position: absolute; inset: 0 -6px; z-index: 2; width: 172px; height: 100%; margin: 0; opacity: 0; cursor: default; }
+  .te-advanced { margin-top: 12px; }
+  .te-advanced summary { list-style: none; color: var(--ep-ink-2); font: 500 12px/18px var(--ep-font-ui); }
+  .te-advanced summary:hover { color: var(--ep-ink-1); }
+  .te-advanced .te-token-key { flex-shrink: 1; }
+  .te-advanced .te-token-name { flex: 1 0 32%; overflow-wrap: anywhere; }
+  .te-page-color { display: flex; align-items: center; gap: 10px; color: var(--ep-ink-2); }
+  .te-page-color > span:last-child { min-width: 64px; font: 500 12.5px/18px var(--ep-font-mono); }
+  .te-page-color .te-color-swatch { width: 22px; height: 22px; border-radius: var(--ep-radius-sm); }
+  .te-page-token { display: grid; grid-template-columns: 14px auto minmax(0, 1fr); gap: 12px; align-items: center; height: 30px; color: var(--ep-ink-2); font: 400 12.5px/18px var(--ep-font-mono); }
+  .te-page-token .te-color-swatch { width: 14px; height: 14px; border-radius: var(--ep-radius-control-thumb); }
+  .te-page-token > input { min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: var(--ep-ink-3); font: 500 12px/18px var(--ep-font-mono); text-align: right; text-overflow: ellipsis; }
+  .te-page-token > input.hex { text-transform: uppercase; }
+  .te-page-token.own > input { color: var(--ep-accent); }
+  .te-page-token > input:focus { color: var(--ep-ink-1); box-shadow: 0 1px 0 var(--ep-accent); }
+  .te-reader-example { position: relative; height: 120px; border-radius: var(--ep-radius-lg); background: var(--ep-reader-bg); outline: 1px solid var(--ep-line); color: var(--ep-ink-2); font-size: 10px; }
+  .te-reader-menu { position: absolute; top: 12px; right: 14px; width: 128px; padding: 5px; border-radius: var(--hud-popover-radius); background: var(--bg-surface); }
+  .te-reader-menu > * { display: block; padding: 0 8px; line-height: 22px; border-radius: var(--hud-control-radius); }
+  .te-reader-menu strong { padding: 0 7px; line-height: 20px; border: 1px solid var(--hud-selection-border); background: var(--hud-selection-bg); color: var(--ep-ink-1); font-weight: 400; }
+  .te-reader-bar { position: absolute; inset: auto 14px 14px; display: flex; align-items: center; gap: 10px; line-height: 18px; }
+  .te-reader-bar i { position: relative; flex: 1; height: 3px; border-radius: var(--radius-full); background: var(--ep-reader-track); }
+  .te-reader-bar i::before { content: ""; position: absolute; inset: 0 62% 0 0; border-radius: inherit; background: var(--accent); }
+  .te-reader-bar b { position: absolute; left: 38%; top: -4px; width: 11px; height: 11px; margin-left: -5.5px; border-radius: var(--hud-control-radius); background: var(--ep-ink-1); }
+  .te-library-preview {
+    height: 250px;
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    overflow: hidden;
+    outline: 1px solid var(--ep-line);
+    border-radius: var(--ep-radius-lg);
+    background: var(--bg-base);
+    color: var(--text-primary);
+  }
+  .te-library-rail { padding: 14px 8px; background: var(--bg-surface); display: grid; align-content: start; gap: 3px; font-size: 10px; color: var(--text-tertiary); }
+  .te-library-rail > * { padding: 0 8px; line-height: 22px; }
+  .te-library-rail strong { font-weight: 400; color: var(--text-primary); background: var(--accent-muted); border-radius: var(--ep-radius-sm); }
+  .te-library-body { padding: 14px 16px; min-width: 0; }
+  .te-library-body > strong { font: 500 15px/20px var(--ep-font-display); }
+  .te-library-body > strong { display: block; }
+  .te-library-body small { display: block; margin-top: 2px; color: var(--text-tertiary); font-size: 9.5px; line-height: 18px; }
+  .te-library-covers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .te-library-covers > div { min-width: 0; }
+  .te-library-covers :global(.ep-cover) { background: var(--bg-raised); }
+  .te-library-covers :global(.ep-cover__fallback) { color: var(--text-tertiary); }
+  .te-library-covers span { display: block; height: 2px; margin-top: 4px; background: var(--border-dim); }
+  .te-library-covers i { display: block; height: 100%; background: var(--accent); }
+  .te-library-covers b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 5px; font: 500 9.5px/13px var(--ep-font-display); }
+  .te-library-actions { display: flex; gap: 12px; align-items: center; color: var(--accent); font-size: 10px; margin-top: 14px; }
+  .te-library-actions strong { padding: 0 10px; line-height: 22px; font-weight: 600; background: var(--accent); color: var(--accent-fg); border-radius: var(--ep-radius-sm); }
+  .te-page-status { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; line-height: 18px; color: var(--ep-ink-2); }
+  .te-page-status span { display: flex; align-items: center; gap: 7px; }
+  .te-page-status i { width: 8px; height: 8px; border-radius: var(--radius-full); }
+  .te-page-contrast { display: grid; grid-template-columns: minmax(0, 1fr) auto 40px; gap: 12px; align-items: baseline; color: var(--ep-ink-2); font-size: 12.5px; line-height: 26px; font-variant-numeric: tabular-nums; }
+  .te-page-contrast span + span { color: var(--ep-ink-1); font-weight: 500; }
+  .te-page-contrast strong { color: var(--ep-ok); font-size: 11px; font-weight: 600; text-align: right; }
+  .te-page-contrast strong.low { color: var(--ep-danger); }
+  @container (width >= 1200px) {
+    .te-page .te-body { grid-template-rows: auto auto 1fr; }
+    .te-page .te-editor-pane { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-row: 1 / span 3; }
+    .te-page-preview { grid-row: 1 / span 3; }
+  }
+  @container (width < 740px) {
+    .te-page .te-body { grid-template-columns: minmax(0, 1fr); }
+    .te-page .te-editor-pane, .te-page-preview { grid-column: 1; grid-template-rows: auto; }
+    .te-page .te-editor-pane { grid-row: 1; }
+    .te-page-preview { grid-row: 2; gap: 30px; max-width: 380px; }
+    .te-page-preview > section + section { grid-row: auto; }
+  }
   /* ── Backdrop ─────────────────────────────────────────────────────────────── */
   .te-backdrop {
     position: fixed; inset: 0;

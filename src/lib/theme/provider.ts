@@ -31,9 +31,36 @@ function nestedCssRules(rule: CSSRule): CSSRule[] {
   }
 }
 
+// The scan walks every rule in every stylesheet, so its result is kept until the set of sheets changes
+// (a sheet added, removed or replaced, or a top-level rule inserted or deleted). Theme switches call it
+// each time, and rescanning made each switch slower in step with the size of the app's CSS.
+let exactPropertyCache: { document: Document; signature: unknown[]; names: string[] } | null = null;
+
+function styleSheetSignature(document: Document): unknown[] {
+  const signature: unknown[] = [];
+  for (const sheet of Array.from(document.styleSheets)) {
+    let length = -1;
+    try {
+      length = sheet.cssRules.length;
+    } catch {
+      // A cross-origin sheet hides its rules; it still counts by identity.
+    }
+    signature.push(sheet, length);
+  }
+  return signature;
+}
+
+function sameSignature(a: unknown[], b: unknown[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
 export function getBuiltinExactThemePropertyNames(element: HTMLElement): string[] {
   const document = element.ownerDocument;
   if (!document) return [];
+  const signature = styleSheetSignature(document);
+  if (exactPropertyCache?.document === document && sameSignature(exactPropertyCache.signature, signature)) {
+    return [...exactPropertyCache.names];
+  }
   const selectors = new Set(
     BUILTIN_THEME_IDS.map((base) => `[data-theme="${base}"]:not([data-custom-theme])`),
   );
@@ -46,8 +73,9 @@ export function getBuiltinExactThemePropertyNames(element: HTMLElement): string[
     }
   });
 
-  while (pending.length > 0) {
-    const rule = pending.shift()!;
+  // An index walk, not shift(): shifting a list of thousands of rules made the scan quadratic.
+  for (let index = 0; index < pending.length; index += 1) {
+    const rule = pending[index];
     if ("selectorText" in rule && "style" in rule) {
       const selectorsInRule = String((rule as CSSStyleRule).selectorText)
         .split(",")
@@ -60,7 +88,9 @@ export function getBuiltinExactThemePropertyNames(element: HTMLElement): string[
     }
     pending.push(...nestedCssRules(rule));
   }
-  return [...properties].sort();
+  const names = [...properties].sort();
+  exactPropertyCache = { document, signature, names };
+  return [...names];
 }
 
 function readProperties(

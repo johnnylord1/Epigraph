@@ -255,7 +255,8 @@ export function validateThemePromotionCandidate(
       schemaVersion: 1,
       metadata,
       document,
-      contract: { tokens: resolved.tokens, hud: resolved.hud, motion: document.motion },
+      // Theme documents carry no ep (redesign shell) layer yet; the package keeps its base theme's.
+      contract: { tokens: resolved.tokens, hud: resolved.hud, ep: getBuiltinThemeFallbackContract(document.base).ep, motion: document.motion },
       evidence,
     },
   };

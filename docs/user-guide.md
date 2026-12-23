@@ -56,7 +56,7 @@ Clique em **Library**. A tela separa comics de books/novels locais.
 
 1. Selecione a seção **Comics** ou **Books**.
 2. Digite no campo de pesquisa para reduzir os itens visíveis.
-3. Abra filtros/ordenação para escolher categorias, gêneros, estado e ordem.
+3. Abra filtros/ordenação para escolher categorias, gêneros, estado e ordem. Em **Comics**, o filtro também escolhe a fonte e mostra só obras **Com capítulos novos** desde a última leitura.
 4. Ative o modo de seleção para aplicar ações em massa aos itens escolhidos.
 5. Abra um card para acessar os detalhes quando o item estiver disponível.
 
@@ -80,6 +80,9 @@ Clique em **Downloads** na barra lateral ou no atalho do topo.
 1. Consulte a fila e use a pesquisa para localizar um item.
 2. Em um download existente, use as ações disponíveis para pausar, retomar, cancelar ou repetir.
 3. Verifique a mensagem de estado para distinguir queued, downloading, paused, completed e failed.
+4. Use **Ocultar concluídos** para tirar da lista os capítulos que já terminaram. A ação vale para a tela atual e mantém a fila do servidor e os arquivos no disco. Se um capítulo voltar à fila, ele reaparece.
+
+Ao trocar a pasta de downloads de um servidor local, escolha se quer copiar os arquivos para o novo destino. A cópia mantém os originais. Se já houver um arquivo diferente com o mesmo nome, escolha outra pasta ou resolva o conflito antes de tentar de novo.
 
 ### Resultado esperado
 
@@ -126,6 +129,12 @@ Abra **Settings > Reader & Library > Reader**.
 2. Escolha **LTR** ou **RTL** conforme a direção da obra.
 3. Defina page gap, overlay bars, auto next chapter, mark read e auto-bookmark.
 4. Ajuste fit mode e zoom padrão.
+5. Em **Turning pages**, escolha as **Click zones** (Left and right, Edges, L shape ou Off), **Invert click zones**, **Animate page turns**, **Pan before turning** e **Double-click to zoom**. Em **Strip**, **Click to scroll** faz um clique rolar uma tela.
+6. Em **Chapters**, **Skip read chapters** e **Skip duplicate chapters** fazem o próximo capítulo pular os já lidos e as versões repetidas de outros grupos.
+7. Em **While reading**, **Page menu on right-click** liga o menu com **Save page** e **Copy page** ao clicar com o botão direito numa página.
+8. Na aba **Novels**, **Text cleanup** reúne **Split long paragraphs** (com o número de palavras em **After**), **Plain letters**, que troca letras estilizadas como 𝒇𝓻𝓮𝓮 por letras comuns, e **Block images and media**.
+9. Ainda em **Novels**, **Chapters** tem **Mark read at** (quanto do capítulo conta como lido), **Mark short chapters read** e as mesmas opções de pular capítulos lidos e repetidos.
+10. Na aba **Books**, **EPUB and PDF** tem **Color filter**, **Custom tint** (cor, força e mistura) e **Page number**, separados dos de novels. Chegar à última página de um EPUB marca o livro como lido.
 
 ### Resultado esperado
 
@@ -142,6 +151,14 @@ Fullscreen, TTS e atalhos dependem das permissões e capacidades disponíveis no
 3. Repita para ler vários capítulos ao mesmo tempo, da mesma obra ou de obras diferentes.
 
 Cada janela tem o próprio fullscreen (Esc sai dele) e salva o progresso normalmente: ao reabrir o capítulo, na janela principal ou em outra janela, a leitura continua de onde parou. Uma nova janela abre no tamanho e na posição em que a última foi deixada. Se a fonte de uma novel pedir o FlareSolverr, o botão **Iniciar FlareSolverr** também funciona na janela separada. Fechar a janela principal fecha o Epigraph e todas as janelas de leitura. Os capítulos de novel continuam sendo carregados pela janela principal, então ela precisa ficar aberta.
+
+### Ver os comentários do capítulo
+
+1. Num capítulo de quadrinho ou de novel lido de uma fonte, clique no ícone de **Comentários** na barra inferior do leitor, logo depois da contagem de páginas. Em capítulos do MangaDex, WEBTOON, Asura e Weeb Central, o número ao lado do ícone mostra quantos comentários o capítulo tem ("9+" quando só a primeira página foi contada).
+2. O painel abre à direita com a página pública do capítulo no site da fonte. Quando o leitor encontra a seção de comentários, ele rola até ela; alguns sites pedem que você revele a discussão na própria página.
+3. Use os três ícones no topo do painel para colocá-lo à direita, à esquerda ou embaixo, e arraste a borda interna para mudar o tamanho. A posição e o tamanho ficam salvos.
+
+A página, as barras e os outros painéis do leitor abrem espaço para os comentários, e você continua lendo com o painel aberto; ao mudar de capítulo, ele acompanha. **Esc** fecha primeiro um painel do leitor que esteja aberto e depois os comentários, e você volta ao mesmo ponto da leitura. O botão também funciona na janela separada. No MangaDex, o painel abre o tópico do capítulo no fórum, onde ficam os comentários. EPUB, PDF e capítulos sem página pública não têm comentários. O painel só abre páginas `https` públicas, numa sessão privada: logins feitos nele não ficam salvos.
 
 ## Regras de conteúdo
 
@@ -210,6 +227,13 @@ preserva somente metadados e estado de leitura.
 3. Escolha o perfil de destino e confirme explicitamente a restauração no
    perfil atual.
 4. Inicie o restore e acompanhe o indicador de progresso.
+
+Se a restauração falhar ou você a cancelar, aguarde a etapa em andamento
+terminar. Tente novamente na mesma tela, mantendo o arquivo, o perfil e as
+opções de restauração para pular as etapas já concluídas. Se você fechar a
+tela ou reiniciar o aplicativo, restaurar o mesmo backup poderá reaplicar os
+livros, as novels e os dados do aplicativo. Confira as alterações feitas
+desde a interrupção antes de confirmar.
 
 Quando o backup declara dependências, o Epigraph primeiro mostra os
 repositórios e extensões encontrados. Somente depois da aprovação explícita ele

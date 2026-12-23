@@ -9,6 +9,12 @@ This note describes where Epigraph connects to third-party source code and metad
 - **Android plugins:** Epigraph Mobile can load JavaScript plugin repositories. Repository indexes and plugin artifacts are fetched from their configured upstream URLs; the app's compatibility layer does not establish ownership of those projects.
 - **Android tag metadata:** `mobile/tools/nhtags/scrape_nhtags.py` requests paginated tag index pages from `nhentai.net` and writes visible tag names and slugs as JSON assets. It does not fetch gallery pages, images, or chapters, and it does not route requests through FlareSolverr. On HTTP 403 or 429 it waits and retries a bounded number of times, then exits with an error.
 
+## Source comment pages
+
+The Desktop reader's **Comments** panel opens the public chapter page that a configured comic or novel source reports, so the reader can see that site's own discussion. The page loads directly from the site in a private WebView limited to public `https` addresses, with popups denied and devtools off. Epigraph does not store, mirror, or moderate those comments.
+
+For MangaDex, WEBTOON, Asura, and Weeb Central chapters, the reader also asks that site's public API how many comments the chapter has once the chapter is shown, and keeps the number in memory for five minutes. The request names only the chapter (taken from its public address) and sends Epigraph's user agent, goes to public `https` addresses only, and is never sent for other sources, novels, or books. MangaDex chapters open their public forum thread. If a site answers with an error page (for example a Cloudflare check), the panel shows that page as the site sent it.
+
 ## Optional anti-bot helper
 
 Desktop can use FlareSolverr for source requests that require an anti-bot challenge. Epigraph can manage a local FlareSolverr process or connect to a local/Docker service when configured. This is an optional network helper; it is not a source catalog and does not provide reading content. Users remain responsible for the sources and services they configure and for following the applicable upstream terms.

@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./bridge";
 import type { LibraryUpdateIntensity } from "../store/state.svelte";
 
 export const SERVER_READY_EVENT = "epigraph:server-ready";
@@ -35,13 +35,14 @@ export interface ServerLifecycleInput {
   profileLabel?: string | null;
 }
 
-export function notifyServerReady(serverUrl: string | null | undefined) {
+export function notifyServerReady(serverUrl: string | null | undefined, force = false) {
   if (!serverUrl || typeof window === "undefined") return;
   serversKnownReady.add(serverUrl);
   const now = Date.now();
   if (
     lastReadyNotification?.serverUrl === serverUrl
     && now - lastReadyNotification.at < SERVER_READY_NOTIFY_DEBOUNCE_MS
+    && !force
   ) {
     return;
   }
@@ -70,7 +71,7 @@ export function announceServerWhenReady(
     timer = null;
     if (stopped || !serverUrl) return;
     if (await isReady().catch(() => false)) {
-      if (!stopped) notifyServerReady(serverUrl);
+      if (!stopped) notifyServerReady(serverUrl, true);
       return;
     }
     if (!stopped && Date.now() < deadline) timer = setTimeout(check, intervalMs);
@@ -125,7 +126,7 @@ async function wakeServer(
   input: ServerLifecycleInput,
 ) {
   if (await probeServerHealth(serverUrl)) {
-    if (!serversKnownReady.has(serverUrl)) notifyServerReady(serverUrl);
+    if (!serversKnownReady.has(serverUrl)) notifyServerReady(serverUrl, true);
     return true;
   }
   serversKnownReady.delete(serverUrl);
@@ -142,7 +143,7 @@ async function wakeServer(
 
   for (let attempt = 0; attempt < 30; attempt += 1) {
     if (await probeServerHealth(serverUrl)) {
-      notifyServerReady(serverUrl);
+      notifyServerReady(serverUrl, true);
       return true;
     }
     await new Promise((resolve) => setTimeout(resolve, attempt < 5 ? 600 : 1000));

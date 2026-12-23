@@ -109,6 +109,25 @@ describe("tts controller", () => {
     tts.destroy();
   });
 
+  it("continues only after a natural finish with Next chapter enabled", () => {
+    const tts = createTtsController();
+    const finish = vi.fn();
+    tts.onFinish(finish);
+    tts.setProvider(createProvider(["One"]));
+    tts.setContinueToNext(false);
+    tts.play();
+    spoken[0].onend?.();
+    tts.setContinueToNext(true);
+    tts.play();
+    tts.stop();
+    spoken[1].onend?.();
+    expect(finish).not.toHaveBeenCalled();
+    tts.play();
+    spoken[2].onend?.();
+    expect(finish).toHaveBeenCalledTimes(1);
+    tts.destroy();
+  });
+
   it("clamps playback rate and restarts the current segment while speaking", () => {
     const tts = createTtsController();
     const provider = createProvider(["First"]);
@@ -120,6 +139,28 @@ describe("tts controller", () => {
     expect(tts.state.playbackRate).toBe(2.5);
     expect(spoken).toHaveLength(2);
     expect(spoken[1]?.rate).toBe(2.5);
+    tts.destroy();
+  });
+
+  it("keeps a paused session open until it is stopped", () => {
+    const tts = createTtsController();
+    const provider = createProvider(["First", "Second"]);
+
+    tts.setProvider(provider);
+    expect(tts.state.isPaused).toBe(false);
+    tts.play();
+    tts.pause();
+    expect(tts.state.isPlaying).toBe(false);
+    expect(tts.state.isPaused).toBe(true);
+
+    tts.play();
+    expect(synthesis.resume).toHaveBeenCalled();
+    expect(tts.state.isPlaying).toBe(true);
+    expect(tts.state.isPaused).toBe(false);
+
+    tts.pause();
+    tts.stop();
+    expect(tts.state.isPaused).toBe(false);
     tts.destroy();
   });
 

@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../bridge";
 import { createRestoreJournal } from "./restoreJournal";
 import { RestoreError, type RestoreInput, type RestoreRecord, type RestoreTarget } from "./restoreOperation";
 

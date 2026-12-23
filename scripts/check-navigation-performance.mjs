@@ -163,7 +163,7 @@ async function waitForLibrary(driver) {
     await waitUntil(
       () => driver.executeScript(function libraryReady() {
         const activePanel = document.querySelector(".library-section-panel.is-active");
-        return Boolean(document.querySelector(".library-hero"))
+        return Boolean(document.querySelector(".library-tools-row, .library-full-empty"))
           && Boolean(activePanel?.querySelector(".content"))
           && !activePanel?.querySelector(".grid-skeleton")
           && !document.querySelector(".page-loading");
@@ -175,7 +175,7 @@ async function waitForLibrary(driver) {
       return {
         navPage: window.__epigraphAudit?.getState?.().navPage ?? null,
         activePage: document.querySelector(".page-keepalive.is-active")?.textContent?.trim().slice(0, 180) ?? null,
-        heroCount: document.querySelectorAll(".library-hero").length,
+        toolsRowCount: document.querySelectorAll(".library-tools-row, .library-full-empty").length,
         skeletonCount: document.querySelectorAll(".grid-skeleton").length,
         loadingText: document.querySelector(".page-loading")?.textContent?.trim() ?? null,
         bodyText: document.body.innerText.slice(0, 300),
@@ -411,7 +411,7 @@ async function switchLibrarySection(driver, index, expected, options = {}) {
       hasFocus: document.hasFocus(),
       visibilityState: document.visibilityState,
     };
-    const buttons = [...document.querySelectorAll(".section-tabs .section-tab")];
+    const buttons = [...document.querySelectorAll('.library-tools-row .kind [role="tab"]')];
     const target = buttons[targetIndex];
     const originalPanel = document.querySelector(".library-section-panel.is-active");
     if (!(target instanceof HTMLButtonElement) || !originalPanel) {
@@ -541,7 +541,14 @@ async function switchLibrarySection(driver, index, expected, options = {}) {
         mutationObserver.disconnect();
         for (const observer of observers) observer.disconnect();
         settled = true;
-        done({ error: `${section} library section did not become stable.` });
+        const activePanel = document.querySelector(".library-section-panel.is-active");
+        done({
+          error: `${section} library section did not become stable `
+            + `(state ${window.__epigraphAudit?.getState?.().librarySection ?? "unknown"}, `
+            + `panel ${activePanel === originalPanel ? "unchanged" : activePanel ? "switched" : "missing"}, `
+            + `content ${Boolean(activePanel?.querySelector(".content"))}, `
+            + `skeleton ${Boolean(activePanel?.querySelector(".grid-skeleton"))}).`,
+        });
       }
     }, 10_000);
   }, index, expected);
@@ -573,143 +580,138 @@ async function collectViewportEvidence(driver) {
   });
 }
 
+// The redesign replaced the library's own search with the search palette, opened
+// from the sidebar. While it is open the shell dims behind it; a click outside lands
+// on the palette's backdrop and closes it.
+function openSearchPalette(driver) {
+  return driver.executeScript(function openPalette() {
+    const trigger = document.querySelector(".ep-side__search");
+    if (!(trigger instanceof HTMLElement)) return { opened: false, stateLatencyMs: null };
+    const stateStartedAt = performance.now();
+    trigger.click();
+    return {
+      opened: true,
+      stateLatencyMs: document.body.classList.contains("epigraph-search-engaged")
+        ? performance.now() - stateStartedAt
+        : null,
+    };
+  });
+}
+
+function searchPaletteEngaged(driver) {
+  return driver.executeScript(function paletteEngaged() {
+    const dim = document.querySelector(".epigraph-search-dim-layer");
+    return document.body.classList.contains("epigraph-search-engaged")
+      && Boolean(document.querySelector(".search-palette.is-open"))
+      && document.activeElement?.classList.contains("search-palette__input")
+      && Number(dim ? getComputedStyle(dim).opacity : 0) >= 0.95;
+  });
+}
+
+function closeSearchPaletteFromOutside(driver) {
+  return driver.executeScript(function closePalette() {
+    // What a click at the window's edge would hit: it must be the palette's backdrop.
+    const hit = document.elementFromPoint(8, Math.round(window.innerHeight / 2));
+    if (!(hit instanceof HTMLElement) || !hit.classList.contains("search-palette-backdrop")) {
+      return { clicked: false, hit: hit ? `${hit.tagName}.${hit.className}` : null, stateLatencyMs: null };
+    }
+    const stateStartedAt = performance.now();
+    hit.click();
+    return {
+      clicked: true,
+      hit: "search-palette-backdrop",
+      stateLatencyMs: !document.body.classList.contains("epigraph-search-engaged")
+        ? performance.now() - stateStartedAt
+        : null,
+    };
+  });
+}
+
+function searchPaletteCleared(driver) {
+  return driver.executeScript(function paletteCleared() {
+    const dim = document.querySelector(".epigraph-search-dim-layer");
+    return !document.body.classList.contains("epigraph-search-engaged")
+      && !document.querySelector(".search-palette.is-open")
+      && Number(dim ? getComputedStyle(dim).opacity : 0) === 0;
+  });
+}
+
 async function verifySearchDim(driver) {
   const durations = [];
   const stateDurations = [];
   let focusEvidence = null;
   for (let cycle = 0; cycle < searchCycles; cycle += 1) {
     const startedAt = Date.now();
-    const focusResult = await driver.executeScript(function focusLibrarySearch() {
-      const input = document.querySelector(".library-search .n-search__input");
-      if (!(input instanceof HTMLInputElement)) return { focused: false, stateLatencyMs: null };
-      const stateStartedAt = performance.now();
-      input.click();
-      input.focus();
-      return {
-        focused: document.activeElement === input,
-        stateLatencyMs: document.body.classList.contains("epigraph-search-engaged")
-          ? performance.now() - stateStartedAt
-          : null,
-      };
-    });
-    assert.equal(focusResult.focused, true, `Search input was not focusable on cycle ${cycle + 1}.`);
-    await waitUntil(
-      () => driver.executeScript("return document.body.classList.contains('epigraph-search-engaged')"),
-      `Search state did not engage on cycle ${cycle + 1}.`,
-    );
-    await waitUntil(
-      () => driver.executeScript(function searchDimEngaged() {
-        const dim = document.querySelector(".epigraph-search-dim-layer");
-        return document.body.classList.contains("epigraph-search-engaged")
-          && Number(dim ? getComputedStyle(dim).opacity : 0) >= 0.95;
-      }),
-      `Search dim did not engage on cycle ${cycle + 1}.`,
-    );
+    const openResult = await openSearchPalette(driver);
+    assert.equal(openResult.opened, true, `Search palette trigger was missing on cycle ${cycle + 1}.`);
+    await waitUntil(() => searchPaletteEngaged(driver), `Search palette did not open and dim the shell on cycle ${cycle + 1}.`);
     if (!focusEvidence) {
       focusEvidence = await driver.executeScript(function searchEvidence() {
         const dim = document.querySelector(".epigraph-search-dim-layer");
-        const search = document.querySelector(".library-search");
-        const input = document.querySelector(".library-search .n-search__input");
+        const palette = document.querySelector(".search-palette");
+        const input = document.querySelector(".search-palette__input");
         const dimStyle = dim ? getComputedStyle(dim) : null;
-        const searchStyle = search ? getComputedStyle(search) : null;
+        const paletteStyle = palette ? getComputedStyle(palette) : null;
         const inputStyle = input ? getComputedStyle(input) : null;
         return {
           dimOpacity: Number(dimStyle?.opacity ?? 0),
           dimZIndex: Number(dimStyle?.zIndex ?? 0),
-          searchZIndex: Number(searchStyle?.zIndex ?? 0),
+          searchZIndex: Number(paletteStyle?.zIndex ?? 0),
           inputBackground: inputStyle?.backgroundColor ?? null,
           inputColor: inputStyle?.color ?? null,
         };
       });
     }
-    const closeResult = await driver.executeScript(function closeSearchFromDim() {
-      const dim = document.querySelector(".epigraph-search-dim-layer");
-      if (!(dim instanceof HTMLElement)) return { clicked: false, stateLatencyMs: null };
-      const stateStartedAt = performance.now();
-      dim.click();
-      return {
-        clicked: true,
-        stateLatencyMs: !document.body.classList.contains("epigraph-search-engaged")
-          ? performance.now() - stateStartedAt
-          : null,
-      };
-    });
-    assert.equal(closeResult.clicked, true, `Search dim was not clickable on cycle ${cycle + 1}.`);
-    await waitUntil(
-      () => driver.executeScript("return !document.body.classList.contains('epigraph-search-engaged')"),
-      `Search state remained after blur on cycle ${cycle + 1}.`,
-    );
-    await waitUntil(
-      () => driver.executeScript(function dimCleared() {
-        const dim = document.querySelector(".epigraph-search-dim-layer");
-        return !document.body.classList.contains("epigraph-search-engaged")
-          && Number(dim ? getComputedStyle(dim).opacity : 0) === 0;
-      }),
-      `Search dim remained after blur on cycle ${cycle + 1}.`,
-    );
+    const closeResult = await closeSearchPaletteFromOutside(driver);
+    assert.equal(closeResult.clicked, true, `A click outside the search palette hit ${closeResult.hit} on cycle ${cycle + 1}.`);
+    await waitUntil(() => searchPaletteCleared(driver), `Search palette or dim remained after a click outside on cycle ${cycle + 1}.`);
     durations.push(Date.now() - startedAt);
     stateDurations.push(
-      Number(focusResult.stateLatencyMs ?? Number.POSITIVE_INFINITY)
+      Number(openResult.stateLatencyMs ?? Number.POSITIVE_INFINITY)
       + Number(closeResult.stateLatencyMs ?? Number.POSITIVE_INFINITY),
     );
   }
   assert(focusEvidence && focusEvidence.dimOpacity > 0, "Search dim remained transparent while engaged.");
-  assert(focusEvidence.searchZIndex > focusEvidence.dimZIndex, "Search control was not above the dim layer.");
+  assert(focusEvidence.searchZIndex > focusEvidence.dimZIndex, "Search palette was not above the dim layer.");
   return { durations, stateDurations, focusEvidence };
 }
 
-function transformScaleX(transform) {
-  if (!transform || transform === "none") return 1;
-  const match = /^matrix\(([^,]+)/.exec(transform);
-  return match ? Number(match[1]) : Number.NaN;
-}
+// The redesign shows feedback as one notice in the middle of the title bar: it pops in,
+// holds for a few seconds, then folds into the title bar's dock.
+const PERFORMANCE_NOTICE = '.ep-notice[data-notice-id="release-performance-toast"]';
+const NOTICE_INFO_HOLD_MS = 3_200;
 
 async function verifyToastAnimation(driver) {
-  const lifeSelector = ".toast:not(.toast-persistent) .toast-life";
+  const readNotice = () => driver.executeScript(function noticeEvidence(selector) {
+    const notice = document.querySelector(selector);
+    const style = notice ? getComputedStyle(notice) : null;
+    const rect = notice?.getBoundingClientRect();
+    return {
+      exists: Boolean(notice),
+      open: Boolean(notice && !notice.classList.contains("is-cmp")),
+      opacity: style ? Number(style.opacity) : null,
+      rect: rect ? { width: rect.width, height: rect.height } : null,
+      text: notice?.querySelector(".ep-notice__tx")?.textContent?.trim() ?? null,
+    };
+  }, PERFORMANCE_NOTICE);
   await callAudit(driver, "showPerformanceToast");
-  await waitUntil(
-    () => driver.executeScript((selector) => Boolean(document.querySelector(selector)), lifeSelector),
-    "Performance toast did not render.",
-  );
-  await new Promise((resolve) => setTimeout(resolve, 250));
+  const shownAt = Date.now();
+  await waitUntil(async () => (await readNotice()).exists, "Performance notice did not render.");
+  let opened;
   try {
-    await waitUntil(
-      () => driver.executeScript(function toastVisible() {
-        const toast = document.querySelector(".toast:not(.toast-persistent)");
-        const rect = toast?.getBoundingClientRect();
-        return Boolean(rect && rect.width > 0 && rect.height > 0 && Number(getComputedStyle(toast).opacity) >= 0.95);
-      }),
-      "Performance toast remained visually hidden.",
-      1_500,
-    );
+    await waitUntil(async () => {
+      opened = await readNotice();
+      return opened.open && opened.opacity >= 0.95 && opened.rect?.width > 48 && opened.rect?.height > 0 && Boolean(opened.text);
+    }, "Performance notice did not open in the title bar.", 1_500);
   } catch (error) {
-    const evidence = await driver.executeScript(function hiddenToastEvidence() {
-      const toast = document.querySelector(".toast:not(.toast-persistent)");
-      const style = toast ? getComputedStyle(toast) : null;
-      const rect = toast?.getBoundingClientRect();
-      return {
-        exists: Boolean(toast),
-        opacity: style?.opacity ?? null,
-        animationName: style?.animationName ?? null,
-        playState: style?.animationPlayState ?? null,
-        rect: rect ? { width: rect.width, height: rect.height } : null,
-      };
-    });
-    throw new Error(`${error instanceof Error ? error.message : String(error)} Evidence: ${JSON.stringify(evidence)}`);
+    throw new Error(`${error instanceof Error ? error.message : String(error)} Evidence: ${JSON.stringify(opened ?? await readNotice())}`);
   }
-  const readToast = () => driver.executeScript(function toastEvidence(selector) {
-    const bar = document.querySelector(selector);
-    const style = bar ? getComputedStyle(bar) : null;
-    return { transform: style?.transform ?? null, animationName: style?.animationName ?? null, playState: style?.animationPlayState ?? null };
-  }, lifeSelector);
-  const first = await readToast();
   await new Promise((resolve) => setTimeout(resolve, 650));
-  const second = await readToast();
-  assert(first.animationName?.endsWith("toastLife"), "Toast lifetime animation was not applied.");
-  assert.equal(first.playState, "running", "Toast lifetime animation was paused.");
-  assert.equal(second.playState, "running", "Toast lifetime animation stopped early.");
-  assert(transformScaleX(second.transform) < transformScaleX(first.transform), "Toast lifetime bar did not advance.");
-  return { first, second };
+  const holding = await readNotice();
+  assert.equal(holding.open, true, "Performance notice left before its hold ended.");
+  const remaining = NOTICE_INFO_HOLD_MS + 2_500 - (Date.now() - shownAt);
+  await waitUntil(async () => !(await readNotice()).open, "Performance notice never folded away after its hold.", Math.max(remaining, 1_000));
+  return { opened, holding, foldedAfterMs: Date.now() - shownAt };
 }
 
 async function createSession(driverUrl, appPath, fakeCoreUrl, profileRoot) {
@@ -806,7 +808,7 @@ async function main(evidence) {
         const splashBypassedAt = Date.now();
         await waitUntil(async () => {
           const state = await callAudit(driver, "getState");
-          const shellRendered = await driver.executeScript("return Boolean(document.querySelector('#app-shell .n-sidebar')) && !document.querySelector('.page-loading')");
+          const shellRendered = await driver.executeScript("return Boolean(document.querySelector('#app-shell .ep-side')) && !document.querySelector('.page-loading')");
           return state?.shellReady === true && shellRendered;
         }, "Epigraph shell did not become ready.", 120_000);
         const shellReadyAt = Date.now();
@@ -828,11 +830,13 @@ async function main(evidence) {
 
         const collectResourceEvidence = iteration === 0;
         if (collectResourceEvidence) await installLibraryResourceAudit(driver);
+        // The library opens on the profile's default or last-used section, which need not be comics.
+        const openedSection = (await callAudit(driver, "getState"))?.librarySection === "books" ? "books" : "comics";
         const activations = {
-          comics: startWithBooks ? 0 : 1,
-          books: startWithBooks ? 1 : 0,
+          comics: openedSection === "comics" ? 1 : 0,
+          books: openedSection === "books" ? 1 : 0,
         };
-        let currentSection = startWithBooks ? "books" : "comics";
+        let currentSection = openedSection;
         const transitionCount = iteration === 0 ? repeatedLibraryTransitions : 4;
         const sessionResources = collectResourceEvidence
           ? [await readLibraryResourceAudit(driver)]
@@ -879,32 +883,16 @@ async function main(evidence) {
           await fs.writeFile(path.join(outputDirectory, "library-books.png"), imageBooks, "base64");
 
           await driver.executeScript("document.querySelector('[data-nav-id=\"home\"]')?.click()");
-          await waitUntil(() => driver.executeScript("return Boolean(document.querySelector('.home-dashboard, .home-history-view'))"), "Home did not render.");
+          await waitUntil(() => driver.executeScript("return [...document.querySelectorAll('.ep-home-root')].some((el) => el.getBoundingClientRect().width > 0)"), "Home did not render.");
           await callAudit(driver, "openLibrary");
           await waitForLibrary(driver);
           searchReport = await verifySearchDim(driver);
-          await driver.executeScript(function engageSearchForScreenshot() {
-            const input = document.querySelector(".library-search .n-search__input");
-            if (!(input instanceof HTMLInputElement)) return;
-            input.click();
-            input.focus();
-          });
-          await waitUntil(() => driver.executeScript(function searchDimEngaged() {
-            const dim = document.querySelector(".epigraph-search-dim-layer");
-            return document.body.classList.contains("epigraph-search-engaged")
-              && Number(dim ? getComputedStyle(dim).opacity : 0) >= 0.95;
-          }), "Search did not re-engage for screenshot.");
+          await openSearchPalette(driver);
+          await waitUntil(() => searchPaletteEngaged(driver), "Search did not re-engage for screenshot.");
           const imageSearch = await driver.takeScreenshot();
           await fs.writeFile(path.join(outputDirectory, "search-dim-focused.png"), imageSearch, "base64");
-          await driver.executeScript("document.querySelector('.epigraph-search-dim-layer')?.click()");
-          await waitUntil(
-            () => driver.executeScript(function screenshotSearchCleared() {
-              const dim = document.querySelector(".epigraph-search-dim-layer");
-              return !document.body.classList.contains("epigraph-search-engaged")
-                && Number(dim ? getComputedStyle(dim).opacity : 0) === 0;
-            }),
-            "Search dim remained after screenshot.",
-          );
+          await closeSearchPaletteFromOutside(driver);
+          await waitUntil(() => searchPaletteCleared(driver), "Search dim remained after screenshot.");
 
           await waitUntil(
             () => driver.executeScript("return document.querySelector('#app-shell')?.classList.contains('epigraph-motion-idle')"),
@@ -913,7 +901,7 @@ async function main(evidence) {
           );
           toastReport = await verifyToastAnimation(driver);
           const imageToast = await driver.takeScreenshot();
-          await fs.writeFile(path.join(outputDirectory, "toast-loading-bar.png"), imageToast, "base64");
+          await fs.writeFile(path.join(outputDirectory, "title-bar-notice.png"), imageToast, "base64");
         }
         viewportAfter = await collectViewportEvidence(driver);
       } catch (error) {

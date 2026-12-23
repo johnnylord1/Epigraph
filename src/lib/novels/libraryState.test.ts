@@ -22,6 +22,8 @@ import {
   loadNovelLibraryStateForRestore,
   markNovelChapterRead,
   normalizeNovelLibraryState,
+  removeNovelFromLibraryState,
+  restoreNovelToLibraryState,
   parseNovelScrollLocator,
   peekNovelLibraryState,
   resetNovelLibraryStateCacheForTests,
@@ -144,6 +146,43 @@ describe("re-adding a novel the source no longer serves", () => {
     expect(next.chapters).toHaveLength(1);
     expect(next.chapters[0]?.id).toBe(chapterId);
     expect(next.progress[0]?.chapterId).toBe(chapterId);
+  });
+
+  it("undoing a removal brings back the chapters, progress, bookmarks and history", () => {
+    const before = createState();
+    const id = before.entries[0]!.id;
+    const removed = removeNovelFromLibraryState(before, id);
+    expect(removed.entries).toEqual([]);
+
+    const restored = restoreNovelToLibraryState(removed, before, id);
+    for (const list of ["entries", "chapters", "progress", "bookmarks", "history"] as const) {
+      expect(restored[list]).toEqual(before[list]);
+    }
+    // Twice in a row changes nothing.
+    expect(restoreNovelToLibraryState(restored, before, id).chapters).toEqual(before.chapters);
+  });
+
+  it("matches a long chapter list to its saved chapters without comparing every pair", () => {
+    const saved = createState();
+    const count = 400;
+    const path = (index: number) => `https://archiveofourown.org/works/1/chapters/${index}`;
+    saved.chapters = Array.from({ length: count }, (_, index) => ({ ...saved.chapters[0]!, id: `saved:${index}`, path: path(index), order: index }));
+    saved.history = [{ novelId: saved.entries[0]!.id, chapterId: "incoming:7", chapterTitle: "Chapter 7", locator: null, readAt: 2 }];
+    const NativeURL = globalThis.URL;
+    let parsed = 0;
+    vi.stubGlobal("URL", class extends NativeURL {
+      constructor(value: string | URL, base?: string | URL) { super(value, base); parsed += 1; }
+    });
+    const next = upsertNovelInLibrary(saved, {
+      ...saved.entries[0]!,
+      sourceId: "archiveofourown",
+      chapters: saved.chapters.map((chapter, index) => ({ ...chapter, id: `incoming:${index}` })),
+    });
+    vi.unstubAllGlobals();
+
+    expect(next.chapters.map((chapter) => chapter.id)).toEqual(saved.chapters.map((chapter) => chapter.id));
+    expect(next.history[0]?.chapterId).toBe("saved:7");
+    expect(parsed).toBeLessThan(count * 20);
   });
 
   it("normalizes already-orphaned canonical chapter references on load", () => {
@@ -324,7 +363,7 @@ describe("novel library state storage", () => {
 
   it("tracks __diskRevision on read, strips it, and passes expectedRevision on write", async () => {
     const seeded = {
-      ...createState("test"),
+      ...createState(),
       __diskRevision: 42,
     };
     invokeMock
@@ -611,6 +650,11 @@ describe("novel library state storage", () => {
       updatedAt: 30,
     });
     expect(nextChapter.progress[0]?.progressPercent).toBe(0.7);
+
+    const strict = updateNovelReadingProgress(state, { novelId, chapterId: "chapter:1", chapterTitle: "Chapter 1", chapterProgress: 0.95, markReadAt: 1, updatedAt: 40 });
+    expect(strict.chapters[0]?.unread).not.toBe(false);
+    const early = updateNovelReadingProgress(state, { novelId, chapterId: "chapter:1", chapterTitle: "Chapter 1", chapterProgress: 0.82, markReadAt: 0.8, updatedAt: 50 });
+    expect(early.chapters[0]?.unread).toBe(false);
   });
 
   it("marks chapters read or unread by hand without touching reading progress", () => {

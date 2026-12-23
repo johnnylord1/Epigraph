@@ -1,51 +1,54 @@
 <script lang="ts">
-  import { _ } from "../../lib/i18n/runtime";
-  import { CaretLeft, CaretRight, Pause, Play, SpeakerHigh, Stop } from "phosphor-svelte";
-  import type { createTtsController } from "../../lib/reader/tts";
+  import { _, appliedAppLanguage } from "../../lib/i18n/runtime";
+  import { displayNames } from "../../lib/i18n/intlCache";
+  import { capitalizeLabel } from "../../lib/i18n/languageFlags";
+  import { CaretDown, CaretLeft, CaretRight, Pause, Play, SkipBack, SkipForward, SpeakerHigh, Stop } from "phosphor-svelte";
+  import type { createTtsController, TtsParagraphMark } from "../../lib/reader/tts";
+  import { applyTtsPreferences, saveTtsPreferences } from "../../lib/reader/ttsPreferences";
+  import Switch from "../ui/Switch.svelte";
+  import ReaderPanelSlider from "./ReaderPanelSlider.svelte";
 
   type TtsController = ReturnType<typeof createTtsController>;
 
   type Props = {
     controller: TtsController;
-    onback?: () => void;
+    inline?: boolean;
+    /** The Next chapter row's tooltip; the row is left out when the reader has nothing to continue into. */
+    nextTip?: string;
+    showNext?: boolean;
   };
 
-  let { controller, onback }: Props = $props();
+  let { controller, inline = false, nextTip, showNext = true }: Props = $props();
   let stateVersion = $state(0);
-  const TTS_PREFERENCES_KEY = "epigraph-tts-preferences-v1";
-
-  function readPreferences() {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(TTS_PREFERENCES_KEY) ?? "{}");
-      return {
-        rate: typeof parsed.rate === "number" ? parsed.rate : null,
-        voice: typeof parsed.voice === "string" ? parsed.voice : null,
-      };
-    } catch {
-      return { rate: null, voice: null };
-    }
-  }
-
-  function savePreferences(patch: { rate?: number; voice?: string }) {
-    const current = readPreferences();
-    try {
-      localStorage.setItem(TTS_PREFERENCES_KEY, JSON.stringify({
-        rate: patch.rate ?? current.rate ?? 1,
-        voice: patch.voice ?? current.voice ?? "",
-      }));
-    } catch {
-      // TTS remains usable when storage is unavailable.
-    }
-  }
 
   function setPlaybackRate(rate: number) {
     controller.setRate(rate);
-    savePreferences({ rate });
+    saveTtsPreferences({ rate });
   }
 
   function setSelectedVoice(voice: string) {
     controller.setVoice(voice);
-    savePreferences({ voice });
+    saveTtsPreferences({ voice });
+  }
+
+  function setPitch(pitch: number) {
+    controller.setPitch(pitch);
+    saveTtsPreferences({ pitch });
+  }
+
+  function setMark(mark: TtsParagraphMark) {
+    controller.setMark(mark);
+    saveTtsPreferences({ mark });
+  }
+
+  function setKeepInView(keepInView: boolean) {
+    controller.setKeepInView(keepInView);
+    saveTtsPreferences({ keepInView });
+  }
+
+  function setContinueToNext(continueToNext: boolean) {
+    controller.setContinueToNext(continueToNext);
+    saveTtsPreferences({ continueToNext });
   }
 
   $effect(() => {
@@ -59,335 +62,251 @@
   $effect(() => {
     if (preferencesRestored) return;
     preferencesRestored = true;
-    const preferences = readPreferences();
-    if (preferences.rate !== null) controller.setRate(preferences.rate);
-    if (preferences.voice !== null) controller.setVoice(preferences.voice);
+    applyTtsPreferences(controller);
   });
 
   const state = $derived.by(() => {
     stateVersion;
-    return controller.state;
+    return { ...controller.state };
   });
-  const isPlaying = $derived.by(() => {
-    stateVersion;
-    return controller.state.isPlaying;
-  });
-  const playbackRate = $derived.by(() => {
-    stateVersion;
-    return controller.state.playbackRate;
-  });
-  const selectedVoice = $derived.by(() => {
-    stateVersion;
-    return controller.state.selectedVoice;
-  });
-  const voices = $derived.by(() => {
-    stateVersion;
-    return controller.state.voices;
-  });
-  const currentSegmentIndex = $derived.by(() => {
-    stateVersion;
-    return controller.state.currentSegmentIndex;
-  });
-  const supported = $derived.by(() => {
-    stateVersion;
-    return controller.state.supported;
-  });
-  const hasProvider = $derived.by(() => {
-    stateVersion;
-    return controller.state.hasProvider;
-  });
-  const segmentCount = $derived.by(() => {
-    stateVersion;
-    return controller.state.segmentCount;
-  });
-  const disabled = $derived(!supported || !hasProvider || segmentCount === 0);
-  const voiceLabel = $derived(voices.length ? $_("ui_voice") : $_("ui_voicesUnavailable"));
+  const isPlaying = $derived(state.isPlaying);
+  const playbackRate = $derived(state.playbackRate);
+  const pitch = $derived(state.pitch);
+  const selectedVoice = $derived(state.selectedVoice);
+  const voices = $derived(state.voices);
+  const currentSegmentIndex = $derived(state.currentSegmentIndex);
+  const supported = $derived(state.supported);
+  const segmentCount = $derived(state.segmentCount);
+  const disabled = $derived(!supported || !state.hasProvider || segmentCount === 0);
+
+  const marks = $derived<{ id: TtsParagraphMark; label: string }[]>([
+    { id: "dim", label: $_("reader_panel_dim") },
+    { id: "highlight", label: $_("reader_panel_highlight") },
+    { id: "underline", label: $_("reader_panel_underline") },
+  ]);
+  const pitchLabel = $derived(Math.abs(pitch - 1) < 0.001
+    ? $_("reader_panel_normal")
+    : `${pitch > 1 ? "+" : "−"}${Math.round(Math.abs(pitch - 1) * 100)}%`);
+
+  // The voice row reads like the system's own list: the voice's short name, then its language and where it runs.
+  const activeVoice = $derived(voices.find((voice) => voice.name === selectedVoice) ?? voices.find((voice) => voice.default) ?? null);
+  const voiceName = $derived(activeVoice
+    ? activeVoice.name.split(" - ")[0].replace(/\s+Online \(Natural\)$/, "")
+    : $_("ui_systemVoice"));
+  const systemName = typeof navigator === "undefined" ? "Windows"
+    : /Mac/i.test(navigator.userAgent) ? "macOS"
+    : /Linux/i.test(navigator.userAgent) ? "Linux"
+    : "Windows";
+  function languageName(tag: string) {
+    try {
+      const locale = appliedAppLanguage() ?? "en";
+      return capitalizeLabel(displayNames(locale, "language").of(tag) ?? tag, locale);
+    } catch {
+      return tag;
+    }
+  }
+  const voiceMeta = $derived(!supported
+    ? $_("ui_unavailable")
+    : !activeVoice
+      ? $_("ui_voicesUnavailable")
+      : activeVoice.localService
+        ? $_("reader_panel_voiceFromSystem", { values: { language: languageName(activeVoice.lang), system: systemName } })
+        : $_("reader_panel_voiceOnline", { values: { language: languageName(activeVoice.lang) } }));
 </script>
 
-<div class="tts-panel" aria-label={$_("ui_textToSpeechControls")}>
-  <!-- Header with back button -->
-  {#if onback}
-    <div class="tts-header">
-      <button class="tts-back-btn" onclick={onback} title={$_("ui_backToSettings")}>
-        <CaretLeft size={14} weight="bold" />
-        <span>{$_("ui_back")}</span>
+{#if inline}
+  <div class="tts-inline" aria-label={$_("ui_textToSpeechControls")}>
+    <div class="tts-inline-buttons">
+      <button
+        class="tts-btn tts-btn--primary"
+        type="button"
+        onclick={() => isPlaying ? controller.pause() : controller.play()}
+        disabled={disabled}
+        aria-label={isPlaying ? $_("ui_pauseReadingAloud") : $_("ui_playReadingAloud")}
+        title={isPlaying ? $_("ui_pause") : $_("ui_play")}
+      >
+        {#if isPlaying}<Pause size={14} weight="fill" />{:else}<Play size={14} weight="fill" />{/if}
       </button>
-      <span class="tts-title">{$_("ui_textToSpeech")}</span>
+      <button class="tts-btn" type="button" onclick={controller.stop} disabled={disabled} aria-label={$_("ui_stopReading")} title={$_("ui_stop")}>
+        <Stop size={14} weight="fill" />
+      </button>
+      <button class="tts-btn" type="button" onclick={controller.previous} disabled={disabled} aria-label={$_("ui_previousParagraph")} title={$_("ui_previous")}>
+        <CaretLeft size={14} weight="bold" />
+      </button>
+      <button class="tts-btn" type="button" onclick={controller.next} disabled={disabled} aria-label={$_("ui_nextParagraph")} title={$_("ui_nextParagraph")}>
+        <CaretRight size={14} weight="bold" />
+      </button>
     </div>
-  {/if}
-
-  <!-- Playback Button Row -->
-  <div class="tts-row tts-playback-row">
-    <button
-      class="tts-btn tts-btn--primary"
-      type="button"
-      onclick={() => isPlaying ? controller.pause() : controller.play()}
-      disabled={disabled}
-      aria-label={isPlaying ? $_("ui_pauseReadingAloud") : $_("ui_playReadingAloud")}
-      title={isPlaying ? $_("ui_pause") : $_("ui_play")}
-    >
-      {#if isPlaying}
-        <Pause size={15} weight="fill" />
-      {:else}
-        <Play size={15} weight="fill" />
-      {/if}
-    </button>
-    <button class="tts-btn" type="button" onclick={controller.stop} disabled={disabled} aria-label={$_("ui_stopReading")} title={$_("ui_stop")}>
-      <Stop size={15} weight="fill" />
-    </button>
-    <button class="tts-btn" type="button" onclick={controller.previous} disabled={disabled} aria-label={$_("ui_previousParagraph")} title={$_("ui_previous")}>
-      <CaretLeft size={15} weight="bold" />
-    </button>
-    <button class="tts-btn" type="button" onclick={controller.next} disabled={disabled} aria-label={$_("ui_nextParagraph")} title={$_("library_pagination_next")}>
-      <CaretRight size={15} weight="bold" />
-    </button>
-  </div>
-
-  <!-- Settings rows -->
-  <div class="tts-settings-list">
-    <div class="tts-settings-row">
-      <span class="tts-settings-label">{$_("downloads_summary_speed")}</span>
-      <div class="tts-speed-control">
-        <span class="tts-speed-val">{playbackRate.toFixed(1)}x</span>
-        <input
-          type="range"
-          class="tts-range-input"
-          min={0.5}
-          max={2.5}
-          step={0.1}
-          value={playbackRate}
-          oninput={(event) => setPlaybackRate(Number(event.currentTarget.value))}
-          disabled={!supported}
-          aria-label={$_("ui_playbackSpeed")}
-        />
+    <div class="tts-inline-progress" aria-live="polite">
+      <span>{segmentCount ? `${Math.min(currentSegmentIndex + 1, segmentCount)} / ${segmentCount}` : $_("ui_noText")}</span>
+      <div class="tts-inline-track" aria-hidden="true">
+        <span style="width: {segmentCount ? Math.min(100, ((currentSegmentIndex + 1) / segmentCount) * 100) : 0}%"></span>
       </div>
     </div>
+  </div>
+{:else}
+  <div class="rp-panel tts-panel" role="group" aria-label={$_("ui_textToSpeechControls")}>
+    <div class="rp-trans">
+      <button
+        class="ib pl"
+        type="button"
+        onclick={() => isPlaying ? controller.pause() : controller.play()}
+        {disabled}
+        aria-label={isPlaying ? $_("ui_pauseReadingAloud") : $_("ui_playReadingAloud")}
+        title={isPlaying ? $_("ui_pause") : $_("ui_play")}
+      >
+        {#if isPlaying}<Pause weight="bold" />{:else}<Play weight="fill" />{/if}
+      </button>
+      <button class="ib" type="button" onclick={controller.stop} {disabled} aria-label={$_("ui_stopReading")} title={$_("ui_stop")}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.5" y="4.5" width="7" height="7" rx="1.5" fill="currentColor" /></svg>
+      </button>
+      <button class="ib" type="button" onclick={controller.previous} {disabled} aria-label={$_("ui_previousParagraph")} title={$_("ui_previous")}>
+        <SkipBack />
+      </button>
+      <button class="ib" type="button" onclick={controller.next} {disabled} aria-label={$_("ui_nextParagraph")} title={$_("ui_nextParagraph")}>
+        <SkipForward />
+      </button>
+      <span class="rp-st" aria-live="polite">
+        {#if !supported}
+          {$_("ui_unavailable")}
+        {:else if disabled}
+          {$_("ui_noText")}
+        {:else}
+          {$_("reader_panel_paragraph")} <b>{Math.min(currentSegmentIndex + 1, segmentCount)}</b> / {segmentCount}
+        {/if}
+      </span>
+    </div>
 
-    <div class="tts-settings-row">
-      <span class="tts-settings-label">{$_("ui_voice")}</span>
-      <div class="tts-voice-control">
-        <SpeakerHigh size={14} weight="regular" style="margin-right: 2px;" />
-        <select
-          class="tts-select"
-          value={selectedVoice}
-          onchange={(event) => setSelectedVoice(event.currentTarget.value)}
-          disabled={!supported || voices.length === 0}
-          aria-label={$_("ui_speechVoice")}
-        >
-          <option value="">{$_("ui_systemVoice")}</option>
-          {#each voices as voice}
-            <option value={voice.name}>{voice.name}</option>
+    <ReaderPanelSlider
+      label={$_("reader_panel_speed")}
+      valueLabel={`${playbackRate.toFixed(1)}×`}
+      value={playbackRate}
+      min={0.5}
+      max={2.5}
+      step={0.1}
+      ariaLabel={$_("ui_playbackSpeed")}
+      disabled={!supported}
+      oninput={setPlaybackRate}
+    />
+    <ReaderPanelSlider
+      label={$_("reader_panel_pitch")}
+      valueLabel={pitchLabel}
+      value={pitch}
+      min={0.5}
+      max={1.5}
+      step={0.05}
+      bipolar
+      disabled={!supported}
+      oninput={setPitch}
+    />
+
+    <div class="rp-rows">
+      <div class="rp-row">
+        <span class="rp-k">{$_("reader_panel_paragraph")}</span>
+        <span class="rp-seg">
+          {#each marks as option (option.id)}
+            <button type="button" class:on={state.mark === option.id} aria-pressed={state.mark === option.id} onclick={() => setMark(option.id)}>{option.label}</button>
           {/each}
-        </select>
+        </span>
       </div>
-    </div>
-
-    <div class="tts-settings-row">
-      <span class="tts-settings-label">{$_("downloads_summary_status")}</span>
-      {#if !supported}
-        <span class="tts-status-val">{$_("ui_unavailable")}</span>
-      {:else if !hasProvider || segmentCount === 0}
-        <span class="tts-status-val">{$_("ui_noText")}</span>
-      {:else}
-        <span class="tts-status-val">{Math.min(currentSegmentIndex + 1, segmentCount)} / {segmentCount}</span>
+      <div class="rp-row" title={$_("reader_panel_keepInViewHint")}>
+        <span class="rp-k">{$_("reader_panel_keepInView")}</span>
+        <Switch checked={state.keepInView} label={$_("reader_panel_keepInView")} onchange={setKeepInView} />
+      </div>
+      {#if showNext}
+        <div class="rp-row" title={nextTip ?? $_("reader_panel_nextChapterHint")}>
+          <span class="rp-k">{$_("reader_panel_nextChapter")}</span>
+          <Switch checked={state.continueToNext} label={$_("reader_panel_nextChapter")} onchange={setContinueToNext} />
+        </div>
       {/if}
     </div>
+
+    <div class={["rp-voice", (!supported || voices.length === 0) && "is-disabled"]}>
+      <span class="v-ico" aria-hidden="true"><SpeakerHigh /></span>
+      <div class="v-text">
+        <div class="v-name">{voiceName}</div>
+        <div class="v-meta">{voiceMeta}</div>
+      </div>
+      <span class="v-car" aria-hidden="true"><CaretDown /></span>
+      <select
+        value={selectedVoice}
+        onchange={(event) => setSelectedVoice(event.currentTarget.value)}
+        disabled={!supported || voices.length === 0}
+        aria-label={$_("ui_speechVoice")}
+      >
+        <option value="">{$_("ui_systemVoice")}</option>
+        {#each voices as voice (voice.name)}
+          <option value={voice.name}>{voice.name}</option>
+        {/each}
+      </select>
+    </div>
   </div>
-</div>
+{/if}
 
 <style>
-  .tts-panel {
-    --tts-reader-text: var(--reader-text, var(--component-reader-fg));
-    --tts-reader-muted: var(--reader-muted, var(--component-reader-muted-fg));
-    --tts-reader-accent: var(--reader-accent, var(--component-reader-accent-fg));
-    --tts-reader-accent-dim: var(--reader-accent-dim, var(--component-reader-accent-muted-bg));
-    --tts-reader-accent-bright: var(--reader-accent-bright, var(--component-reader-accent-strong-fg));
-    --tts-reader-line: var(--reader-line, var(--component-reader-border));
-    --tts-reader-line-hover: var(--reader-line-hover, var(--component-reader-border-hover));
-    --tts-reader-divider: var(--reader-divider, var(--component-reader-divider));
-    --tts-reader-control-bg: var(--reader-control-bg, var(--component-reader-control-bg));
-    --tts-reader-control-hover-bg: var(--reader-control-hover-bg, var(--component-reader-control-hover-bg));
-    --tts-reader-control-active-bg: var(--reader-control-active-bg, var(--component-reader-control-active-bg));
-    --tts-reader-track-bg: var(--reader-track-bg, var(--component-reader-control-track-bg));
-    --tts-reader-focus-ring: var(--reader-focus-ring, var(--component-reader-focus-ring));
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    width: 100%;
-  }
-
-  .tts-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--tts-reader-line);
-  }
-
-  .tts-back-btn {
+  .tts-inline {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    background: transparent;
-    border: 0;
-    color: var(--tts-reader-accent-bright);
-    font-size: 11px;
-    font-weight: 600;
-    cursor: pointer;
-    padding: 0;
-    transition: opacity var(--component-reader-transition-fast);
-  }
-
-  .tts-back-btn:hover {
-    opacity: 0.8;
-  }
-
-  .tts-back-btn:focus-visible,
-  .tts-btn:focus-visible,
-  .tts-range-input:focus-visible,
-  .tts-select:focus-visible {
-    outline: 0;
-    box-shadow: var(--tts-reader-focus-ring);
-  }
-
-  .tts-title {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--tts-reader-muted);
-  }
-
-  .tts-playback-row {
-    display: flex;
-    align-items: center;
-    justify-content: center;
     gap: 10px;
-    padding: 6px 0;
+    color: var(--ep-ink-2);
   }
 
-  .tts-btn {
+  .tts-inline-buttons {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .tts-inline .tts-btn {
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
-    border: 1px solid var(--tts-reader-line);
+    width: var(--component-reader-icon-button-size);
+    height: var(--component-reader-icon-button-size);
+    border: 1px solid transparent;
     border-radius: var(--component-reader-control-radius);
-    background: var(--tts-reader-control-bg);
-    color: var(--tts-reader-muted);
-    cursor: pointer;
-    transition:
-      color var(--component-reader-transition-fast),
-      border-color var(--component-reader-transition-fast),
-      background var(--component-reader-transition-fast);
+    background: transparent;
+    cursor: default;
   }
 
-  .tts-btn:hover:not(:disabled) {
-    color: var(--tts-reader-text);
-    border-color: var(--tts-reader-line-hover);
-    background: var(--tts-reader-control-hover-bg);
+  .tts-inline .tts-btn:hover:not(:disabled) {
+    color: var(--ep-ink-1);
   }
 
-  .tts-btn:disabled {
+  .tts-inline .tts-btn--primary {
+    color: var(--ep-accent);
+  }
+
+  .tts-inline-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 44px;
+    color: var(--ep-ink-2);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  .tts-inline-track {
+    overflow: hidden;
+    height: var(--component-reader-range-track-height);
+    background: var(--ep-track);
+  }
+
+  .tts-inline-track span {
+    display: block;
+    height: 100%;
+    background: var(--ep-accent);
+    transition: width var(--component-reader-transition-fast);
+  }
+
+  .tts-inline .tts-btn:disabled {
     opacity: 0.3;
     cursor: default;
   }
 
-  .tts-btn--primary {
-    color: var(--tts-reader-text);
-    background: var(--tts-reader-accent-dim);
-    border-color: var(--tts-reader-accent);
-  }
-
-  .tts-btn--primary:hover:not(:disabled) {
-    background: var(--tts-reader-control-active-bg);
-    border-color: var(--tts-reader-accent-bright);
-  }
-
-  .tts-settings-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .tts-settings-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 28px;
-    border-top: 1px solid var(--tts-reader-divider);
-    padding-top: 8px;
-  }
-
-  .tts-settings-label {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--tts-reader-muted);
-  }
-
-  .tts-speed-control {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: 1;
-    max-width: 160px;
-    justify-content: flex-end;
-  }
-
-  .tts-speed-val {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--tts-reader-text);
-    min-width: 28px;
-  }
-
-  .tts-range-input {
-    flex: 1;
-    height: var(--component-reader-range-track-height);
-    border-radius: var(--component-reader-pill-radius);
-    background: var(--tts-reader-track-bg);
-    outline: none;
-    appearance: none;
-    -webkit-appearance: none;
-    cursor: pointer;
-  }
-
-  .tts-range-input:disabled {
-    opacity: 0.3;
-  }
-
-  .tts-range-input::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: var(--component-reader-range-thumb-size);
-    height: var(--component-reader-range-thumb-size);
-    border-radius: var(--component-reader-control-radius);
-    background: var(--tts-reader-text);
-  }
-
-  .tts-voice-control {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    max-width: 180px;
-  }
-
-  .tts-select {
-    width: 140px;
-    border: 1px solid var(--tts-reader-line);
-    border-radius: var(--component-reader-toggle-radius);
-    background: var(--tts-reader-control-bg);
-    color: var(--tts-reader-text);
-    font-size: 11px;
-    font-weight: 500;
-    padding: 4px 6px;
-    outline: none;
-  }
-
-  .tts-select:disabled {
-    opacity: 0.3;
-  }
-
-  .tts-status-val {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--tts-reader-text);
+  .tts-inline .tts-btn:focus-visible {
+    outline: 0;
+    box-shadow: var(--reader-focus-ring);
   }
 </style>

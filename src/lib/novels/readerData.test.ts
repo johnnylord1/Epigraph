@@ -58,7 +58,7 @@ function library(): PersistedNovelLibraryState {
   };
 }
 
-const progress = (chapterProgress: number): NovelReaderChange => ({
+const progress = (chapterProgress: number): Extract<NovelReaderChange, { kind: "progress" }> => ({
   kind: "progress", novelId: "novel", chapterId: "chapter-0", chapterTitle: "Chapter 1", chapterProgress, completed: false, updatedAt: 10,
 });
 const bookmark = (bookmarked: boolean): NovelReaderChange => ({

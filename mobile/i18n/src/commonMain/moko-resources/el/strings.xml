@@ -422,7 +422,6 @@
     <string name="badges">Σήματα</string>
     <string name="next">Επόμενο</string>
     <string name="open_log">Άνοιγμα αρχείου καταγραφής</string>
-    <string name="unofficial_extension_message">Αυτή η επέκταση δεν προέρχεται από την επίσημη λίστα επεκτάσεων Tachiyomi.</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">Ανεπίσημη</string>
     <string name="may_contain_nsfw">Μπορεί να περιέχει NSFW (18+) περιεχόμενο</string>
@@ -474,7 +473,7 @@
     <string name="mark_all_as_read">Επισήμανση όλων ως αναγνωσμένων</string>
     <string name="keep">Διατήρηση</string>
     <string name="enabled">Ενεργοποιημένο</string>
-    <string name="webview_is_required">Το WebView απαιτείται για το Tachiyomi</string>
+    <string name="webview_is_required">Το WebView απαιτείται για το Epigraph</string>
     <string name="downloading_">Γίνεται λήψη %1$s</string>
     <string name="sort_and_filter">Ταξινόμηση &amp; φιλτράρισμα</string>
     <string name="select_none">Επιλογή κανενός</string>
@@ -783,7 +782,6 @@
     <string name="no_matches_for_filters_short">Δεν υπάρχουν αντιστοιχίσεις για τα φίλτρα σας</string>
     <string name="show_categories_while_filtering">Εμφάνιση κενών κατηγοριών κατά το φιλτράρισμα</string>
     <string name="getting_started_guide">Οδηγός για τα πρώτα βήματα</string>
-    <string name="helpful_translation_links">Χρήσιμοι σύνδεσμοι μετάφρασης</string>
     <string name="help_translate">Βοηθήστε στη μετάφραση</string>
     <string name="filter_groups">Φιλτράρισμα ομάδων scanlator</string>
     <string name="details_page">Σελίδα λεπτομερειών</string>
@@ -798,11 +796,11 @@
     <string name="scanlators">Scanlators</string>
     <string name="channel_errors">Σφάλματα</string>
     <string name="show_in_sources_and_extensions">Εμφάνιση στις λίστες πηγών και επεκτάσεων</string>
-    <string name="notification_size_warning">Οι μεγάλες ενημερώσεις μπορεί να οδηγήσουν σε αυξημένη χρήση της μπαταρίας και οι πηγές να γίνουν πιο αργές. Πατήστε για να μάθετε περισσότερα.</string>
+    <string name="notification_size_warning">Οι μεγάλες ενημερώσεις μπορεί να οδηγήσουν σε αυξημένη χρήση της μπαταρίας και οι πηγές να γίνουν πιο αργές.</string>
     <string name="show_outline_around_covers">Εμφάνιση περιγράμματος γύρω από τα εξώφυλλα</string>
     <string name="ext_installer_shizuku_stopped">Το Shizuku δεν τρέχει</string>
     <string name="ext_installer_shizuku_unavailable_dialog">Εγκαταστήστε και ξεκινήστε το Shizuku για να χρησιμοποιήσετε το Shizuku ως πρόγραμμα εγκατάστασης επεκτάσεων.</string>
-    <string name="download_queue_size_warning">Προειδοποίηση: οι μαζικές λήψεις ενδέχεται να οδηγήσουν σε επιβράδυνση των πηγών ή/και αποκλεισμό του Tachiyomi. Πατήστε για να μάθετε περισσότερα.</string>
+    <string name="download_queue_size_warning">Προειδοποίηση: οι μαζικές λήψεις ενδέχεται να οδηγήσουν σε επιβράδυνση των πηγών ή/και αποκλεισμό του Epigraph.</string>
     <string name="every_3_days">Κάθε 3 ημέρες</string>
     <string name="save_chapters_as_cbz">Αποθήκευση ως αρχείο CBZ</string>
     <string name="classic_blue">Κλασικό Μπλε</string>
@@ -875,7 +873,6 @@
     <string name="battery_not_low">Η μπαταρία δεν είναι χαμηλή</string>
     <string name="pref_manage_notifications">Διαχείριση ειδοποιήσεων</string>
     <string name="faq_and_guides">Συχνές ερωτήσεις και οδηγοί</string>
-    <string name="learn_why">Μάθετε γιατί</string>
     <string name="download_ahead">Λήψη εκ των προτέρων</string>
     <string name="download_ahead_info">Λειτουργεί μόνο σε καταχωρήσεις στη βιβλιοθήκη και αν το τρέχον κεφάλαιο και το επόμενο έχουν ήδη ληφθεί</string>
     <string name="secure_screen_summary">Η ασφαλής οθόνη αποκρύπτει τα περιεχόμενα εφαρμογών κατά την εναλλαγή εφαρμογών και εμποδίζει τα στιγμιότυπα οθόνης</string>

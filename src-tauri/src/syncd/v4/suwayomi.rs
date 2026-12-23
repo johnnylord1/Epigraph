@@ -1496,6 +1496,10 @@ impl ComicBaselineProgress {
         self.failure_streak.remove(profile);
     }
 
+    pub(super) fn rearm(&mut self, profile: &str) {
+        self.done.remove(profile);
+    }
+
     /// Keeps the earliest pending retry so repeated skips never push an owed capture back.
     fn defer_catalog(&mut self, profile: &str, at: Instant) {
         let owed_since = Instant::now().min(at);
@@ -3008,6 +3012,15 @@ mod tests {
         progress.defer_catalog_with_backoff("main", t0);
         assert!(progress.due_catalogs(t0 + Duration::from_secs(19)).is_empty());
         assert_eq!(progress.due_catalogs(t0 + Duration::from_secs(20)), vec!["main"]);
+    }
+
+    #[test]
+    fn comic_baseline_runs_again_after_a_bulk_import() {
+        let mut progress = ComicBaselineProgress::default();
+        progress.mark_done("main");
+        assert!(!progress.is_ready("main", Instant::now()));
+        progress.rearm("main");
+        assert!(progress.is_ready("main", Instant::now()));
     }
 
     #[test]

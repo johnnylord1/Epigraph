@@ -2,6 +2,8 @@ import type { BookEntry } from "../books/types";
 import type { BookProgress } from "../books/types";
 import { hasBookLocalAsset } from "../books/availability";
 import { formatWorkStatus } from "../i18n/format";
+import { comicSourceName } from "../library/comicFilters";
+import { chapterLabel } from "../library/chapterLabel";
 import { translate } from "../i18n/runtime";
 import type { Manga } from "../types";
 import { rankSearchResults } from "./ranking";
@@ -9,17 +11,17 @@ import { normalizeSearchText } from "./normalize";
 import type { BrowseNovelSearchEntry, BrowseNovelSearchLoader, BrowseSearchLoader, SearchCatalog, SearchContext, SearchDownloadEntry, SearchPageEntry, SearchProvider, SearchResult } from "./types";
 
 function mangaResult(manga: Manga): SearchResult {
-  const source = manga.source?.displayName?.trim() || translate("ui_source");
+  const source = comicSourceName(manga.source).trim() || translate("ui_source");
   const libraryLabel = translate("library.eyebrow");
   return {
     id: `manga:${manga.id}`,
     type: "comic",
     title: manga.title,
-    description: manga.author ?? manga.status ?? undefined,
+    description: manga.author ?? undefined,
     group: "library",
     groupLabel: libraryLabel,
     breadcrumb: `${libraryLabel} > ${translate("common.comics")}`,
-    keywords: [...(manga.genre ?? []), manga.source?.displayName ?? ""],
+    keywords: [...(manga.genre ?? []), comicSourceName(manga.source)],
     image: manga.thumbnailUrl,
     metadata: {
       source,
@@ -50,8 +52,10 @@ function bookResult(book: BookEntry, progress?: BookProgress): SearchResult {
       status: !hasLocalAsset
         ? translate("bookDetail.fileMissing")
         : (progress?.progressPercent ?? 0) >= 0.98
-          ? translate("library.collections.finished")
-          : translate("library.status.completed"),
+          ? translate("library.status.finished")
+          : (progress?.progressPercent ?? 0) > 0
+            ? translate("library.status.inProgress")
+            : translate("library.status.notStarted"),
       sections: book.sectionCount ?? book.tocCount ?? book.spineCount,
     },
     action: { kind: "book", bookId: book.id },
@@ -103,7 +107,7 @@ function downloadResult(entry: SearchDownloadEntry): SearchResult {
     id: "novelId" in entry ? `download:novel:${entry.novelId}` : `download:${entry.chapterId}`,
     type: "download",
     title: entry.mangaTitle,
-    description: entry.chapterName,
+    description: chapterLabel(entry.chapterName),
     group: "downloads",
     groupLabel: downloadsLabel,
     breadcrumb: `${downloadsLabel} > ${entry.status}`,
@@ -139,7 +143,7 @@ export function createCatalogProvider(catalogOrLoader: SearchCatalog | (() => Se
           title: entry.title,
           description: entry.description,
           group: "collections",
-          groupLabel: translate("ui_collections"),
+          groupLabel: translate("shell_shelves"),
           action: { kind: "collection" as const, collectionId: entry.id, librarySection: entry.librarySection },
         })));
       }
@@ -150,10 +154,10 @@ export function createCatalogProvider(catalogOrLoader: SearchCatalog | (() => Se
           title: entry.title,
           description: entry.description,
           group: "settings",
-          groupLabel: entry.groupLabel,
+          groupLabel: translate("shell.navigation.settings"),
           breadcrumb: `${translate("shell.navigation.settings")} > ${entry.groupLabel}`,
           keywords: entry.keywords,
-          metadata: { value: entry.value },
+          metadata: { value: entry.value, page: entry.groupLabel },
           action: { kind: "setting" as const, tab: entry.tab, targetId: entry.targetId },
         })));
       }

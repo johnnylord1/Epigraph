@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reader panels · Novels and books</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* Every panel the readers open, side by side. One grid for all of them: label column, equal segments, sliders with
+   the value on the right, toggles on the right edge. Each panel shows only what applies to the current mode. */
+.board { padding: 28px 32px; gap: 28px 28px; overflow-y: auto; scrollbar-width: none; }
+.board .stack { gap: 24px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const col = (...items) => `<div class="stack">${items.map(([c, h]) => `<div><div class="cap">${c}</div>${h}</div>`).join("")}</div>`;
+board(
+  col(["Novels · Aa · Text", READER_PANELS.novel], ["Novels · Chapters", READER_PANELS.novelChapters]) +
+  col(["Novels · Aa · Reading", READER_PANELS.novelReading]) +
+  col(["Novels · Aa · Voice", READER_PANELS.novelVoice]) +
+  col(["Books · Aa · Text", READER_PANELS.book], ["Books · Contents (EPUB)", READER_PANELS.contents]) +
+  col(["Books · Aa · Layout (EPUB)", READER_PANELS.bookLayout], ["Books · Aa · Reading", READER_PANELS.bookReading]) +
+  col(["Books · Aa · Page (PDF)", READER_PANELS.pdf], ["Books · Contents (PDF)", READER_PANELS.contentsPdf])
+);
+</script>
+</body>
+</html>

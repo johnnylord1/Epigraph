@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { applyAppLanguage, loadMessageLocale, translate as appTranslate } from "./i18n/runtime";
 import {
   configureBuiltInLocalServerPorts,
   createCustomLocalProfile,
@@ -148,5 +149,17 @@ describe("localProfileDisplayName", () => {
 
   it("keeps the name people gave their own profiles", () => {
     expect(localProfileDisplayName(" Laptop ", translate)).toBe("Laptop");
+  });
+
+  it("translates generated profile labels when the app language changes", async () => {
+    await Promise.all([loadMessageLocale("pt-BR"), loadMessageLocale("ja")]);
+    try {
+      applyAppLanguage("pt-BR");
+      expect(localProfileDisplayName("Profile 4567", appTranslate)).toBe("Perfil 4567");
+      applyAppLanguage("ja");
+      expect(localProfileDisplayName("Profile 4567", appTranslate)).toBe("プロファイル4567");
+    } finally {
+      applyAppLanguage("en");
+    }
   });
 });

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { _ } from "../../lib/i18n/runtime";
   import { closeActivityPanel, store } from "../../store/state.svelte";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { getCurrentWindow } from "../../lib/bridge";
   import RecentActivity from "./RecentActivity.svelte";
   import WindowControlsInline from "./WindowControlsInline.svelte";
   import { enterViewOnMount } from "../../lib/motion/motion";

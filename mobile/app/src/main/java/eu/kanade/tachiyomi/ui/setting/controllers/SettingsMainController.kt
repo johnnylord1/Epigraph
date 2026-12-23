@@ -9,6 +9,7 @@ import androidx.preference.PreferenceScreen
 import com.bluelinelabs.conductor.Controller
 import com.bluelinelabs.conductor.RouterTransaction
 import com.bluelinelabs.conductor.changehandler.SimpleSwapChangeHandler
+import epigraph.support.MobileHelp
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.main.FloatingSearchInterface
 import eu.kanade.tachiyomi.ui.more.AboutController
@@ -142,7 +143,7 @@ class SettingsMainController : SettingsLegacyController(), FloatingSearchInterfa
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
-            R.id.action_help -> openInBrowser(URL_HELP)
+            R.id.action_help -> openInBrowser(MobileHelp.supportUrl)
         }
         return super.onOptionsItemSelected(item)
     }
@@ -158,9 +159,5 @@ class SettingsMainController : SettingsLegacyController(), FloatingSearchInterfa
 
     private fun navigateTo(controller: Controller) {
         router.pushController(controller.withFadeTransaction())
-    }
-
-    private companion object {
-        private const val URL_HELP = "https://mihon.app/docs/guides/troubleshooting/"
     }
 }

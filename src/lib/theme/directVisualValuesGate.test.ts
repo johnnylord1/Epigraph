@@ -22,12 +22,15 @@ const ALLOWLIST: Record<string, AllowlistEntry> = {
   "src/components/pages/BrowseV3.svelte": { count: 16, status: "Active exception", reason: "External provider branding and inline provider SVG assets." },
   "src/components/pages/NovelDetail.svelte": { count: 5, status: "Active exception", reason: "Standalone exported HTML document palette." },
   "src/lib/reader/prosePalette.ts": { count: 27, status: "Active exception", reason: "Independent user-selectable prose palettes and swatches." },
-  "src/components/settings/ThemeEditor.svelte": { count: 3, status: "Active exception", reason: "Color-input normalization fallback." },
+  "src/lib/reader/novelReaderSettings.ts": { count: 1, status: "Active exception", reason: "Default of the reader's user-selectable custom tint." },
+  "src/styles/redesign.css": { count: 2, status: "Active exception", reason: "Source letter marks on each source's own hue (--h)." },
+  "src/components/settings/ThemeEditor.svelte": { count: 1, status: "Active exception", reason: "Color-input normalization fallback." },
+  "src/lib/i18n/languageFlags.ts": { count: 177, status: "Active exception", reason: "Simplified national flag artwork for source languages." },
   "src/lib/assets/serviceIconResolver.ts": { count: 3, status: "Active exception", reason: "Generated fallback service asset." },
   "src/lib/library/shareImage.ts": { count: 13, status: "Active exception", reason: "Canvas-rendered share collage PNG asset." },
   "src/lib/splashBackground.ts": { count: 11, status: "Active exception", reason: "Canvas-rendered splash asset." },
   "src/lib/syncdQr.ts": { count: 2, status: "Active exception", reason: "Runtime-generated QR SVG asset." },
-  "src/lib/theme/contract.ts": { count: 297, status: "Active exception", reason: "Exact builtin authoring contracts, semantic state palettes, and registry swatches." },
+  "src/lib/theme/contract.ts": { count: 618, status: "Active exception", reason: "Exact builtin authoring contracts, semantic state palettes, --ep-* oklch layer, and registry swatches." },
 };
 
 const MIGRATED_TOKEN_CONSUMERS: Record<string, string> = {
@@ -42,21 +45,16 @@ const MIGRATED_TOKEN_CONSUMERS: Record<string, string> = {
   "--component-app-fullscreen-exit-hover-border": "src/App.svelte",
   "--component-app-fullscreen-exit-hover-bg": "src/App.svelte",
   "--component-app-fullscreen-exit-hover-fg": "src/App.svelte",
-  "--component-settings-color-picker-group-gap": "src/components/settings/Settings.svelte",
-  "--component-settings-color-picker-size": "src/components/settings/Settings.svelte",
-  "--component-settings-color-picker-border": "src/components/settings/Settings.svelte",
-  "--component-settings-color-picker-bg": "src/components/settings/Settings.svelte",
-  "--component-settings-color-picker-radius": "src/components/settings/Settings.svelte",
   "--component-library-card-progress-liquid-wave-bg": "src/components/library/LibraryCard.svelte",
   "--component-library-card-progress-liquid-wave-mask": "src/components/library/LibraryCard.svelte",
   "--component-reader-core-epub-link-fg": "src/components/reader/BookReader.svelte",
-  "--component-tracking-record-select-indicator-bg": "src/components/shared/TrackingPanel.svelte",
 };
 
 function productionFiles(path: string): string[] {
   return readdirSync(resolve(ROOT, path), { withFileTypes: true }).flatMap((entry) => {
     const child = `${path}/${entry.name}`;
-    if (entry.isDirectory()) return child === "src/test" ? [] : productionFiles(child);
+    // Dev-only mock fixtures never ship in production (dist grep proves it).
+    if (entry.isDirectory()) return child === "src/test" || child === "src/lib/bridge/mocks" ? [] : productionFiles(child);
     if (!/\.(?:css|svelte|svg|ts)$/.test(entry.name) || entry.name.endsWith(".test.ts")) return [];
     return EXCLUDED_THEME_FILES.has(child) ? [] : [child];
   });
@@ -93,6 +91,7 @@ describe("production direct visual value gate", () => {
       "src/components/library/LibraryCard.svelte",
       "src/components/shared/TrackingPanel.svelte",
       "src/components/shared/NovelTrackingPanel.svelte",
+      "src/components/shared/TrackerDialog.svelte",
     ];
 
     expect(migratedFiles.map((path) => [path, directVisualCount(path)])).toEqual(

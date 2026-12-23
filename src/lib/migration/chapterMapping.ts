@@ -55,9 +55,12 @@ function finiteNumberKey(value: number): string | null {
 
 export function extractedChapterNumber(value: string): string | null {
   const normalized = normalizeText(value);
-  const marked = normalized.match(
-    /\b(?:chapter|chap|ch|capitulo|cap|episode|ep)\s*(\d+(?:[.,]\d+)?)\b/,
-  );
+  // Read from the raw punctuation: normalizeText turns "12.5" into "12 5" and would report chapter 12.
+  const marked = String(value ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .match(/\b(?:chapter|chap|ch|capitulo|cap|episode|ep)[^\p{L}\p{N}]*(\d+(?:[.,]\d+)?)(?![\p{L}\p{N}])/u);
   // Royal Road and many EPUB tables of contents label chapters as "12. Title" or "12 - Title".
   const leading = String(value ?? "").match(/^\s*#?(\d+(?:[.,]\d+)?)\s*[.:)\-–—|]\s*\S/u);
   const raw = marked?.[1] ?? leading?.[1] ?? (/^\d+(?:[.,]\d+)?$/.test(normalized) ? normalized : null);

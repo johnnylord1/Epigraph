@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Tracking</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.svc .dot { margin-right: 2px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const svc = (n, state, act, hov) => `<div class="li svc ${hov ? "hov" : ""}" style="min-height:48px"><span class="n">${n}</span><span class="m">${state}</span><span class="acts">${act}</span></div>`;
+const on = (u) => `<span class="dot" style="background:var(--mint)"></span>${u}`;
+spage("Tracking", "Connect a tracker to sync progress and scores both ways.", `
+${sgrp("Connected services", `
+  ${svc("AniList", on("lia_reads"), `<span class="link">Disconnect</span>`, 1)}
+  ${svc("MyAnimeList", on("lia.reads"), `<span class="link">Disconnect</span>`)}
+  ${svc("Kitsu", "Not connected", `<span class="btn">Login</span>`)}
+  ${svc("MangaUpdates", "Not connected", `<span class="btn">Login</span>`)}
+  ${svc("Hardcover", "Books · needs an API key", `<span class="link acc">Get API key${ico("external")}</span>`)}
+  <div class="field sm" style="margin-top:6px">Hardcover API key<span style="margin-left:auto" class="link">Connect</span></div>`, "2 of 5")}
+${sgrp("Sync behavior", `
+  ${srow("Update progress automatically", "Send the chapter you finish to every linked tracker", sw(1))}
+  ${srow("Private by default", "New entries are hidden on your public profile", sw(0))}
+  ${srow("Prefer OAuth login", "Sign in through the tracker’s page instead of a password", sw(1))}`)}`);
+</script>
+</body>
+</html>

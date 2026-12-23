@@ -4,6 +4,110 @@ All notable user-facing changes to Epigraph are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Redesigned the Desktop app as a quiet native window: new shell and title bar, Home, Library, Browse, Sources, work pages, readers, migration, first run, Settings and every dialog, with eight built-in themes plus saved ones. Sync has its own Settings page, where a Desktop can also join another computer and pause, resume or forget it.
+- Comic, novel and book readers gained settings that were missing on Desktop, such as click zones, chapter skips, text cleanup, color filters and two-page books.
+- Your collections are called shelves everywhere, instead of folder, category or shelf depending on the screen.
+- Settings search finds the settings themselves, with other words for them and without accents, and opens the page on the row.
+- Ctrl+1 to 5, Ctrl+B and Ctrl+, work from a search field, and Escape leaves a work's page.
+- Ctrl+K searches the whole library, downloads and settings from any page, instead of only the open tab or page, and has its search field on Browse and Sources too; before you type, the arrows and Enter act on the highlighted row, works to resume and recent searches alike.
+- A source that fails with only an internal name says so in plain words in search and Browse.
+- FlareSolverr settings offer Epigraph's built-in solver by name instead of showing it as a custom address.
+- Restoring a backup in Settings opens the file picker right away, and the APK install dialog says when a file is not an APK or not an extension.
+
+### Fixed
+
+- Two computers keep their comics in step: marking chapters unread right after a sync reaches the other one, the other computer's open window shows what arrived without changing pages, and coming back to the window checks for new progress.
+- Joining another computer no longer stalls on comics from local files. Their files are never sent; when both computers have the same comic folder, the comic joins both libraries. Nearby computers are found in about 3 seconds instead of 10.
+- Restoring a backup on the same computer reuses the book files and covers already there instead of saving a second copy of each.
+- Comics from local files show "Local source" in your language.
+- A phone paired with a computer now also receives the comic changes that another joined computer makes there, such as a chapter marked unread or a removed comic.
+- Canceling a tracker sign-in in Settings closes its login window.
+- A computer that joined another one now shows it in the title bar and in Sync details, instead of "No device paired".
+- A tracker sign-in that is refused says so under that tracker, instead of "Could not load trackers".
+- Importing something that is not a book, or opening one whose file is missing, says what happened in plain words.
+- Pausing all downloads shows as paused sooner, resuming right after no longer flips back to paused, and "Chapter downloaded" is only announced for chapters that really finished.
+- The SOCKS proxy address is checked before it is saved, with an example of a valid one.
+- A page that is fading out no longer catches clicks meant for the next one.
+- Removing a comic extension that works in your library still use no longer leaves its sources broken, and removing any extension asks first.
+- Removing a work from the library can be undone for a few seconds, with its progress and shelves.
+- Long strip keeps its place when a chapter is reopened, and the left and right arrows move it.
+- Back on a work's page returns to where it was opened from, and the app starts on the page chosen in Settings.
+- Reading on no longer replaces a bookmark you placed; the automatic one is kept apart.
+- Recording a shortcut no longer runs the action it types, and a key already in use swaps with the other action.
+- The Library no longer leaves a card stuck over the list when the layout changes, and Resume no longer covers the check while you select works.
+- Migration only picks a match by itself when the title is the same.
+- With adult content off, Browse says when a filter hides every source, and Sources no longer lists adult extensions.
+- Home's In progress skips works with nothing left to read.
+- Work statuses, chapter names and counts read in the app's language ("Concluído", "1 restante", "Capítulo 48").
+- The reader's bars no longer cast a gray haze over light pages.
+- Library list rows, the selection bar and the theme editor's Nocturne start use the violet grays of the theme.
+- Returning to Home no longer flashes the previous page behind the reading summary.
+- In the first run, the welcome screen no longer slides down while Get started opens the theme step.
+- Removing a comic from the library on the main computer, or adding a removed one back, reaches a joined computer within seconds too, and a comic a joined computer adds back is no longer kept as removed by the main one. The open page of a comic follows when another device adds or removes it.
+- Comic changes between two computers show on the other one in about a second, both ways; from the main computer to a joined one they could take 2 minutes. Changes from a phone reach a joined computer without waiting for that check either, and the main computer's open window shows changes from phones and joined computers within seconds instead of up to a minute later.
+- A computer that joins another one during the first run finishes syncing instead of staying on "Syncing" after its library arrived, and shows the kinds that arrived as synced instead of "Nothing to sync". It now brings that computer's comics in before saying it is done.
+- During the first run, denying a pairing request brings a new code right away, canceling a sync no longer picks another paired device, and going back to a device that is already paired no longer jumps ahead by itself.
+- The first run no longer says "Server not responding" while the server is only starting for the first time; it says so after a minute without an answer.
+- In the first run's Trackers step, Cancel and Disconnect answer clicks again.
+- When the first run changes steps, the tracker list, the repositories and the three ways to start come in with the page instead of showing at once over the page that is leaving.
+- In the first run, restoring a backup shows each file while it is read and advances with the comics it imports, instead of staying at 0% until the end.
+- The first run's extension list opens on your own variant of the language (Portuguese from Brazil before Portuguese), its search field stays in place while you type, and refreshing a repository shows that it is working. A search whose only matches are hidden says whether the adult filter or the language hides them, and a text that is not a repository link says so under the field.
+- Adding titles in the first run keeps the shelf count after a search, shows that a search is running, and brings the popular titles back when the field is cleared; the Ready screen shows up to seven of the titles you picked, without repeating one.
+- Comic migration skips the original source even when its details have not loaded yet.
+- The chapter download menu stays inside the window, and the comic reader shows one progress control at a time.
+- First-run controls, compact library cards and the General settings layout now adapt to the available space.
+- The first run changes steps and deals its theme cards without stalling: its scene motion no longer blurs each element.
+- The first run opens its theme step from Welcome faster on slower computers, with the same animation.
+- Get started on the first-run welcome no longer stutters when the app already uses Nocturne.
+- Picking themes quickly during setup plays the color wash for each choice instead of switching without it.
+- Get started on the first-run welcome answers sooner: the next step builds a frame after the click while Welcome leaves.
+- The first-run sky and the window's stars stop animating while the window is minimized or in the tray, and pick up where they stopped when it comes back.
+- The first-run purple buttons no longer drift toward the cursor.
+- With reduced motion on, the first-run Trackers step no longer sends dots along its constellation lines.
+- Switching themes no longer rescans the app's styles each time, the twinkling stars no longer slow the screen behind them, and picking a theme during setup no longer stutters.
+- Sources shows a readable message when the extension service is unavailable instead of `[object Object]`, and its repository and APK dialogs now cover the whole window.
+- The shelves button in the sidebar opens the Folders settings, and long shelf lists collapse behind "Show N more".
+- The search palette's shortcut bar names the keys it really uses: Left and Right change the scope.
+- A book's empty Bookmarks filter explains how to add a bookmark instead of suggesting another chapter filter.
+- "Link as same series" lists the other works of the library under their own heading, after the matching editions.
+- A book that has never been opened shows "Start reading" on the Library hero, not "Continue reading".
+- At small window sizes the Library toolbar wraps its actions instead of covering the Books tab; in the collapsed sidebar, the Search tab no longer draws its count over the library analysis progress.
+- The book reader's error screen offers Retry.
+- The window no longer freezes while the app saves or loads a novel or book library, imports a book, writes a cover, or checks Docker and FlareSolverr; saves keep their order and finish before the app closes.
+- Adding a novel with hundreds of chapters, saving the reading position with a large novel library, and restoring a novel backup no longer freeze the window for seconds.
+- Saving a novel text rule or code snippet, or renaming a preset, in Settings works again.
+- Turning pages on a book that failed to open no longer raises an internal error.
+- The app opens without an internet connection: its interface fonts now ship with it instead of loading from Google.
+- Opening the Library, a work's page or Home, scrolling the Library and closing a reader take less work, with fewer repeated requests and no new download of covers already saved.
+- Context menus announce their items as menu items, return focus to their button on Escape, and close on Tab.
+- With the app lock on, the PIN screen now blocks the app until the PIN is entered: clicks, keyboard shortcuts and Tab no longer reach the library under it, and Enter anyway or Server settings on the startup error screen ask for the PIN first.
+- An EPUB that can no longer be opened (moved, renamed or damaged) now shows "Could not open this book" with the reason instead of a spinner that never ends.
+- When the managed profile fails to start, the startup screen stays on the error with Retry instead of returning to "Initializing" on the next health check.
+- Keyboard focus is visible in the Browse search field and the search palette.
+- Retrying a cancelled restore in first run or Settings resumes the remaining steps while the same restore screen and plan stay open.
+- Hiding finished downloads leaves the server queue running. Retrying failures skips chapters that have already restarted.
+- Desktop keeps the saved EPUB position across passive layout changes. Core uses the most recent reading time when reconciling book positions, including backward navigation.
+- Desktop now converts PDF page numbers when syncing progress and bookmarks with Android. Sending a position back on the same page preserves its page and character offsets.
+- Offline reading prefers an exact archive name when chapter numbers share a suffix.
+- Novel and book edits made while sync is paused or the other computer is off are no longer lost; they are sent when sync connects again.
+- Books imported on Desktop can now be opened on a paired phone or computer: Desktop now records the book file's size, which the other device needs before it downloads the file. Books already in the library get their size the next time sync connects.
+- Language names in Settings and the read-aloud controls start with a capital letter, and the Library sort, book statuses, novel style presets and the first-run theme descriptions read in the app's language.
+- The Library's Resume link on a cover is bare text again, and covers no longer lift on hover. The novel reader's Align option stacks its choices so they no longer crowd the row.
+- In Settings, the selected theme scrolls into view when Appearance opens, the theme row's arrows are no longer round, the Tracking page states a load failure once instead of twice, and the Content preview fills its column.
+- Context menus no longer highlight their first item when opened with the mouse; Up from no selection goes to the last item.
+- On a work or book page, a narrow window no longer shows a lone "No additional details" line under the continue ribbon. Home's continue ribbon names a book's chapter or PDF page, as the Library does, instead of "0 / 4 read".
+- Library: the Comics tab's empty state names comics, destructive menu items come last, the hero drops its More button when the menu would only repeat Details, and the library analysis notice lists only counts that are not zero.
+- While the comics server does not answer, the Repositories dialog shows it reconnecting with Retry, Discover shows the setup state instead of an empty grid, and Settings › Storage and Categories say the server is not responding, with Retry, instead of "0 B" or a bare error. Settings › About no longer calls a server that is not running "Update blocked".
+- In the search palette opened from the sidebar, Escape clears the query back to the palette and a second Escape closes it, instead of leaving the window dimmed with no palette. Settings and actions in its preview use the UI font; only works keep the serif.
+- Downloads shows its summary and Pause all only when something is queued or running, and an empty queue says so once.
+- The reader's "minutes left in chapter" line reads correctly for one minute in Portuguese and Spanish.
+
+### Added
+
+- The Desktop reader can show the source site's comments for the comic or novel chapter in view, in a panel docked to the right, left, or bottom of the page. It opens from the bottom bar, beside the page count, which also shows the chapter's comment count for MangaDex, WEBTOON, Asura, and Weeb Central.
+
 ## [1.0.7] - 2026-12-06
 
 ### Changed

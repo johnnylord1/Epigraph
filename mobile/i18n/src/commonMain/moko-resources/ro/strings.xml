@@ -327,7 +327,6 @@
     <string name="badges">Insigne</string>
     <string name="no_chapters_error">Nu a fost găsit niciun capitol</string>
     <string name="last_used">Data ultimei utilizări</string>
-    <string name="unofficial_extension_message">Aceasta extensie nu face parte din lista oficială de extensii Tachiyomi.</string>
     <string name="nsfw_short">Peste 18</string>
     <string name="unofficial">Neoficial</string>
     <string name="next_page">Pagina următoare</string>
@@ -517,7 +516,7 @@
     <string name="when_grouping_by_sources_tags">Atunci când se grupează biblioteca în funcție de surse, stare etc.</string>
     <string name="move_dynamic_to_bottom">Mutați categoriile dinamice restrânse în partea de jos</string>
     <string name="preview">Previzualizare</string>
-    <string name="webview_is_required">WebView este necesar pentru Tachiyomi</string>
+    <string name="webview_is_required">WebView este necesar pentru Epigraph</string>
     <string name="view_all_updates">Vezi toate actualizările</string>
     <string name="view_history">Vezi istoricul</string>
     <string name="continue_reading">Continuă să citești</string>
@@ -650,8 +649,8 @@
     <string name="pref_manage_notifications">Gestionați notificările</string>
     <string name="not_bookmarked">Fara semn de carte</string>
     <string name="show_outline_around_covers">Pune margini in jurul copertelor</string>
-    <string name="notification_size_warning">Actulizarile masive descarca bateria mai rapid si sursele devin mai incete. Apasa pentru mai multe informatii.</string>
-    <string name="download_queue_size_warning">Atentie : actualizarile mari la gramada vor face sursele mai incete si pot/vor bloca Tachiyomi. Apasa pentru mai multe informatii.</string>
+    <string name="notification_size_warning">Actulizarile masive descarca bateria mai rapid si sursele devin mai incete.</string>
+    <string name="download_queue_size_warning">Atentie : actualizarile mari la gramada vor face sursele mai incete si pot/vor bloca Epigraph.</string>
     <string name="scanlators">Scanlatori</string>
     <string name="getting_started_guide">Ghidul de inceput</string>
     <string name="local_invalid_format">Format de capitol invalid</string>
@@ -692,7 +691,6 @@
     <string name="move_series_to_top">Mutați seria în partea de sus</string>
     <string name="downloads_swipe_tutorial">Descărcările pot fi anulate prin îndepărtarea lor cu o glisare
 \nGlisați acest pont pentru a-l respinge</string>
-    <string name="learn_why">Aflați de ce</string>
     <string name="bottom">Partea de jos</string>
     <string name="keep">Păstrați</string>
     <string name="keep_in_">Păstrați în %1$s</string>
@@ -895,7 +893,6 @@
     <string name="warning_unenroll_from_beta">Revenirea la versiunea de producție anterioară poate cauza probleme și ar putea necesita ștergerea datelor aplicației.</string>
     <string name="warning_enroll_into_beta">Versiunile beta pot fi instabile și ar putea necesita ștergerea datelor aplicației.</string>
     <string name="select_uninstalled_sources">Selectați sursele dezinstalate</string>
-    <string name="helpful_translation_links">Link-uri utile de traducere</string>
     <string name="download_notifier_split_failed">Nu s-a putut diviza imaginea descărcată</string>
     <string name="long_strip_side_padding_5">5%</string>
     <string name="language_requires_app_restart">Unele limbi pot necesita o relansare a aplicației pentru a fi afișate corect</string>

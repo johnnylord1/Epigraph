@@ -2,8 +2,7 @@
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
   import { formatDayLabel, formatRelativeTime } from "../../lib/i18n/format";
-  import { invoke } from "@tauri-apps/api/core";
-  import { open } from "@tauri-apps/plugin-shell";
+  import { invoke, openExternal as open } from "../../lib/bridge";
   import { ClockCounterClockwise, Trash, Play, X } from "phosphor-svelte";
   import { cubicOut } from "svelte/easing";
   import { slide, type TransitionConfig } from "svelte/transition";
@@ -11,6 +10,9 @@
   import { getServerUrl } from "../../lib/client";
   import { startLocalFlareSolverrAndEnable } from "../../lib/flaresolverr";
   import { finishLibraryUpdateToast, retryComicsLibrarySourceUpdate } from "../../lib/library/updateRuntime";
+  import { comicSourceName } from "../../lib/library/comicFilters";
+  import { chapterLabel } from "../../lib/library/chapterLabel";
+  import { presentLibraryUpdateIssueMessage } from "../../lib/library/updateIssuePresentation";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { presentBook } from "../../lib/books/presentation";
   import type { BookEntry, BookProgress } from "../../lib/books/types";
@@ -170,8 +172,8 @@
         mangaTitle:        latest.mangaTitle,
         thumbnailUrl:      latest.thumbnailUrl,
         latestChapterId:   latest.chapterId,
-        latestChapterName: latest.chapterName,
-        firstChapterName:  oldest.chapterName,
+        latestChapterName: chapterLabel(latest.chapterName),
+        firstChapterName:  chapterLabel(oldest.chapterName),
         chapterCount:      group.length,
         readAt:            latest.readAt,
       };
@@ -190,8 +192,8 @@
         mangaTitle:        anchor.novel.title,
         thumbnailUrl:      anchor.novel.coverUrl ?? "",
         latestChapterId:   0,
-        latestChapterName: anchor.entry.chapterTitle ?? "",
-        firstChapterName:  oldest.entry.chapterTitle ?? "",
+        latestChapterName: chapterLabel(anchor.entry.chapterTitle),
+        firstChapterName:  chapterLabel(oldest.entry.chapterTitle),
         chapterCount:      group.length,
         readAt:            anchor.entry.readAt,
       };
@@ -278,7 +280,7 @@
           title: notification.mangaTitle || manga?.title || translate("downloads_unknownTitle"),
           subtitle,
           count,
-          source: notification.sourceName || manga?.source?.displayName || manga?.source?.name || translate("shell.navigation.library"),
+          source: notification.sourceName || comicSourceName(manga?.source) || translate("shell.navigation.library"),
           readAt: notification.createdAt,
         };
       })
@@ -606,7 +608,7 @@
                         <span class="item-title">{group.extensionName}</span>
                         <span class="item-subtitle">{issueSummary(group)}</span>
                         <span class="issue-titles">
-                          {group.items.map((issue) => `${issue.title}: ${issue.message}`).join(" | ")}
+                          {group.items.map((issue) => `${issue.title}: ${presentLibraryUpdateIssueMessage(issue, $_)}`).join(" | ")}
                         </span>
                         {#if isSourceChallengeGroup(group)}
                           <div class="issue-actions">
@@ -731,7 +733,7 @@
                         <span class="item-subtitle">
                           {#if session.chapterCount > 1}
                             {session.firstChapterName}
-                            <span class="chapter-arrow">-&gt;</span>
+                            <span class="chapter-arrow">–</span>
                             {session.latestChapterName}
                           {:else}
                             {session.latestChapterName}

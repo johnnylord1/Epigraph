@@ -148,8 +148,9 @@
 
 <style>
   .root {
-    --library-shell-padding-x: clamp(18px, 3.1vw, 40px);
-    --library-hero-padding-top: clamp(10px, 1.25vw, 14px);
+    --library-shell-padding-x: clamp(28px, 3.4cqw, 56px);
+    --library-hero-padding-top: 36px;
+    --library-header-topbar-offset: 0px;
     --library-hero-stack-gap: clamp(10px, 1.25vw, 16px);
     --library-hero-top-gap: clamp(14px, 2.1vw, 32px);
     --library-collections-row-gap: clamp(12px, 1.7vw, 24px);
@@ -161,11 +162,13 @@
     --library-chip-padding-x: clamp(10px, 1.4vw, 18px);
     --library-chip-font-size: clamp(9px, 1.02vw, 11px);
     --library-title-size: clamp(1.72rem, 4.6vw, 2.2rem);
-    --library-grid-row-gap: clamp(26px, 4.2vw, 40px);
-    --library-grid-column-gap: clamp(14px, 2.2vw, 24px);
-    --library-grid-compact-row-gap: clamp(22px, 3.5vw, 32px);
-    --library-grid-compact-column-gap: clamp(10px, 1.7vw, 18px);
-    --library-content-padding-top: clamp(14px, 2.4vw, 20px);
+    /* Grid gutters and caption sizes are library.html's, fixed at every window size:
+       a narrower window drops columns instead of shrinking the type. */
+    --library-grid-row-gap: 30px;
+    --library-grid-column-gap: 24px;
+    --library-grid-compact-row-gap: 18px;
+    --library-grid-compact-column-gap: 14px;
+    --library-content-padding-top: 20px;
     --library-content-padding-bottom: clamp(18px, 2.9vw, 24px);
     --library-toolbar-gap: calc(12px * var(--component-library-scale));
     --library-toolbar-cluster-gap: calc(8px * var(--component-library-scale));
@@ -176,11 +179,11 @@
     --library-card-max-grid: clamp(126px, 22vw, 180px);
     --library-card-min-compact: clamp(88px, 15vw, 116px);
     --library-card-max-compact: clamp(108px, 18vw, 150px);
-    --library-card-cover-radius: clamp(10px, 1.8vw, 16px);
-    --library-card-info-gap: clamp(4px, 0.8vw, 7px);
-    --library-card-copy-margin-top: clamp(4px, 0.9vw, 8px);
-    --library-card-title-font-size: clamp(10px, 1.45vw, var(--text-xs));
-    --library-card-meta-font-size: clamp(7.5px, 1.1vw, 9px);
+    --library-card-cover-radius: var(--ep-radius-cover);
+    --library-card-info-gap: 10px;
+    --library-card-copy-margin-top: 9px;
+    --library-card-title-font-size: 13px;
+    --library-card-meta-font-size: 12px;
     --library-card-badge-height: clamp(16px, 2.4vw, 20px);
     --library-card-badge-padding-x: clamp(5px, 1vw, 7px);
     --library-card-badge-font-size: clamp(7px, 1vw, 9px);
@@ -204,6 +207,12 @@
 
   .hero-slot {
     flex-shrink: 0;
+  }
+
+  /* Under the Books/Comics row the grid starts 20px down (the body's own top padding), as in
+     library.html. */
+  .hero-slot + .body-slot {
+    padding-top: 0;
   }
 
   .branches {

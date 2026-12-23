@@ -59,6 +59,8 @@ import eu.kanade.tachiyomi.util.system.localeContext
 import eu.kanade.tachiyomi.util.system.withIOContext
 import eu.kanade.tachiyomi.util.system.withUIContext
 import epigraph.sync.EpigraphReaderProgressRouter
+import epigraph.reader.comments.CommentsPageTarget
+import epigraph.sync.core.suwayomi.EpigraphCoreSource
 import java.util.Date
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
@@ -151,6 +153,17 @@ class ReaderViewModel(
      */
     val source: Source?
         get() = manga?.source?.let { sourceManager.get(it) }
+
+    val canOpenReaderComments: Boolean
+        get() = source?.let { it !is LocalSource } == true
+
+    private val readerCommentCounts = mutableMapOf<Long, Int>()
+
+    fun readerCommentCount(chapterId: Long): Int? = readerCommentCounts[chapterId]
+
+    fun rememberReaderCommentCount(chapterId: Long, count: Int) {
+        readerCommentCounts[chapterId] = count
+    }
 
     /**
      * The chapter id of the currently loaded chapter. Used to restore from process kill.
@@ -1317,6 +1330,20 @@ class ReaderViewModel(
         val chapterUrl = try { source.getChapterUrl(chapter) } catch (_: Exception) { null }
         return chapterUrl.takeIf { !it.isNullOrBlank() }
             ?: try { source.getChapterUrl(manga, chapter) } catch (_: Exception) { null }
+    }
+
+    /** Resolves the source page for the chapter snapshot selected when Comments was tapped. */
+    suspend fun getCommentsPageUrl(chapter: Chapter): String? {
+        val manga = manga ?: return null
+        val source = source ?: return null
+        if (source is LocalSource) return null
+
+        val rawUrl = if (source is EpigraphCoreSource) {
+            source.getPublicChapterPageUrl(manga.url, chapter.url)
+        } else {
+            getChapterUrl(chapter)
+        }
+        return CommentsPageTarget.normalize(rawUrl) ?: CommentsPageTarget.normalize(chapter.url)
     }
 
     /**

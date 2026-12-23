@@ -1,14 +1,15 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   buildCategoryMembers,
+  flushLibrarySnapshots,
   librarySnapshotScopeKey,
   loadLibrarySnapshot,
   normalizeLibrarySnapshot,
   resolveLibrarySnapshotCategoryState,
   saveLibrarySnapshot,
 } from "./snapshot";
-import { hasLibrarySnapshot } from "./snapshotPresence";
+import { hasLibrarySnapshot, LIBRARY_SNAPSHOT_KEY, pendingLibrarySnapshots } from "./snapshotPresence";
 import type { Category, Manga } from "../types";
 
 const manga: Manga = {
@@ -37,6 +38,16 @@ const category: Category = {
 
 describe("library snapshot", () => {
   const storage = new Map<string, string>();
+  const main = { profileId: "main", serverUrl: "http://127.0.0.1:4567" };
+  const other = { profileId: "test", serverUrl: "http://127.0.0.1:4667" };
+  const stored = () => JSON.parse(storage.get(LIBRARY_SNAPSHOT_KEY) ?? "{}");
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    pendingLibrarySnapshots.clear();
+    flushLibrarySnapshots();
+  });
 
   beforeEach(() => {
     storage.clear();
@@ -112,6 +123,67 @@ describe("library snapshot", () => {
       categories: [],
       categoryMembers: {},
     });
+  });
+
+  it("answers from memory at once and writes to storage later", () => {
+    vi.useFakeTimers();
+    saveLibrarySnapshot(main, { mangas: [manga], categories: [category], trackingSummary: [] });
+
+    expect(storage.has(LIBRARY_SNAPSHOT_KEY)).toBe(false);
+    expect(hasLibrarySnapshot(main)).toBe(true);
+    expect(loadLibrarySnapshot(main)?.mangas).toEqual([manga]);
+
+    vi.advanceTimersByTime(10_000);
+    expect(Object.keys(stored())).toEqual([librarySnapshotScopeKey(main)]);
+    expect(loadLibrarySnapshot(main)?.categoryMembers).toEqual({ "3": [7] });
+  });
+
+  it("keeps the other profiles already in storage", () => {
+    saveLibrarySnapshot(other, { mangas: [manga], categories: [], trackingSummary: [] });
+    flushLibrarySnapshots();
+    saveLibrarySnapshot(main, { mangas: [manga], categories: [], trackingSummary: [] });
+    flushLibrarySnapshots();
+
+    expect(Object.keys(stored()).sort()).toEqual([librarySnapshotScopeKey(main), librarySnapshotScopeKey(other)].sort());
+  });
+
+  it("stores membership as ids, without a second copy of each work", () => {
+    saveLibrarySnapshot(main, { mangas: [manga], categories: [category], trackingSummary: [] });
+    flushLibrarySnapshots();
+
+    const snapshot = stored()[librarySnapshotScopeKey(main)];
+    expect(snapshot.categories[0]).not.toHaveProperty("mangas");
+    expect(snapshot.categoryMembers).toEqual({ "3": [7] });
+  });
+
+  it("does not write again when nothing changed", () => {
+    const mangas = [manga];
+    const trackingSummary: unknown[] = [];
+    const first = saveLibrarySnapshot(main, { mangas, categories: [category], trackingSummary });
+    flushLibrarySnapshots();
+
+    expect(saveLibrarySnapshot(main, { mangas, categories: [{ ...category }], trackingSummary })).toBe(first);
+    expect(pendingLibrarySnapshots.size).toBe(0);
+
+    saveLibrarySnapshot(main, { mangas, categories: [{ ...category, name: "Later" }], trackingSummary });
+    expect(pendingLibrarySnapshots.size).toBe(1);
+  });
+
+  it("reads storage again when its text changed", () => {
+    saveLibrarySnapshot(main, { mangas: [manga], categories: [], trackingSummary: [] });
+    flushLibrarySnapshots();
+    storage.set(LIBRARY_SNAPSHOT_KEY, JSON.stringify(stored()).replace("A Library Title", "Renamed"));
+    expect(loadLibrarySnapshot(main)?.mangas[0].title).toBe("Renamed");
+
+    storage.clear();
+    expect(loadLibrarySnapshot(main)).toBeNull();
+  });
+
+  it("survives a full or blocked storage", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    saveLibrarySnapshot(main, { mangas: [manga], categories: [], trackingSummary: [] });
+    localStorage.setItem = () => { throw new Error("quota"); };
+    expect(() => flushLibrarySnapshots()).not.toThrow();
   });
 
   it("keeps the library dates the sorts need", () => {

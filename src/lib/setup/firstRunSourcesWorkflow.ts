@@ -12,6 +12,7 @@ import {
 import { installNovelCatalogPlugin, setInstalledNovelPluginEnabled } from "../novels/packages";
 import { resolveNovelRepositoryInputUrl } from "../novels/repositories";
 import { bumpContentSetupVersion, store } from "../../store/state.svelte";
+import { displayNames } from "../i18n/intlCache";
 import { translate } from "../i18n/runtime";
 import { waitForSuwayomiGraphqlReady } from "../suwayomiReadiness";
 import { repositoryDisplayName, repositoryLabel } from "../repositoryIdentity";
@@ -203,6 +204,14 @@ export function firstRunExtensionLanguages(extensions: readonly FirstRunExtensio
     .sort((left, right) => left.localeCompare(right));
 }
 
+/** The catalog language to open on: the app's own variant ("pt-BR") first, then any of the same language. */
+export function catalogLanguageForLocale(languages: readonly string[], locale: string): string | null {
+  const exact = locale.trim().toLowerCase().replaceAll("_", "-");
+  return languages.find((lang) => lang.trim().toLowerCase().replaceAll("_", "-") === exact)
+    ?? languages.find((lang) => extensionLanguageMatchesLocale(lang, locale))
+    ?? null;
+}
+
 /**
  * Comic catalogs use codes ("pt-BR") and LNReader uses names ("Português"), so both the code and the
  * language's own and English names count as a match for the app locale.
@@ -214,7 +223,7 @@ export function extensionLanguageMatchesLocale(lang: string, locale: string): bo
   if (value.split(/[-_]/)[0] === base) return true;
   for (const displayLocale of [base, "en"]) {
     try {
-      if (new Intl.DisplayNames([displayLocale], { type: "language" }).of(base)?.toLowerCase() === value) return true;
+      if (displayNames(displayLocale, "language").of(base)?.toLowerCase() === value) return true;
     } catch {
       // An unknown locale has no display name to compare.
     }

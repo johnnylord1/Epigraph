@@ -8,8 +8,10 @@ import type {
   SearchOpenOptions,
 } from "../lib/search/types";
 import { cache, CACHE_GROUPS, CACHE_KEYS } from "../lib/cache";
+import { sameData } from "../lib/sameData";
 import { isDetachedReaderWindow } from "../lib/reader/detachedChannel";
-import { seedSplitReaderSettings, syncSharedProseReaderSettings } from "../lib/reader/readerSettingsScope";
+import { normalizeComicReaderTitlePreferences, type ComicReaderTitlePreferences } from "../lib/reader/comicReaderSettings";
+import { PROSE_READER_SETTING_KEYS, seedSplitReaderSettings, syncSharedProseReaderSettings } from "../lib/reader/readerSettingsScope";
 import { createFirstRunState, FIRST_RUN_STORAGE_KEY, shouldStartFirstRun } from "../lib/firstRun";
 import { DEFAULT_KEYBINDS, type Keybinds } from "../lib/keybinds";
 import type {
@@ -36,6 +38,7 @@ import {
   normalizeBookBookmark,
   normalizeBookProgress,
 } from "../lib/books/progress";
+import { comicSourceName } from "../lib/library/comicFilters";
 import { isCompletedCategory } from "../lib/library/categories";
 import type { TrackerCompletionTracker } from "../lib/library/completion";
 import type { LibraryPreferredGridColumns, LibraryViewMode } from "../lib/libraryDisplay";
@@ -99,8 +102,8 @@ export type ProseReaderTheme =
   | "forest"
   | "nord"
   | "warm";
-export type ProseReaderAlign = "left" | "justify";
-export type PdfFitMode = "width" | "page" | "actual";
+export type ProseReaderAlign = "left" | "center" | "right" | "justify";
+export type PdfFitMode = "width" | "height" | "page" | "actual";
 
 export type LibrarySortMode =
   | "az"
@@ -135,6 +138,10 @@ export type RuntimeSettingsTab =
   | "storage"
   | "folders"
   | "tracking"
+  | "sync"
+  | "reader-novels" | "reader-books" | "reader-presets"
+  | "sync-pair"
+  | "sync-device"
   | "security"
   | "content"
   | "about"
@@ -160,6 +167,8 @@ const PROFILE_SCOPED_SETTING_KEYS = [
   "pageStyle",
   "readingDirection",
   "fitMode",
+  "readerRememberPerTitle",
+  "comicReaderTitlePreferences",
   "launchIntoLibrary",
   "readerZoom",
   "proseReaderFontSize",
@@ -171,7 +180,22 @@ const PROFILE_SCOPED_SETTING_KEYS = [
   "proseReaderBackgroundColor",
   "proseReaderTheme",
   "proseReaderTextAlign",
+  "proseReaderMargin",
+  "novelFirstLineIndent",
+  "novelAutoScrollSpeed",
+  "novelAutoNextChapter",
+  "novelLoadNextAt",
+  "novelTranslate",
+  "novelTranslateFrom",
+  "novelTranslateInto",
   "bookReaderFlow",
+  "bookOwnTextSettings",
+  "bookProseReaderMargin",
+  "bookFirstLineIndent",
+  "bookAutoScrollSpeed",
+  "bookTwoPages",
+  "bookStyles",
+  "bookAnimateTurns",
   "proseReaderFullWidth",
   "bookReaderZoom",
   "bookProseReaderFontSize",
@@ -213,6 +237,9 @@ const PROFILE_SCOPED_SETTING_KEYS = [
   "readerBrightness",
   "uiZoom",
   "appLanguage",
+  "saveChaptersAsCbz",
+  "downloadNewChapters",
+  "autoBackupSchedule",
   "compactSidebar",
   "gpuAcceleration",
   "autoStartServer",
@@ -238,11 +265,14 @@ const PROFILE_SCOPED_SETTING_KEYS = [
   "renderLimit",
   "hiddenCategoryIds",
   "defaultLibraryCategoryId",
+  "hiddenBooksCategoryIds",
+  "defaultBooksCategoryId",
   "mangaReaderPrefs",
   "adultContentTags",
   "nsfwFilteredTags",
   "nsfwAllowedSourceIds",
   "nsfwBlockedSourceIds",
+  "contentSourceLanguages",
   "libraryTabSort",
   "libraryTabStatus",
   "libraryViewMode",
@@ -286,6 +316,13 @@ export interface BookmarkEntry {
   savedAt:      number;
   /** Optional user label, e.g. "before the fight scene" */
   label?:       string;
+  /** Kept by the reader as you read (Auto-bookmark), not placed by the user. */
+  auto?:        boolean;
+}
+
+/** Bookmarks saved before `auto` existed: with Auto-bookmark on, turning a page had already replaced any the user placed. */
+function withBookmarkOrigin(bookmarks: BookmarkEntry[], autoBookmark: boolean): BookmarkEntry[] {
+  return bookmarks.map((bookmark) => typeof bookmark.auto === "boolean" ? bookmark : { ...bookmark, auto: autoBookmark });
 }
 
 /**
@@ -346,6 +383,7 @@ export interface LibraryUpdateIssue {
   retryKind?: "comics-source" | "novels-source";
   recoveryHint?: "flaresolverr" | "webview" | "external-browser";
   affectedCount?: number;
+  sourceUnavailableCount?: number;
   createdAt: number;
 }
 
@@ -394,8 +432,11 @@ export interface ToastAction { label: string; run: () => void }
 
 /**
  * Toast rules. Every toast goes through `addToast` or the progress helpers next to it:
- * - A one-off message calls `addToast`. It closes itself after `duration` ms (3500 by default, 0 keeps
- *   it until closed); the same kind and title (and body) refreshes the open toast instead of stacking.
+ * - A one-off message calls `addToast`. The title bar shows it for a few seconds, then folds it into an icon
+ *   that later slips into Activity; `duration: 0` keeps that icon until the user handles it. The same kind and
+ *   title (and body) refreshes the open toast instead of stacking.
+ * - A toast whose action takes something back sets `undo`: its `duration` (6000 ms by default) is the window
+ *   in which the action and Ctrl/Cmd+Z still work.
  * - A long task calls `showProgressToast(id, ...)` on each report and `finishProgressToast(id, ...)` once
  *   at the end (`clearProgressToast` when it ends with nothing to say), always with the same stable id.
  *   While it runs the toast stays open and in place, shows a bar (a moving one without `percent`), and
@@ -415,6 +456,8 @@ export interface Toast {
   progress?: ToastProgress & { active: boolean };
   /** A running task's toast the user closed; it stays out of view until the task finishes. */
   hidden?:   boolean;
+  /** The action takes the change back; the notice counts its window down and Ctrl/Cmd+Z runs it. */
+  undo?:     boolean;
   updatedAt?: number;
 }
 
@@ -476,6 +519,8 @@ export interface PausedDownloadItem {
 
 
 export interface Settings {
+  readerChrome?: Partial<Record<import("../lib/reader/readerSettingsScope").ReaderKind, import("../lib/reader/readerChrome").ReaderChromeSettings>>;
+  novelCustomization?: import("../lib/reader/novelCustomization").NovelCustomization;
   pageStyle:               PageStyle;
   readingDirection:        ReadingDirection;
   fitMode:                 FitMode;
@@ -538,6 +583,12 @@ export interface Settings {
   chapterSortMode:         ChapterSortMode;
   chapterPageSize:         number;
   readerBrightness:        number;
+  readerBackground?:       "black" | "gray" | "white" | "auto";
+  readerColorFilter?:      "off" | "gray" | "invert" | "sepia";
+  accentHue?:              number | null;
+  titleFont?:              "newsreader" | "literata" | "inter";
+  coverGlow?:              boolean;
+  blurDialogs?:            boolean;
   /**
    * UI zoom level — unitless float multiplier applied on top of the
    * platform scale factor from the OS/monitor. 1.0 = no user adjustment.
@@ -578,6 +629,7 @@ export interface Settings {
   readerDebounceMs:        number;
   autoBookmark:            boolean;
   theme:                   Theme;
+  themeFollowsSystem?:     boolean;
   libraryBranches:         boolean;
   renderLimit:             number;
   heroSlots:               (number | null)[];
@@ -605,9 +657,14 @@ export interface Settings {
   hiddenCategoryIds:       number[];
   /** Category ID that opens by default when the Library tab is first visited. null = no default (shows Saved). */
   defaultLibraryCategoryId: number | null;
+  /** Books categories hidden from the Saved shelves, like hiddenCategoryIds for comics. */
+  hiddenBooksCategoryIds:  string[];
+  /** Books category that opens by default on the Books page. null = All. */
+  defaultBooksCategoryId:  string | null;
   booksCategories:         BooksCategory[];
   booksCategoryAssignments: Record<string, string[]>;
   mangaReaderPrefs:        Record<string, MangaReaderPreference>;
+  comicReaderTitlePreferences: ComicReaderTitlePreferences;
   /**
    * Content filtering — managed via the Content tab in Settings.
    * adultContentTags:      internal adult/suggestive substrings used when showNsfw is disabled.
@@ -619,6 +676,8 @@ export interface Settings {
   nsfwFilteredTags:      string[];
   nsfwAllowedSourceIds:  string[];
   nsfwBlockedSourceIds:  string[];
+  /** Genres picked in Browse while the library is empty; they stand in for a taste profile (taste tokens). */
+  browseSeedGenres:      string[];
   /** Per-tab sort/filter state — keyed by libraryFilter value (e.g. "library", "downloaded", "42"). */
   libraryTabSort:   Record<string, { mode: LibrarySortMode; dir: LibrarySortDir }>;
   libraryTabStatus: Record<string, LibraryStatusFilter>;
@@ -639,6 +698,94 @@ export interface Settings {
   serverDownloadsPath:     string;
   /** Cached local source path from Suwayomi, kept in sync on storage tab load. */
   serverLocalSourcePath:   string;
+  performanceMode?:        "eco" | "balanced" | "fast";
+  libraryShowCounts?:      boolean;
+  askBeforeRefreshing?:    boolean;
+  readerZoomStart?:        "auto" | "left" | "right" | "center";
+  readerZoomWidePages?:    boolean;
+  readerDoubleInWideWindows?: boolean;
+  readerSplitWidePages?:   boolean;
+  readerSplitRightFirst?:  boolean;
+  readerRememberPerTitle?: boolean;
+  readerShowPageNumber?:   boolean;
+  readerCropBorders?:      boolean;
+  readerAnimateTurns?:     boolean;
+  readerClickZones?:       "sides" | "edges" | "lshape" | "off";
+  readerInvertClicks?:     "off" | "horizontal" | "vertical" | "both";
+  /** Strip clicks scroll a screen; "off" leaves clicks to the bars. */
+  readerStripClick?:       "sides" | "edges" | "lshape" | "off";
+  readerPanBeforeTurn?:    boolean;
+  readerDoubleClickZoom?:  boolean;
+  readerSwapPages?:        boolean;
+  readerSkipRead?:         boolean;
+  readerSkipDuplicates?:   boolean;
+  readerPageMenu?:         boolean;
+  readerChapterEndPage?:   boolean;
+  readerKeepAwake?:        boolean;
+  readerOpenFullscreen?:   boolean;
+  readerDebug?:            boolean;
+  trackAutoUpdate?:        boolean;
+  trackPrivateByDefault?:  boolean;
+  saveChaptersAsCbz?:      boolean;
+  downloadWhileReading?:   "off" | "2" | "3" | "5" | "10";
+  deleteChaptersAfterReading?: "never" | "immediately" | "7d" | "30d";
+  /** When deleting after reading was switched on; chapters read before it stay. */
+  deleteChaptersAfterReadingSince?: number;
+  deleteChaptersWhenMarkedRead?: boolean;
+  keepBookmarkedChapters?: boolean;
+  autoBackupSchedule?:     "off" | "daily" | "weekly";
+  contentSourceLanguages?: string[];
+  libraryDensityPreset?:   "compact" | "default" | "comfort";
+  novelColorFilter?:       "off" | "gray" | "invert" | "sepia";
+  novelCustomColors?:      boolean;
+  novelCustomTint?:        boolean;
+  novelCustomTintColor?:   string;
+  /** Custom novel tint strength, from 0 to 1. */
+  novelCustomTintOpacity?: number;
+  novelCustomTintBlend?:   "multiply" | "screen" | "overlay" | "soft-light" | "color";
+  novelParagraphSpacing?:  number;
+  novelFirstLineIndent?:   number;
+  novelSourceFonts?:       boolean;
+  bookStyles?:             boolean;
+  bookScripts?:            boolean;
+  bookOwnTextSettings?:    boolean;
+  pdfFlowMode?:            "page" | "scroll" | "sideways";
+  pdfTwoPages?:            boolean;
+  pdfReflow?:              boolean;
+  downloadNewChapters?:    "never" | "wifi" | "always";
+  /** Side padding of the novel column, in px (reader panel "Margins"). */
+  proseReaderMargin?:      number;
+  bookProseReaderMargin?:  number;
+  bookFirstLineIndent?:    number;
+  bookAutoScrollSpeed?:    number;
+  bookTwoPages?:           boolean;
+  bookAnimateTurns?:       boolean;
+  /** Books keep their own color filter and tint, apart from novels. */
+  bookColorFilter?:        "off" | "gray" | "invert" | "sepia";
+  bookCustomTint?:         boolean;
+  bookCustomTintColor?:    string;
+  bookCustomTintOpacity?:  number;
+  bookCustomTintBlend?:    "multiply" | "screen" | "overlay" | "soft-light" | "color";
+  /** Novel auto-scroll speed level, 0 (slowest) to 4 (fastest). */
+  novelAutoScrollSpeed?:   number;
+  novelAutoNextChapter?:   boolean;
+  novelTranslate?:         boolean;
+  novelTranslateFrom?:     string;
+  novelTranslateInto?:     string;
+  /** Percent of a chapter read before the next one is fetched. */
+  novelLoadNextAt?:        80 | 90 | 95 | 100;
+  /** Text cleanup: split text-only paragraphs longer than novelSplitAfter words at sentence ends. */
+  novelSplitParagraphs?:   boolean;
+  novelSplitAfter?:        100 | 200 | 300 | 500;
+  /** Turn stylized letters (𝒇𝓻𝓮𝓮, ｆｕｌｌｗｉｄｔｈ, ①) back into plain ones. */
+  novelPlainLetters?:      boolean;
+  novelBlockImages?:       boolean;
+  /** Percent of a chapter scrolled before it counts as read. */
+  novelMarkReadAt?:        80 | 90 | 95 | 100;
+  /** A chapter that fits on screen counts as read once opened. */
+  novelMarkShortRead?:     boolean;
+  novelSkipRead?:          boolean;
+  novelSkipDuplicates?:    boolean;
 }
 
 
@@ -683,6 +830,7 @@ export const DEFAULT_SETTINGS: Settings = {
   preloadPages:           3,
   autoMarkRead:           true,
   autoNextChapter:        true,
+  novelAutoNextChapter:   true,
   libraryCropCovers:      true,
   libraryPageSize:        48,
   showNsfw:               false,
@@ -754,13 +902,17 @@ export const DEFAULT_SETTINGS: Settings = {
   customThemes:           [],
   hiddenCategoryIds:      [],
   defaultLibraryCategoryId: null,
+  hiddenBooksCategoryIds:  [],
+  defaultBooksCategoryId:  null,
   booksCategories:         [],
   booksCategoryAssignments: {},
   mangaReaderPrefs:        {},
+  comicReaderTitlePreferences: {},
   adultContentTags:      ["adult", "mature", "hentai", "suggestive", "erotic", "pornograph", "18+", "smut", "lemon", "explicit", "sexual violence"],
   nsfwFilteredTags:      [],
   nsfwAllowedSourceIds:  [],
   nsfwBlockedSourceIds:  [],
+  browseSeedGenres:      [],
   libraryTabSort:         {},
   libraryTabStatus:       {},
   libraryViewMode:        "grid",
@@ -887,6 +1039,9 @@ function applyProfileScopedSettings(settings: Settings, profileId = resolveSetti
       ...settings,
       mangaLinks: {},
       novelLinks: {},
+      saveChaptersAsCbz: profileId === resolveSettingsProfileId(settings) ? settings.saveChaptersAsCbz : undefined,
+      downloadNewChapters: profileId === resolveSettingsProfileId(settings) ? settings.downloadNewChapters : undefined,
+      autoBackupSchedule: profileId === resolveSettingsProfileId(settings) ? settings.autoBackupSchedule : undefined,
       profileScopedSettings: scoped,
     }, profileId);
   }
@@ -894,6 +1049,9 @@ function applyProfileScopedSettings(settings: Settings, profileId = resolveSetti
   return rememberProfileScopedSettings({
     ...settings,
     ...profileSettings,
+    saveChaptersAsCbz: profileSettings.saveChaptersAsCbz,
+    downloadNewChapters: profileSettings.downloadNewChapters,
+    autoBackupSchedule: profileSettings.autoBackupSchedule,
     mangaLinks: profileSettings.mangaLinks ?? {},
     novelLinks: profileSettings.novelLinks ?? {},
     defaultLocalProfileId: settings.defaultLocalProfileId,
@@ -932,14 +1090,19 @@ function updateSettingsWithProfileScope(
   patch: Partial<Settings>,
   runtimeProfileId: LocalProfileId | null = null,
 ): Settings {
-  patch = syncSharedProseReaderSettings(patch);
+  const ownText = patch.bookOwnTextSettings ?? current.bookOwnTextSettings ?? false;
+  // Going back to the shared text settings drops the books' own values.
+  if (current.bookOwnTextSettings && !ownText) {
+    const shared = Object.values(PROSE_READER_SETTING_KEYS.novel).map((key) => [key, current[key]]);
+    patch = { ...Object.fromEntries(shared), ...patch };
+  }
+  patch = syncSharedProseReaderSettings(patch, ownText);
   const settingsProfileId = resolveSettingsProfileId(current);
   const resolvedRuntimeProfileId = normalizeLocalProfileId(runtimeProfileId);
   const currentProfileId = resolvedRuntimeProfileId
     ?? settingsProfileId
     ?? DEFAULT_SETTINGS.defaultLocalProfileId;
   const currentProfileSettings = resolvedRuntimeProfileId
-    && resolvedRuntimeProfileId !== settingsProfileId
     ? applyProfileScopedSettings(current, resolvedRuntimeProfileId)
     : current;
   const rememberedCurrent = rememberProfileScopedSettings(currentProfileSettings, currentProfileId);
@@ -950,6 +1113,7 @@ function updateSettingsWithProfileScope(
   const nextSettings = {
     ...rememberedCurrent,
     ...patch,
+    themeFollowsSystem: patch.themeFollowsSystem ?? (patch.theme === undefined && rememberedCurrent.themeFollowsSystem === true),
     profileScopedSettings: normalizeProfileScopedSettings({
       ...rememberedCurrent.profileScopedSettings,
       ...(patch.profileScopedSettings ?? {}),
@@ -1162,7 +1326,7 @@ export const hadPersistedStoreAtStartup = saved !== null;
 if (!hadPersistedStoreAtStartup && !DETACHED_READER_WINDOW) {
   try {
     if (localStorage.getItem(FIRST_RUN_STORAGE_KEY) === null) {
-      localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify(createFirstRunState()));
+      localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify({ ...createFirstRunState(), welcomePending: true }));
     }
   } catch { /* Storage failures must not prevent opening the app. */ }
 }
@@ -1175,13 +1339,14 @@ const firstRunPendingAtStartup = (() => {
 function mergeSettings(saved: any): Settings {
   const savedBooksLibraryState = peekBookLibraryState();
   const savedMangaReaderPrefs = saved?.settings?.mangaReaderPrefs ?? {};
+  const savedComicReaderTitlePreferences = saved?.settings?.comicReaderTitlePreferences;
   const customLocalProfiles = normalizeCustomLocalProfiles(saved?.settings?.customLocalProfiles);
   const savedCustomThemes = normalizeSavedCustomThemes(saved?.settings?.customThemes);
   const savedDefaultProfileId = normalizeLocalProfileId(saved?.settings?.defaultLocalProfileId);
   const savedServerUrl = normalizeServerUrl(saved?.settings?.serverUrl);
   const coercedDefaultProfileId = getLocalProfileMeta(savedDefaultProfileId, customLocalProfiles)?.id ?? DEFAULT_SETTINGS.defaultLocalProfileId;
   const coercedServerUrl = savedServerUrl ?? DEFAULT_SETTINGS.serverUrl;
-  const savedTheme = saved?.settings?.theme ?? (firstRunPendingAtStartup ? "light" : undefined);
+  const savedTheme = saved?.settings?.theme ?? (firstRunPendingAtStartup ? "nocturne" : undefined);
   const coercedTheme = normalizeThemeSelection(savedTheme, savedCustomThemes);
   const savedFlareSolverrSessionName = saved?.settings?.flareSolverrSessionName;
   const coercedFlareSolverrSessionName =
@@ -1198,7 +1363,21 @@ function mergeSettings(saved: any): Settings {
     allowedProfileIds.map((profileId) => {
       const existing = normalizedProfileSettings[profileId] ?? {};
       const isLegacyActiveProfile = profileId === coercedDefaultProfileId;
+      const legacyServerSettings = isLegacyActiveProfile && saved?.settings
+        ? {
+            ...(Object.prototype.hasOwnProperty.call(saved.settings, "saveChaptersAsCbz")
+              ? { saveChaptersAsCbz: saved.settings.saveChaptersAsCbz }
+              : {}),
+            ...(Object.prototype.hasOwnProperty.call(saved.settings, "downloadNewChapters")
+              ? { downloadNewChapters: saved.settings.downloadNewChapters }
+              : {}),
+            ...(Object.prototype.hasOwnProperty.call(saved.settings, "autoBackupSchedule")
+              ? { autoBackupSchedule: saved.settings.autoBackupSchedule }
+              : {}),
+          }
+        : {};
       return [profileId, {
+        ...legacyServerSettings,
         ...existing,
         mangaLinks: existing.mangaLinks
           ?? (isLegacyActiveProfile ? saved?.settings?.mangaLinks ?? {} : {}),
@@ -1216,6 +1395,7 @@ function mergeSettings(saved: any): Settings {
     novelLinks:   saved?.settings?.novelLinks ?? {},
     customThemes: savedCustomThemes,
     hiddenCategoryIds: saved?.settings?.hiddenCategoryIds ?? [],
+    hiddenBooksCategoryIds: saved?.settings?.hiddenBooksCategoryIds ?? [],
     booksCategories: savedBooksLibraryState.booksCategories,
     booksCategoryAssignments: savedBooksLibraryState.booksCategoryAssignments,
     mangaReaderPrefs: typeof savedMangaReaderPrefs === "object" && savedMangaReaderPrefs
@@ -1232,6 +1412,7 @@ function mergeSettings(saved: any): Settings {
           }),
         )
       : {},
+    comicReaderTitlePreferences: normalizeComicReaderTitlePreferences(savedComicReaderTitlePreferences),
     libraryTabSort:    saved?.settings?.libraryTabSort    ?? {},
     libraryTabStatus:  saved?.settings?.libraryTabStatus  ?? {},
     profileScopedSettings,
@@ -1242,6 +1423,7 @@ function mergeSettings(saved: any): Settings {
     customLocalProfiles,
     serverUrl:             coercedServerUrl,
     theme:                 coercedTheme,
+    themeFollowsSystem:    saved?.settings?.themeFollowsSystem === true,
     flareSolverrSessionName: coercedFlareSolverrSessionName,
     launchIntoLibrary:    saved?.settings?.launchIntoLibrary ?? DEFAULT_SETTINGS.launchIntoLibrary,
     appLanguage:          normalizeAppLanguage(saved?.settings?.appLanguage),
@@ -1364,7 +1546,9 @@ function normalizeLoadedLibraryUpdateIssue(entry: any): LibraryUpdateIssue | nul
   const runId = String(entry.runId ?? "").trim();
   const itemId = String(entry.itemId ?? "").trim();
   const title = String(entry.title ?? "").trim();
-  const message = String(entry.message ?? "").trim();
+  const rawMessage = String(entry.message ?? "").trim();
+  const legacySourceSummary = rawMessage.match(/^(\d+)\s+titles?\s+could not refresh because this source is unavailable:\s*(.*)$/i);
+  const message = legacySourceSummary?.[2]?.trim() || rawMessage;
   if (!Number.isFinite(createdAt) || !runId || !itemId || !title || !message) return null;
   const contentKind: LibraryUpdateIssueKind = entry.contentKind === "novel" ? "novel" : "manga";
   const sourceId = String(entry.sourceId ?? "unknown").trim() || "unknown";
@@ -1375,6 +1559,7 @@ function normalizeLoadedLibraryUpdateIssue(entry: any): LibraryUpdateIssue | nul
   const retrySourceId = typeof entry.retrySourceId === "string" && entry.retrySourceId.trim() ? entry.retrySourceId.trim() : undefined;
   const retryKind = entry.retryKind === "comics-source" || entry.retryKind === "novels-source" ? entry.retryKind : undefined;
   const affectedCount = Number(entry.affectedCount);
+  const sourceUnavailableCount = Number(entry.sourceUnavailableCount ?? legacySourceSummary?.[1]);
   const recoveryHint =
     entry.recoveryHint === "flaresolverr"
     || entry.recoveryHint === "webview"
@@ -1400,6 +1585,9 @@ function normalizeLoadedLibraryUpdateIssue(entry: any): LibraryUpdateIssue | nul
     retryKind,
     recoveryHint,
     affectedCount: Number.isFinite(affectedCount) ? Math.max(1, Math.floor(affectedCount)) : undefined,
+    sourceUnavailableCount: Number.isFinite(sourceUnavailableCount) && sourceUnavailableCount > 0
+      ? Math.floor(sourceUnavailableCount)
+      : undefined,
     createdAt,
   };
 }
@@ -1421,6 +1609,7 @@ function compactLoadedLibraryUpdateIssues(issues: LibraryUpdateIssue[]) {
     }
     const key = `${issue.runId}:${issue.contentKind}:${issue.sourceId}:${issue.extensionName}:${issue.message}`;
     const current = compacted.get(key);
+    const issueCount = issue.sourceUnavailableCount ?? issue.affectedCount ?? 1;
     if (!current) {
       compacted.set(key, {
         ...issue,
@@ -1429,14 +1618,17 @@ function compactLoadedLibraryUpdateIssues(issues: LibraryUpdateIssue[]) {
         itemId: `source:${issue.sourceId}`,
         retrySourceId: issue.retrySourceId ?? issue.sourceId,
         retryKind: issue.retryKind ?? "comics-source",
-        message: `1 title could not refresh because this source is unavailable: ${issue.message}`,
+        message: issue.message,
+        affectedCount: issueCount,
+        sourceUnavailableCount: issueCount,
       });
       continue;
     }
-    const match = current.message.match(/^(\d+) title/);
-    const count = Math.max(1, Number(match?.[1] ?? 1)) + 1;
+    const count = (current.sourceUnavailableCount ?? current.affectedCount ?? 1) + issueCount;
     current.createdAt = Math.max(current.createdAt, issue.createdAt);
-    current.message = `${count} titles could not refresh because this source is unavailable: ${issue.message}`;
+    current.affectedCount = count;
+    current.sourceUnavailableCount = count;
+    current.message = issue.message;
   }
 
   return [...passthrough, ...compacted.values()]
@@ -1546,7 +1738,7 @@ function buildLibraryUpdateNotifications(
       const nextChapterCount = Math.max(0, Number(manga.chapterCount ?? 0));
       const chapterDelta = nextChapterCount - previousChapterCount;
       if (chapterDelta <= 0) return null;
-      const sourceName = manga.source?.displayName || manga.source?.name || "Library";
+      const sourceName = comicSourceName(manga.source) || "Library";
       return {
         id: `library-update:${manga.id}:${createdAt}:${previousChapterCount}:${nextChapterCount}`,
         kind: "comics" as const,
@@ -1647,6 +1839,19 @@ function normalizeNavPage(savedNavPage: unknown): NavPage {
   return "home";
 }
 
+/** The page a reload returns to. A new launch opens Home (or the Library, by the setting App applies). */
+function pageBeforeReload(savedNavPage: unknown): unknown {
+  try {
+    if (sessionStorage.getItem("epigraph-running")) return savedNavPage;
+    sessionStorage.setItem("epigraph-running", "1");
+  } catch {
+    // Without session storage every load counts as a launch.
+  }
+  return "home";
+}
+
+const initialNavPage = pageBeforeReload(saved?.navPage);
+
 function normalizePrimaryNavPage(savedNavPage: unknown): Exclude<NavPage, "settings"> {
   const normalized = normalizeNavPage(savedNavPage);
   return normalized === "settings" ? "home" : normalized;
@@ -1693,35 +1898,10 @@ export function sameSnapshotData(a: unknown, b: unknown): boolean {
   return untrack(() => sameData(a, b));
 }
 
-function isPlainRecord(value: object) {
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-function sameData(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  if (Array.isArray(a)) {
-    if (!Array.isArray(b) || a.length !== b.length) return false;
-    for (let index = 0; index < a.length; index += 1) {
-      if (!sameData(a[index], b[index])) return false;
-    }
-    return true;
-  }
-  if (Array.isArray(b) || !isPlainRecord(a) || !isPlainRecord(b)) return false;
-  const aKeys = Object.keys(a);
-  if (aKeys.length !== Object.keys(b).length) return false;
-  for (const key of aKeys) {
-    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
-    if (!sameData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) return false;
-  }
-  return true;
-}
-
 class Store {
   private navigationListeners = new Set<() => void>();
-  navPage:           NavPage          = $state(normalizeNavPage(saved?.navPage));
-  lastPrimaryNavPage: Exclude<NavPage, "settings"> = $state(normalizePrimaryNavPage(saved?.navPage));
+  navPage:           NavPage          = $state(normalizeNavPage(initialNavPage));
+  lastPrimaryNavPage: Exclude<NavPage, "settings"> = $state(normalizePrimaryNavPage(initialNavPage));
   librarySection:    LibrarySection   = $state(normalizeLibrarySection(saved?.librarySection));
   libraryFilter:     LibraryFilter    = $state("library");
   history:           HistoryEntry[]   = $state(saved?.history       ?? []);
@@ -1760,7 +1940,7 @@ class Store {
    * bookmarks — user-placed markers at a specific page in a chapter.
    * Capped at 200 entries; oldest are trimmed first when the cap is hit.
    */
-  bookmarks:         BookmarkEntry[]  = $state(saved?.bookmarks     ?? []);
+  bookmarks:         BookmarkEntry[]  = $state(withBookmarkOrigin(saved?.bookmarks ?? [], saved?.settings?.autoBookmark ?? true));
   readingStats:      ReadingStats     = $state(mergeStats(saved));
   settings:          Settings         = $state(mergeSettings(saved));
 
@@ -1790,17 +1970,21 @@ class Store {
   activeNovelDetail: ActiveNovelDetailState | null = $state(null);
   activeNovelReader: ActiveNovelReaderState | null = $state(null);
   previewManga:      Manga | null     = $state(null);
+  /** The work page opens its Link as same series picker once for this work (the Browse quick preview asks for it). */
+  seriesLinkPickerFor: number | null  = $state(null);
   activeSource:      Source | null    = $state(null);
   pageUrls:          string[]         = $state([]);
   pageNumber:        number           = $state(1);
   libraryTagFilter:  string[]         = $state([]);
-  settingsOpen:      boolean          = $state(normalizeNavPage(saved?.navPage) === "settings");
+  settingsOpen:      boolean          = $state(normalizeNavPage(initialNavPage) === "settings");
   runtimeSettingsTab: RuntimeSettingsTab | null = $state(null);
   homePanelHint:     "history" | null = $state(null);
   homePanelReturnPage: NavPage | null = $state(null);
   activityPanelOpen: boolean = $state(false);
   activityPanelReturnPage: NavPage | null = $state(null);
   searchTabHint:     SearchHubTab | null = $state(null);
+  /** Which of the two sections of the Search page is on screen; the sidebar marks it. */
+  searchSection:     "browse" | "sources" = $state("browse");
   searchBrowseHint:  SearchBrowseTab | null = $state(null);
   searchSourcesPaneHint: SearchSourcesPane | null = $state(null);
   searchVisibilityDismissed: boolean  = $state(false);
@@ -1818,6 +2002,13 @@ class Store {
   libraryCoverCacheGeneration: number = $state(0);
   activeChapter:     Chapter | null   = $state(null);
   activeChapterList: Chapter[]        = $state([]);
+  /** A comic, book or novel reader covers the whole window. */
+  readerOpen:        boolean          = $derived(!!this.activeChapter || !!this.activeBookReaderId || !!this.activeNovelReader);
+  /**
+   * The page the user can see, or null while a reader covers it. Pages stay mounted behind the reader, so page
+   * work that should wait for the user reads this instead of `navPage`.
+   */
+  frontPage:         NavPage | null   = $derived(this.readerOpen ? null : this.navPage);
   // UI-only: synced from Tauri window events in App.svelte. Not persisted.
   isFullscreen:      boolean          = $state(false);
   runtimeResolvedLocalProfileId: LocalProfileId | null = $state(null);
@@ -1840,15 +2031,18 @@ class Store {
 
   // ── Shared category list ──────────────────────────────────────────────────
   // Single source of truth for the category list, shared between Library and
-  // Settings. Library owns fetching; Settings reads and mutates in-place.
-  // No pub/sub or guard flags needed — both components share this $state ref.
-  categories: Category[] = $state([]);
-  libraryMangaSnapshot: Manga[] = $state([]);
+  // Settings. Library owns fetching; every change replaces the list through setCategories().
+  // Raw for the same reason as the snapshot below: each category lists its works, and comparing or
+  // filtering thousands of proxied entries is what made pages slow to open.
+  categories: Category[] = $state.raw([]);
+  // Library updates replace the snapshot. Avoid creating reactive proxies for every
+  // field of every comic when Home and the sidebar read a large catalog.
+  libraryMangaSnapshot: Manga[] = $state.raw([]);
   searchNovelLibraryEntries: PersistedNovelLibraryEntry[] = $state([]);
   searchNovelLibraryChapters: PersistedNovelChapterEntry[] = $state([]);
   libraryBootstrapStatus: LibraryBootstrapStatus = $state("idle");
   libraryBootstrapScopeKey: string | null = $state(null);
-  libraryTrackingSummarySnapshot: TrackerCompletionTracker[] = $state([]);
+  libraryTrackingSummarySnapshot: TrackerCompletionTracker[] = $state.raw([]);
 
   // ── Discover session cache ────────────────────────────────────────────────
   // Survives navigation within a session but is never persisted to localStorage.
@@ -2129,7 +2323,7 @@ class Store {
       booksCategoryAssignments: this.settings.booksCategoryAssignments,
       booksLibraryUi: this.settings.booksLibraryUi,
     };
-    if (Array.isArray(data.bookmarks)) this.bookmarks = data.bookmarks;
+    if (Array.isArray(data.bookmarks)) this.bookmarks = withBookmarkOrigin(data.bookmarks, this.settings.autoBookmark ?? true);
   }
 
   /**
@@ -2206,20 +2400,20 @@ class Store {
     }
 
   /**
-   * Add or update a bookmark for the given chapter/page. Only one bookmark
-   * per chapter is kept — adding a second one replaces the first.
+   * Add or move a bookmark. The user's own are one per chapter and stay until removed; the automatic
+   * one (`auto`) is one per work, follows the reading and never touches the user's.
    */
   addBookmark(entry: Omit<BookmarkEntry, "savedAt">, label?: string) {
-    const bookmark: BookmarkEntry = { ...entry, savedAt: Date.now(), label };
-    this.bookmarks = [
-      bookmark,
-      // Keep bookmarks from other manga only — one bookmark per manga at a time
-      ...this.bookmarks.filter(b => b.mangaId !== entry.mangaId),
-    ].slice(0, 200);
+    const bookmark: BookmarkEntry = { ...entry, auto: entry.auto === true, savedAt: Date.now(), label };
+    const kept = this.bookmarks.filter(b => b.auto !== bookmark.auto
+      || (bookmark.auto ? b.mangaId !== entry.mangaId : b.chapterId !== entry.chapterId));
+    let automatic = 0;
+    this.bookmarks = [bookmark, ...kept].filter(b => !b.auto || (automatic += 1) <= 200);
   }
 
+  /** Removes the user's bookmark from a chapter. */
   removeBookmark(chapterId: number) {
-    this.bookmarks = this.bookmarks.filter(b => b.chapterId !== chapterId);
+    this.bookmarks = this.bookmarks.filter(b => b.auto || b.chapterId !== chapterId);
   }
 
   clearBookmarks() {
@@ -2227,7 +2421,7 @@ class Store {
   }
 
   getBookmark(chapterId: number): BookmarkEntry | undefined {
-    return this.bookmarks.find(b => b.chapterId === chapterId);
+    return this.bookmarks.find(b => !b.auto && b.chapterId === chapterId);
   }
 
   clearHistory()                        { this.history = []; this.readLog = []; this.historyClearedAt = Date.now(); bumpContentSetupVersion(); }
@@ -2243,7 +2437,10 @@ class Store {
       changed = true;
     }
     if (!changed) return;
-    this.history = [...byChapter.values()].sort((a, b) => b.readAt - a.readAt).slice(0, 300);
+    const merged = [...byChapter.values()].sort((a, b) => b.readAt - a.readAt).slice(0, 300);
+    // Reads older than a full history are cut again: nothing changed, so nothing redraws or saves.
+    if (merged.length === this.history.length && merged.every((entry, index) => entry === this.history[index])) return;
+    this.history = merged;
   }
   clearLibraryUpdateNotifications()     { this.libraryUpdateNotifications = []; this.libraryUpdateIssues = []; }
   clearSystemNotifications()            { this.systemNotifications = []; }
@@ -2538,7 +2735,7 @@ class Store {
     this.bookBookmarks = [];
     this.readLog      = [];
     this.readingStats = { ...DEFAULT_READING_STATS };
-    this.settings     = { ...this.settings, heroSlots: [null, null, null, null], mangaLinks: {}, novelLinks: {} };
+    this.updateSettings({ heroSlots: [null, null, null, null], mangaLinks: {}, novelLinks: {} });
   }
 
 
@@ -2547,7 +2744,7 @@ class Store {
     const links = { ...this.settings.mangaLinks };
     links[idA]  = [...new Set([...(links[idA] ?? []), idB])];
     links[idB]  = [...new Set([...(links[idB] ?? []), idA])];
-    this.settings = { ...this.settings, mangaLinks: links };
+    this.updateSettings({ mangaLinks: links });
   }
 
   unlinkManga(idA: number, idB: number) {
@@ -2556,7 +2753,7 @@ class Store {
     links[idB]  = (links[idB] ?? []).filter(id => id !== idA);
     if (!links[idA].length) delete links[idA];
     if (!links[idB].length) delete links[idB];
-    this.settings = { ...this.settings, mangaLinks: links };
+    this.updateSettings({ mangaLinks: links });
   }
 
   getLinkedMangaIds(mangaId: number): number[]  { return this.settings.mangaLinks[mangaId] ?? []; }
@@ -2564,7 +2761,7 @@ class Store {
   setHeroSlot(index: 1 | 2 | 3, mangaId: number | null) {
     const slots = [...(this.settings.heroSlots ?? [null, null, null, null])];
     slots[index] = mangaId;
-    this.settings = { ...this.settings, heroSlots: slots };
+    this.updateSettings({ heroSlots: slots });
   }
 
   addToast(toast: Omit<Toast, "id"> & { id?: string }) {
@@ -2632,8 +2829,10 @@ class Store {
     if (!sameSnapshotData(this.categories, cats)) this.categories = cats;
     cache.set(CACHE_KEYS.CATEGORIES, cats, CACHE_GROUPS.LIBRARY);
   }
-  setLibraryMangaSnapshot(next: Manga[])       {
+  /** Returns the snapshot in use: the one already there when `next` holds the same data. */
+  setLibraryMangaSnapshot(next: Manga[]): Manga[] {
     if (!sameSnapshotData(this.libraryMangaSnapshot, next)) this.libraryMangaSnapshot = next;
+    return untrack(() => this.libraryMangaSnapshot);
   }
   setSearchNovelLibrarySnapshot(
     entries: PersistedNovelLibraryEntry[],
@@ -2678,7 +2877,9 @@ class Store {
   setLibraryBootstrap(status: LibraryBootstrapStatus, scopeKey: string | null, trackingSummary: TrackerCompletionTracker[] | null = null) {
     this.libraryBootstrapStatus = status;
     this.libraryBootstrapScopeKey = scopeKey;
-    if (trackingSummary !== null) this.libraryTrackingSummarySnapshot = trackingSummary;
+    if (trackingSummary !== null && !sameSnapshotData(this.libraryTrackingSummarySnapshot, trackingSummary)) {
+      this.libraryTrackingSummarySnapshot = trackingSummary;
+    }
   }
   setLibraryTrackingSummarySnapshot(next: TrackerCompletionTracker[]) {
     if (!sameSnapshotData(this.libraryTrackingSummarySnapshot, next)) this.libraryTrackingSummarySnapshot = next;
@@ -2723,11 +2924,14 @@ class Store {
     this.emitNavigationChange();
   }
 
-  openMangaDetail(next: Manga) {
-    this.preparePrimaryNavigation("library");
-    this.navPage = "library";
+  openMangaDetail(next: Manga, options?: { linkPicker?: boolean }) {
+    // The work covers the page it was opened from, so Back returns there.
+    const page = this.navPage === "home" || this.navPage === "search" ? this.navPage : "library";
+    this.preparePrimaryNavigation(page);
+    this.navPage = page;
     this.settingsOpen = false;
     this.librarySection = "comics";
+    this.seriesLinkPickerFor = options?.linkPicker ? next.id : null;
     this.activeManga = next;
     this.emitNavigationChange();
   }
@@ -2882,7 +3086,10 @@ class Store {
   setLibraryTagFilter(next: string[])            { this.libraryTagFilter = next; }
   setSettingsOpen(next: boolean) {
     if (next) {
-      if (this.navPage !== "settings") this.lastPrimaryNavPage = this.navPage;
+      if (this.navPage !== "settings") {
+        this.lastPrimaryNavPage = this.navPage;
+        this.runtimeSettingsTab ??= "general";
+      }
       clearSearchEngagedBodyClasses();
       this.clearActiveDetailState();
       this.activityPanelOpen = false;
@@ -2900,6 +3107,7 @@ class Store {
   }
   setRuntimeSettingsTab(next: RuntimeSettingsTab | null) { this.runtimeSettingsTab = next; }
   setExtensionsPanelHint(next: "repos" | null)   { this.extensionsPanelHint = next; }
+  /** The only way to change a setting: one written around it is lost when the profile's own copy is read back. */
   updateSettings(patch: Partial<Settings>)       {
     this.settings = updateSettingsWithProfileScope(this.settings, patch, this.runtimeResolvedLocalProfileId);
     persist({ settings: sanitizeSettingsForPersistence(this.settings) }, { immediate: true });
@@ -2929,7 +3137,7 @@ class Store {
     await this.flushPersistBooksLibraryState();
   }
   resetSettings()                                {
-    const profileId = resolveSettingsProfileId(this.settings);
+    const profileId = normalizeLocalProfileId(this.runtimeResolvedLocalProfileId) ?? resolveSettingsProfileId(this.settings);
     const reset = {
       ...cloneDefaultSettings(),
       defaultLocalProfileId: this.settings.defaultLocalProfileId,
@@ -3102,6 +3310,12 @@ class Store {
     const ids = this.settings.hiddenCategoryIds ?? [];
     const next = ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id];
     this.updateSettings({ hiddenCategoryIds: next });
+  }
+
+  toggleHiddenBooksCategory(id: string) {
+    const ids = this.settings.hiddenBooksCategoryIds ?? [];
+    const next = ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id];
+    this.updateSettings({ hiddenBooksCategoryIds: next });
   }
 
   clearDiscoverCache() {
@@ -3302,7 +3516,7 @@ export function closeSearchPalette()                                      { stor
 export function clearSearchPaletteQuery()                                 { store.clearSearchPaletteQuery(); }
 export function setSearchQuery(next: string)                              { store.setSearchQuery(next); }
 export function setActiveManga(next: Manga | null)                       { store.setActiveManga(next); }
-export function openMangaDetail(next: Manga)                             { store.openMangaDetail(next); }
+export function openMangaDetail(next: Manga, options?: { linkPicker?: boolean }) { store.openMangaDetail(next, options); }
 export function setActiveBookId(next: string | null)                     { store.setActiveBookId(next); }
 export function openBookReader(bookId: string)                           { store.openBookReader(bookId); }
 export function closeBookReader()                                        { store.closeBookReader(); }
@@ -3345,6 +3559,7 @@ export function removeBookmark(chapterId: number)                            { s
 export function clearBookmarks()                                             { store.clearBookmarks(); }
 export function getBookmark(chapterId: number)                               { return store.getBookmark(chapterId); }
 export function toggleHiddenCategory(id: number)                           { store.toggleHiddenCategory(id); }
+export function toggleHiddenBooksCategory(id: string)                      { store.toggleHiddenBooksCategory(id); }
 export function saveCustomTheme(theme: CustomTheme, activate = false)      { return store.saveCustomTheme(theme, activate); }
 export function deleteCustomTheme(id: string)                              { store.deleteCustomTheme(id); }
 export function openSearchKeyword()                                      { store.openSearchKeyword(); }

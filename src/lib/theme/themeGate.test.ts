@@ -9,6 +9,7 @@ const ROOT = process.cwd();
 const tokensCss = readFileSync(resolve(ROOT, "src/styles/tokens.css"), "utf8");
 const nocturneCss = readFileSync(resolve(ROOT, "src/styles/nocturne-theme.css"), "utf8");
 const nocturnePortCss = readFileSync(resolve(ROOT, "src/styles/nocturne-port.css"), "utf8");
+const builtinThemesCss = readFileSync(resolve(ROOT, "src/styles/builtin-themes.generated.css"), "utf8");
 const cssNamedColors = `
   aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue
   blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk
@@ -164,6 +165,17 @@ function contrast(source: string, foregroundToken: string, backgroundToken: stri
 }
 
 describe("final derived theme gate", () => {
+  test("keeps canvas lighting as one subdued top-right wash", () => {
+    const canvasGlowValues = [...builtinThemesCss.matchAll(/--ep-canvas-glow:\s*([^;]+);/g)].map((match) => match[1]);
+
+    expect(tokensCss).toContain("radial-gradient(120% 70% at 75% 0%");
+    expect(tokensCss).toContain("--ep-glow-opacity: 0.30;");
+    expect(builtinThemesCss).not.toContain("radial-gradient(60% 50% at -6% 104%");
+    expect(canvasGlowValues.length).toBeGreaterThan(0);
+    expect(canvasGlowValues.every((value) => value.includes("radial-gradient(120% 70% at 75% 0%"))).toBe(true);
+    expect(canvasGlowValues.every((value) => !value.includes(", radial-gradient("))).toBe(true);
+  });
+
   test("limits exact semantic sources to the builtin Nocturne document", () => {
     const selector = '[data-theme="nocturne"]:not([data-custom-theme]) {';
     const selectorStart = nocturneCss.indexOf(selector);
@@ -189,10 +201,10 @@ describe("final derived theme gate", () => {
 
     expect(selectorStart).toBeGreaterThan(-1);
     expect(selectorEnd).toBeGreaterThan(selectorStart);
-    expect(exactSources).toHaveLength(196);
+    expect(exactSources).toHaveLength(161);
     expect(builtinBlock).toContain("--color-on-accent-strong: #352660;");
     expect(outsideBuiltin).not.toMatch(/--color-on-accent-strong\s*:/);
-    expect(new Set(exactSources.map(({ name }) => name)).size).toBe(196);
+    expect(new Set(exactSources.map(({ name }) => name)).size).toBe(161);
     expect(missingFallback).toEqual([]);
     expect(unreferenced).toEqual([]);
     expect(leaked).toEqual([]);
@@ -223,8 +235,8 @@ describe("final derived theme gate", () => {
       )
       .map(({ name, value }) => `${name}: ${value}`);
 
-    expect(exactRoles).toHaveLength(54);
-    expect(new Set(exactRoles.map(({ name }) => name)).size).toBe(54);
+    expect(exactRoles).toHaveLength(41);
+    expect(new Set(exactRoles.map(({ name }) => name)).size).toBe(41);
     expect(missingFallback).toEqual([]);
     expect(leaked).toEqual([]);
   });
@@ -318,13 +330,13 @@ describe("final derived theme gate", () => {
       runtime: runtime.length,
       neutral: neutral.length,
     }).toEqual({
-      componentColors: 1428,
-      editable: 1286,
-      absolute: 232,
+      componentColors: 939,
+      editable: 839,
+      absolute: 133,
       absoluteOnly: 0,
-      mixedEditableAbsolute: 232,
-      runtime: 9,
-      neutral: 142,
+      mixedEditableAbsolute: 133,
+      runtime: 8,
+      neutral: 100,
     });
     expect(unresolved).toEqual([]);
   });
@@ -339,15 +351,14 @@ describe("final derived theme gate", () => {
       "--component-sidebar-bg",
       "--component-settings-card-bg",
       "--component-detail-layer-bg",
-      "--component-home-card-bg",
       "--component-activity-center-bg",
-      "--component-downloads-summary-bg",
+      "--ep-bg-canvas",
       "--component-library-card-list-bg",
       "--component-browse-searchbar-background",
-      "--component-sources-root-bg",
+      "--component-sources-window-bg",
       "--component-reader-bg",
       "--component-migration-modal-bg",
-      "--component-updater-status-bg",
+      "--component-updater-pill-bg",
     ];
     const disconnected = representativeSurfaces.filter((name) =>
       !consumed.has(name) &&

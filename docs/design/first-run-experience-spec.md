@@ -83,3 +83,8 @@ Design dials: variance 5, motion 5, density 3.
 - Backups: módulos de `src/lib/backup/` e o planner unificado usado por Settings.
 - Sincronização: API de `src/lib/syncdDesktop.ts` e comportamento de `SyncdConnectionPanel.svelte`.
 - Descoberta: operações de busca e populares já usadas em `BrowseV3.svelte`.
+
+## Desempenho
+
+- Medições por etapa, otimizações já feitas e custos conhecidos que ficaram: [first-run-performance.md](first-run-performance.md).
+- Otimizações aqui não mudam o visual; cada uma é comprovada idêntica pixel a pixel antes de entrar.

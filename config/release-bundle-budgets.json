@@ -16,8 +16,8 @@
   },
   "commonChunkMaxBytes": 512000,
   "css": {
-    "baselineBytes": 1063788,
-    "maxBytes": 1085064
+    "baselineBytes": 1360000,
+    "maxBytes": 1387200
   },
   "allowlistedOversize": [
     "pdf.worker",

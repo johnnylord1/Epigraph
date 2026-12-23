@@ -230,9 +230,11 @@ export function getAllLocalProfiles(customProfiles: unknown = []): LocalProfileM
  */
 export function localProfileDisplayName(
   label: string | null | undefined,
-  translate: (key: string) => string,
+  translate: (key: string, values?: Record<string, string | number>) => string,
 ): string {
   const trimmed = label?.trim() ?? "";
+  const generatedLabel = /^Profile (\d+)$/i.exec(trimmed);
+  if (generatedLabel) return translate("profiles.defaultLabel", { port: generatedLabel[1] });
   switch (trimmed.toUpperCase()) {
     case "MAIN":
       return translate("settings.general.profiles.builtinMain");

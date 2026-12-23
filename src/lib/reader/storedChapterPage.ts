@@ -1,3 +1,4 @@
+import { isTauri } from "../bridge";
 import { invoke } from "../tauri/invoke";
 
 /** The reader waits at most this long for Core before it opens the chapter at the first page. */
@@ -9,7 +10,7 @@ export const STORED_CHAPTER_PAGE_TIMEOUT_MS = 1_200;
  * the chapter. Runs alongside the page fetch; a Core that is away, older or slow is not an error.
  */
 export async function storedChapterPage(chapterId: number, timeoutMs = STORED_CHAPTER_PAGE_TIMEOUT_MS): Promise<number> {
-  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return 0;
+  if (typeof window === "undefined" || !(isTauri())) return 0;
   if (!Number.isSafeInteger(chapterId) || chapterId <= 0) return 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {

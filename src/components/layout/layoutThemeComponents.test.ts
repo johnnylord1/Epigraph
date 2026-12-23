@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -56,7 +57,7 @@ describe("layout theme components", () => {
 
     expect(screen.getByRole("navigation", { name: "Primary navigation" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Library" })).toBeTruthy();
-    expect(document.querySelector(".n-sidebar-btn.is-active")).toBeTruthy();
+    expect(document.querySelector(".ep-side__item.is-active")).toBeTruthy();
   });
 
   test("renders the tokenized window controls", () => {
@@ -66,6 +67,36 @@ describe("layout theme components", () => {
     expect(screen.getAllByRole("button", { name: "Minimize" }).length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByRole("button", { name: "Maximize" }).length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByRole("button", { name: "Close" }).length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("keeps the title bar in sync with native maximize, restore and resize events", async () => {
+    let maximized = true;
+    let resized = () => {};
+    const unsubscribe = vi.fn();
+    const win = {
+      minimize: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+      isMaximized: async () => maximized,
+      onResized: async (listener: () => void) => { resized = listener; return unsubscribe; },
+      toggleMaximize: vi.fn(async () => { maximized = !maximized; resized(); }),
+    };
+    vi.mocked(getCurrentWindow).mockReturnValueOnce(win as unknown as ReturnType<typeof getCurrentWindow>);
+    const { unmount } = render(WindowControlsInline, { props: { variant: "titlebar" } });
+    const restore = await screen.findByRole("button", { name: "Restore window" });
+    const path = restore.querySelector("path")!.getAttribute("d");
+    await fireEvent.click(restore);
+    const maximize = await screen.findByRole("button", { name: "Maximize" });
+    expect(maximize.querySelector("path")!.getAttribute("d")).not.toBe(path);
+    expect(win.toggleMaximize).toHaveBeenCalledOnce();
+    maximized = true;
+    resized();
+    expect(await screen.findByRole("button", { name: "Restore window" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(win.minimize).toHaveBeenCalledOnce();
+    expect(win.close).toHaveBeenCalledOnce();
+    unmount();
+    await waitFor(() => expect(unsubscribe).toHaveBeenCalledOnce());
   });
 
   test("renders the tokenized activity toolbar badge", () => {

@@ -86,7 +86,22 @@ describe("first-run discovery workflow", () => {
     }));
     await workflow.loadPopular();
     expect(workflow.items.some((item) => item.title === "Popular novel")).toBe(true);
-    expect(workflow.items.length).toBeLessThanOrEqual(8);
+    // Each kind has its own limit, three full rows of the widest grid, so comics cannot crowd novels out.
+    expect(workflow.items.filter((item) => item.kind === "manga")).toHaveLength(24);
+  });
+
+  it("keeps every added title on the shelf when a search replaces the grid", async () => {
+    const workflow = createFirstRunDiscoveryWorkflow(dependencies({
+      findManga: async (_source, query) => [query
+        ? { id: 2, title: "Found manga", coverUrl: null, inLibrary: false }
+        : { id: 1, title: "Popular manga", coverUrl: null, inLibrary: false }],
+    }));
+    await workflow.loadPopular();
+    const popular = workflow.items.find((item) => item.title === "Popular manga")!;
+    await workflow.addToLibrary(popular.id);
+    await workflow.search("found");
+    expect(workflow.items.some((item) => item.id === popular.id)).toBe(false);
+    expect(workflow.shelf.map((item) => item.title)).toEqual(["Popular manga"]);
   });
   it("serializes distinct novel writes so both additions survive", async () => {
     let release!: () => void;

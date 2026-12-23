@@ -1,5 +1,6 @@
 import { getServerAuthHeader, getServerUrl } from "../client";
 import { store } from "../../store/state.svelte";
+import { serverFetch } from "../bridge";
 import { canonicalRestoreJson, RestoreError, type RestoreTarget } from "./restoreOperation";
 import type { RestoreTransport, SuwayomiRestoreStatus } from "./restoreRuntime";
 
@@ -39,7 +40,7 @@ export function createProductionRestoreTransport(options: {
     await validate();
     assertCurrent();
     // Exactly one fetch invocation. A rejected response is not proof of nonacceptance.
-    const response = await fetch(url, { method: "POST", body,
+    const response = await serverFetch(url, { method: "POST", body,
       headers: { ...(json ? { "Content-Type": "application/json" } : {}), ...(authorization ? { Authorization: authorization } : {}) } });
     assertCurrent();
     if (!response.ok) throw new RestoreError("RESTORE_HTTP_RESPONSE_UNCERTAIN");

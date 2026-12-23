@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { emitTo, listen } from "@tauri-apps/api/event";
-  import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+  import { emitTo, getCurrentWebviewWindow, listen } from "../../lib/bridge";
 
   import {
     createDefaultNovelRuntimeCapabilityProfile,
@@ -41,6 +40,7 @@
     } | null;
     url?: string;
     isNovel?: boolean;
+    sourceSite?: string;
     novelPath?: string;
     chapterPath?: string;
     searchTerm?: string;

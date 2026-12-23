@@ -10,7 +10,10 @@ export const SETTINGS_SEARCH_KEYWORDS: Record<SearchSettingsEntry["tab"], string
   general: ["interface scale", "profile", "server", "autostart", "idle", "discord", "language", "startup", "zoom"],
   appearance: ["theme", "oled", "amoled", "accent", "visual", "surface", "custom themes", "editor"],
   keybinds: ["keyboard", "shortcuts", "bindings", "keys", "reset"],
-  reader: ["reading", "direction", "fit", "zoom", "page style", "bookmarks", "epub", "pdf", "manga", "novel"],
+  reader: ["reading", "direction", "fit", "zoom", "page style", "bookmarks", "epub", "pdf", "manga", "novel", "click zones", "skip chapters", "swap pages", "save page", "split paragraphs", "plain letters", "block images", "mark read"],
+  "reader-books": ["epub", "pdf", "books", "reflow"],
+  "reader-novels": ["novels", "typography", "translation"],
+  "reader-presets": ["styles", "presets"],
   library: ["density", "layout", "cards", "library", "books", "browse"],
   folders: ["categories", "folders", "hidden", "books categories", "assignments", "collections"],
   content: ["blocked tags", "nsfw", "sources", "allowed", "blocked", "repositories", "extensions"],
@@ -18,9 +21,35 @@ export const SETTINGS_SEARCH_KEYWORDS: Record<SearchSettingsEntry["tab"], string
   storage: ["downloads", "paths", "backup", "restore", "reconciliation", "scan", "disk", "offline", "cache"],
   performance: ["gpu", "render", "prefetch", "cache", "performance", "webview", "memory", "cpu"],
   security: ["pin", "proxy", "auth", "socks", "flaresolverr", "security", "syncd", "pairing", "tls", "mdns"],
+  sync: ["sync", "devices", "phone", "android", "pairing", "lan", "replication"],
+  "sync-pair": ["pair", "new device", "qr", "code", "phone"],
+  "sync-device": ["sync details", "pause sync", "forget device"],
   about: ["version", "release", "update", "github", "discord", "about"],
   devtools: ["debug", "splash", "dev", "build info", "tools", "diagnostics"],
 };
+
+/** Message with the other words people type for each page, in the app's language, separated by commas. */
+export const SETTINGS_SEARCH_WORD_KEYS: Partial<Record<SearchSettingsEntry["tab"], string>> = {
+  general: "settings_finderWords_general",
+  appearance: "settings_finderWords_appearance",
+  keybinds: "settings_finderWords_keybinds",
+  reader: "settings_finderWords_reader",
+  library: "settings_finderWords_library",
+  folders: "settings_finderWords_categories",
+  content: "settings_finderWords_content",
+  tracking: "settings_finderWords_tracking",
+  storage: "settings_finderWords_storage",
+  performance: "settings_finderWords_performance",
+  security: "settings_finderWords_security",
+  sync: "settings_finderWords_sync",
+  about: "settings_finderWords_about",
+  devtools: "settings_finderWords_devtools",
+};
+
+export function settingsSearchWords(tab: SearchSettingsEntry["tab"], translate: (key: string) => string): string[] {
+  const key = SETTINGS_SEARCH_WORD_KEYS[tab];
+  return key ? translate(key).split(",").map((word) => word.trim()).filter(Boolean) : [];
+}
 
 export const SETTINGS_SEARCH_CATALOG: SettingsCatalogEntry[] = [
   { id: "settings-general", tab: "general", group: "app", groupKey: "settings.nav.app", titleKey: "settings.nav.general", descriptionKey: "settings.desc.general", keywords: SETTINGS_SEARCH_KEYWORDS.general },

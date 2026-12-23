@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Launch · PIN lock</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.pin { display: flex; gap: 10px; margin-top: 30px; }
+.pin span { position: relative; width: 42px; height: 50px; border-radius: 10px; background: oklch(0.95 0.012 300 / 0.06); display: grid; place-items: center; transition: background 0.3s, box-shadow 0.3s; }
+.pin span.at { box-shadow: inset 0 0 0 1.5px var(--accent); background: oklch(0.95 0.012 300 / 0.09); }
+.pin span.at::after { content: ""; width: 1.5px; height: 18px; background: var(--accent); animation: caret 1.1s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+/* a typed digit becomes a small star */
+.pin svg { width: 16px; height: 16px; fill: oklch(0.93 0.05 293); filter: drop-shadow(0 0 6px oklch(0.85 0.1 293 / 0.9)); animation: pin-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+@keyframes pin-in { from { scale: 0; rotate: -90deg; opacity: 0; } }
+.pin.bad { animation: shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97); }
+.pin.bad span { box-shadow: inset 0 0 0 1.5px var(--rose); }
+.pin.bad svg { fill: var(--rose); filter: none; }
+@keyframes shake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
+/* unlocked: each star flies up into the sky */
+.pin.open span { background: transparent; box-shadow: none; transition: background 0.4s; }
+.pin.open svg { animation: pin-fly 0.9s calc(var(--i) * 60ms) cubic-bezier(0.5, 0, 0.3, 1) forwards; }
+@keyframes pin-fly { to { translate: calc((var(--i) - 2.5) * 30px) -260px; scale: 0.3; rotate: 180deg; opacity: 0; } }
+.msg { min-height: 18px; margin-top: 14px; font-size: 12.5px; color: var(--ink-3); }
+.msg.err { color: var(--rose); }
+.bt.open .bt-c > :not(.pinw) { transition: opacity 0.5s 0.3s, filter 0.5s 0.3s; opacity: 0; filter: blur(6px); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// PIN lock, at launch and when the app resumes after idle. Same sky, quieter: no warp.
+// Typed digits turn into stars; a wrong PIN shakes; the right one sends the stars up and the app opens.
+const STAR = `<svg viewBox="0 0 20 20"><path d="M10 0L11.6 8.4L20 10L11.6 11.6L10 20L8.4 11.6L0 10L8.4 8.4Z"/></svg>`;
+const bt = boot({ seed: 23, stars: 200, body: `
+  <div class="bt-mark bt-in">${appIcon(72)}</div>
+  <h1 class="bt-h bt-in" style="--d:3">Epigraph is locked</h1>
+  <p class="bt-p bt-in" style="--d:4">Enter your PIN to continue</p>
+  <div class="pinw bt-in" style="--d:6"><div class="pin" role="group" aria-label="PIN">${"<span></span>".repeat(6)}</div></div>
+  <div class="msg bt-in" style="--d:7" aria-live="polite"></div>`,
+  foot: `<span><b>MAIN</b> profile · Locks after 10 minutes idle</span>` });
+const pin = bt.querySelector(".pin"), cells = [...pin.children], msg = bt.querySelector(".msg");
+let n = 0, tries = 0, busy = false;
+const paint = () => cells.forEach((c, i) => { c.classList.toggle("at", i === n && !busy); if (i >= n) c.innerHTML = ""; });
+const type = () => { if (busy || n >= 6) return; cells[n].innerHTML = STAR.replace("<svg", `<svg style="--i:${n}"`); n++; msg.className = "msg"; msg.textContent = ""; paint(); if (n === 6) check(); };
+const back = () => { if (busy || !n) return; n--; paint(); };
+function check() {
+  busy = true; paint();
+  setTimeout(() => {
+    if (tries++ === 0) { // the first attempt in the demo is wrong
+      pin.classList.add("bad"); msg.className = "msg err"; msg.textContent = "That PIN isn't right. 4 tries left.";
+      setTimeout(() => { pin.classList.remove("bad"); n = 0; busy = false; paint(); }, 900);
+    } else {
+      pin.classList.add("open"); bt.classList.add("open");
+      setTimeout(() => { bt.classList.add("leave"); }, 900);
+      setTimeout(() => { if (!goTo("home")) location.reload(); }, 1600);
+    }
+  }, 260);
+}
+addEventListener("keydown", (e) => { if (/^\d$/.test(e.key)) type(); else if (e.key === "Backspace") back(); });
+pin.addEventListener("click", type);
+const st = window.READER_OPEN;
+if (st === "error") { n = 6; cells.forEach((c, i) => (c.innerHTML = STAR)); pin.classList.add("bad"); msg.className = "msg err"; msg.textContent = "That PIN isn't right. 4 tries left."; busy = true; paint(); }
+else if (st === "typing") { for (let i = 0; i < 4; i++) type(); }
+else { paint(); [0, 1, 2, 3, 4, 5].forEach((i) => setTimeout(type, 1500 + i * 230)); }
+</script>
+</body>
+</html>

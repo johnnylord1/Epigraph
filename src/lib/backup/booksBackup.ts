@@ -542,6 +542,7 @@ export async function restoreEpigraphBooksPayload(
     let assetPath = "";
     let importPath = "";
     let coverPath: string | null = null;
+    let assetFingerprint = record.assetFingerprint;
 
     if (record.assetArchivePath) {
       const archivePath = `${EPIGRAPH_BACKUP_PAYLOAD_REGISTRY.books.rootPath}/${normalizeArchiveRelativePath(record.assetArchivePath)}`;
@@ -555,7 +556,10 @@ export async function restoreEpigraphBooksPayload(
         });
       } else {
         const ext = fileExtension(record.assetArchivePath, record.subtype);
-        assetPath = await deps.writeManagedBookAsset(await restoredAssetKey(assetBytes), arrayBufferToBase64(assetBytes), ext);
+        const hash = await sha256Hex(assetBytes);
+        // Books with the same file merge into one entry, so removing one never takes the other's file.
+        assetFingerprint ||= hash;
+        assetPath = await deps.writeManagedBookAsset(`restore-${hash}`, arrayBufferToBase64(assetBytes), ext);
         importPath = assetPath;
       }
     } else {
@@ -588,7 +592,7 @@ export async function restoreEpigraphBooksPayload(
         } else {
           try {
             coverPath = await deps.writeManagedBookCover(
-              await restoredAssetKey(coverBytes),
+              `restore-${await sha256Hex(coverBytes)}`,
               arrayBufferToBase64(coverBytes),
               extension,
             );
@@ -606,7 +610,7 @@ export async function restoreEpigraphBooksPayload(
 
     restoredBooks.push({
       id: record.id,
-      assetFingerprint: record.assetFingerprint,
+      assetFingerprint,
       title: record.title,
       author: record.author,
       description: record.description,
@@ -661,7 +665,7 @@ export async function restoreEpigraphBooksPayload(
   };
 }
 
-async function restoredAssetKey(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>): Promise<string> {
+async function sha256Hex(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", bytes);
-  return `restore-${[...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, "0")).join("")}`;
+  return [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }

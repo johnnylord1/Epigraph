@@ -1,4 +1,5 @@
 import { getServerAuthHeader, getServerUrl } from "./client";
+import { openServerSocket } from "./bridge";
 
 export interface LibraryUpdateJobsInfo {
   isRunning: boolean;
@@ -73,7 +74,7 @@ export function subscribeLibraryUpdateStatus(
   let socket: WebSocket | null = null;
 
   try {
-    socket = new WebSocket(websocketUrl(), "graphql-transport-ws");
+    socket = openServerSocket(websocketUrl(), "graphql-transport-ws");
   } catch (error) {
     onError?.(error);
     return { close: () => {} };

@@ -41,7 +41,7 @@ function candidate(overrides: Partial<ThemePromotionCandidate> = {}): ThemePromo
       id: "promotion-probe",
       label: "Promotion Probe",
       description: "Synthetic candidate used only by the promotion contract tests.",
-      swatches: ["#123456", "#131313", "#1c1b1b", "#e5e2e1"],
+      swatches: ["#123456", "#12121a", "#1b1a23", "#e5e2e1"],
     },
     evidence,
     ...overrides,
@@ -118,7 +118,7 @@ describe("theme promotion pipeline", () => {
       document: activeHud,
       metadata: {
         ...candidate().metadata,
-        swatches: ["#131313", "#1c1b1b", "#e5e2e1", "#d3c4ff"],
+        swatches: ["#12121a", "#1b1a23", "#e5e2e1", "#d3c4ff"],
       },
     })).ok).toBe(true);
   });
@@ -129,7 +129,7 @@ describe("theme promotion pipeline", () => {
         id: "nocturne",
         label: "Nocturne collision",
         description: "Must not replace an existing builtin through the promotion pipeline.",
-        swatches: ["#abcdef", "#abcdef", "#131313", "#1c1b1b"],
+        swatches: ["#abcdef", "#abcdef", "#12121a", "#1b1a23"],
       },
       evidence: { ...evidence, toast: evidence.modal },
     });

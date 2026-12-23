@@ -43,8 +43,8 @@ describe("resolveMessageLocale", () => {
 
   it("supports the app's direct interpolation argument shape", () => {
     applyAppLanguage("en");
-    expect(translate("sources.count.extension", { count: 1 })).toBe("1 extension");
-    expect(translate("sources.actions.updateAllCount", { count: 3 })).toBe("Update all (3)");
+    expect(translate("taste.insights.works", { count: 3 })).toBe("3 works");
+    expect(translate("sources.actions.showMore", { count: 3 })).toBe("Show 3 more");
   });
 
   it("only advertises languages with complete Paraglide catalogs", () => {
@@ -65,8 +65,8 @@ describe("resolveMessageLocale", () => {
     ["en", "Library"],
     ["pt-BR", "Biblioteca"],
     ["es", "Biblioteca"],
-    ["ja", "図書館"],
-    ["zh-CN", "图书馆"],
+    ["ja", "ライブラリ"],
+    ["zh-CN", "书库"],
   ])("renders a real %s translation", (locale, expected) => {
     applyAppLanguage(locale);
     expect(translate("shell.navigation.library")).toBe(expected);

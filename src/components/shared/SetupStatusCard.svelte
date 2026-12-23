@@ -2,6 +2,7 @@
   import type { SetupActionKind, SetupState, SetupSurface } from "../../lib/setupState";
   import { getSetupStatePresentation } from "../../lib/setupState";
   import { _ } from "../../lib/i18n/runtime";
+  import { setRuntimeSettingsTab, setSettingsOpen } from "../../store/state.svelte";
   import NocturneState from "./NocturneState.svelte";
 
   let {
@@ -26,12 +27,11 @@
 
   const content = $derived(getSetupStatePresentation(state, surface, $_));
   const tone = $derived(state.kind === "server_offline" ? "danger" : state.kind === "ready" ? "success" : state.kind === "server_initializing" ? "info" : "warning");
-  const icon = $derived(state.kind === "server_offline" ? "plug" : state.kind === "ready" ? "check" : state.kind === "server_initializing" ? "retry" : "warning");
+  const icon = $derived(state.kind === "server_offline" ? "plug" : state.kind === "ready" ? "check" : surface === "search" ? "search" : "puzzle");
   const actions = $derived(content.actions.map((action) => ({
     label: action.label,
-    kind: action.kind === "browse_available_extensions" ? "primary" as const : "secondary" as const,
+    kind: action.kind === "retry_connection" || action.kind === "open_server_details" ? "secondary" as const : "primary" as const,
     disabled: actionBusy,
-    icon: action.kind === "retry_connection" ? "retry" as const : action.kind === "open_repo_manager" || action.kind === "add_manually" ? "folder" as const : "info" as const,
     onClick: () => handleAction(action.kind),
   })));
 
@@ -41,15 +41,20 @@
     if (kind === "open_extensions") onOpenExtensions();
     if (kind === "open_repo_manager") onOpenRepoManager();
     if (kind === "retry_connection") onRetry();
+    if (kind === "open_server_details") {
+      setSettingsOpen(true);
+      setRuntimeSettingsTab("about");
+    }
   }
 </script>
 
 <NocturneState
-  layout="compact"
+  busy={state.kind === "server_initializing"}
   eyebrow={$_("setup.status")}
   title={content.title}
   body={content.body}
+  hint={content.hint}
   {tone}
   {icon}
-  actions={actions}
+  {actions}
 />

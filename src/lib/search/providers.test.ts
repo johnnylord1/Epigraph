@@ -76,7 +76,7 @@ describe("search catalog providers", () => {
     const bookResults = await provider.search({ context: "library", librarySection: "books", query: "local", signal });
     expect(bookResults[0]?.metadata).toMatchObject({
       source: "PDF",
-      status: translate("library.collections.finished"),
+      status: translate("library.status.finished"),
     });
   });
 

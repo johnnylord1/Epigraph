@@ -4,6 +4,7 @@ const f = vi.hoisted(() => ({
   calls: [] as string[], failNovel: false, backendOffline: false,
   novelReady: true,
   parseApp: null as null | (() => Promise<void>),
+  failAppPersistence: false,
   mangaInspectFailures: 0,
   mangaUnknown: false,
   inventoryLoads: 0,
@@ -23,7 +24,8 @@ vi.mock("../serverLifecycle", () => ({
 vi.mock("../../store/state.svelte", () => ({
   store: f.store, DEFAULT_READING_STATS: {}, bumpContentSetupVersion() {}, setLibraryMangaSnapshot() {},
   replaceBooksState() { f.calls.push("books"); }, async flushBookLibraryPersistence() {},
-  replaceAppReadingState() { throw Error("Uncommitted App publication"); }, persistRestoredAppReadingState() { f.calls.push("app"); },
+  replaceAppReadingState() { throw Error("Uncommitted App publication"); },
+  persistRestoredAppReadingState() { if (f.failAppPersistence) throw Error("RESTORE_APP_PERSISTENCE_FAILED"); f.calls.push("app"); },
   updateSettings(patch: object) { Object.assign(f.store.settings, patch); },
 }));
 vi.mock("../client", () => ({ gql: async (query: string, variables?: { mangaId?: number; addTo?: number[] }) => {
@@ -202,6 +204,22 @@ describe("active production restore contract", () => {
     await workflow.restoreFiles(files);
     expect(f.calls).toEqual(["books", "novels", "app", "novels"]);
     expect(f.store.settings.defaultLocalProfileId).toBe("current");
+  });
+  it("retries the failed App commit without requiring already restored Novel dependencies", async () => {
+    const workflow = createProductionRestoreWorkflow();
+    const files = await workflow.inspectFiles([backup()]);
+    f.failAppPersistence = true;
+    try {
+      await expect(workflow.restoreFiles(files)).rejects.toThrow("RESTORE_APP_PERSISTENCE_FAILED");
+      expect(Object.values(workflow.snapshot().units)).toEqual(["succeeded", "succeeded", "failed"]);
+      expect(f.calls).toEqual(["books", "novels"]);
+    } finally { f.failAppPersistence = false; }
+
+    f.novelReady = false;
+    await workflow.restoreFiles(files);
+    expect(Object.values(workflow.snapshot().units)).toEqual(["succeeded", "succeeded", "succeeded"]);
+    expect(f.calls).toEqual(["books", "novels", "app"]);
+    expect(files[0].restoreProgress).toBe(1);
   });
   it("Settings and First Run share the factory and produce identical content/domain plans", async () => {
     expect(createProductionFirstRunBackupWorkflow).toBe(createProductionRestoreWorkflow);

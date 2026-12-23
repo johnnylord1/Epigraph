@@ -534,7 +534,6 @@
     <string name="locale">语言</string>
     <string name="automatic_backups">自动备份</string>
     <string name="invalid_backup_file">无效的备份文件</string>
-    <string name="unofficial_extension_message">此插件不是 Tachiyomi 官方插件。</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">非官方</string>
     <string name="may_contain_nsfw">可能包含 NSFW (18+) 内容</string>
@@ -653,7 +652,7 @@
     <string name="pages_">页 %1$s</string>
     <string name="remove_crop">移除裁剪</string>
     <string name="clear_filters">清除过滤器</string>
-    <string name="webview_is_required">Tachiyomi 需要 WebView才能正常工作</string>
+    <string name="webview_is_required">Epigraph 需要 WebView才能正常工作</string>
     <string name="disabled">关闭</string>
     <string name="doh">DNS over HTTPS</string>
     <string name="pauses_reading_history">暂停阅读历史记录</string>
@@ -780,7 +779,6 @@
     <string name="by_default_side_nav_info">侧导航默认仅用于某些手机和小型平板电脑上的横屏模式；在较大平板电脑上不论横屏或竖屏总是显示</string>
     <string name="default_behavior">默认行为</string>
     <string name="use_side_navigation">使用侧导航</string>
-    <string name="helpful_translation_links">有帮助的翻译链接</string>
     <string name="help_translate">协助翻译</string>
     <string name="filter_groups">过滤扫译群组</string>
     <string name="cannot_remove_tracking_while_offline">离线时无法从 %1$s 删除追踪器</string>
@@ -794,7 +792,7 @@
     <string name="remove_from_">从 %1$s 删除</string>
     <string name="scanlators">扫译小组</string>
     <string name="channel_errors">错误</string>
-    <string name="notification_size_warning">大型更新可能会导致电池使用量增加和图源变慢。轻按了解更多。</string>
+    <string name="notification_size_warning">大型更新可能会导致电池使用量增加和图源变慢。</string>
     <string name="show_in_sources_and_extensions">显示在图源和插件列表中</string>
     <string name="show_outline_around_covers">显示封面图轮廓</string>
     <string name="ext_installer_shizuku_stopped">Shizuku 未在运行</string>
@@ -802,7 +800,7 @@
     <string name="lime_time">石灰时代</string>
     <string name="classic_blue">经典蓝</string>
     <string name="every_3_days">每 3 天</string>
-    <string name="download_queue_size_warning">警告：批量下载可能导致图源变慢，甚至会使得它们屏蔽 Tachiyomi。点击了解详情。</string>
+    <string name="download_queue_size_warning">警告：批量下载可能导致图源变慢，甚至会使得它们屏蔽 Epigraph。</string>
     <string name="save_chapters_as_cbz">保存为 CBZ 存档</string>
     <string name="update_tracking_scoring_type">更新 %1$s 的评分类型</string>
     <string name="scoring_type_updated">已更新评分类型</string>
@@ -874,7 +872,6 @@
     <string name="pref_manage_notifications">通知管理</string>
     <string name="battery_not_low">非低电量</string>
     <string name="faq_and_guides">常见问题和指南</string>
-    <string name="learn_why">了解原因</string>
     <string name="secure_screen_summary">阻止截屏，并在切换后台时隐藏预览图</string>
     <string name="open_in_app">在应用中打开</string>
     <string name="pref_hide_threshold">滑动时隐藏菜单的灵敏度</string>
@@ -958,7 +955,7 @@
     <string name="action_bar_up_description">返回</string>
     <string name="onboarding_storage_action_select">选择文件夹</string>
     <string name="onboarding_storage_help_action">存储指南</string>
-    <string name="onboarding_storage_help_info">如果从旧版更新而来、不清楚如何选择，可以查看存储指南中的从 Tachiyomi 迁移部分获得更多信息。</string>
+    <string name="onboarding_storage_help_info">正在从旧应用迁移？请查看如何通过备份或共享文件夹迁移书库。</string>
     <string name="onboarding_heading">欢迎！</string>
     <string name="onboarding_description">首先调整一些默认设置。您也可以稍后在设置中更改它们。</string>
     <string name="onboarding_finish">开始使用</string>
@@ -973,7 +970,6 @@
     <string name="pref_cutout_short">在屏幕刘海区域显示内容</string>
     <string name="doki">Doki</string>
     <string name="file_picker_uri_permission_unsupported">获取永久文件存储权限失败，应用程序可能会出现异常。</string>
-    <string name="information_cloudflare_help">点击这里查看 Cloudflare 帮助</string>
     <string name="information_webview_required">本应用需要 WebView 才能运行</string>
     <string name="action_webview_back">后退</string>
     <string name="onboarding_permission_install_apps">安装应用权限</string>

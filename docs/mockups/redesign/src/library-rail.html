@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library · sidebar collapsed</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.scroll { padding: 36px clamp(28px, 3.4cqw, 56px) 0; }
+.hero { display: flex; gap: 32px; align-items: flex-end; }
+.hero .cover { width: 152px; height: 228px; }
+.hero .info { flex: 1; min-width: 0; padding-bottom: 4px; }
+.hero h1 { font-size: 38px; line-height: 42px; }
+.hero .by { font: italic 400 16px/22px var(--display); color: var(--ink-2); margin-top: 6px; }
+.hero .rib { margin-top: 22px; }
+.hero .rib .ft { display: flex; align-items: center; gap: 22px; margin-top: 12px; }
+.hero .rib .ft .go { margin-top: 0; }
+.hero .rib .det { margin-bottom: 9px; font-size: 13px; font-weight: 500; color: var(--ink-2); cursor: pointer; }
+.hero .rib .ib { margin: 0 0 9px -12px; }
+.also { width: clamp(240px, 24cqw, 320px); flex: none; align-self: flex-end; }
+.also .eyebrow { margin-bottom: 8px; }
+.mini { display: flex; gap: 12px; align-items: center; height: 62px; padding: 0 8px; margin: 0 -8px; border-radius: 10px; }
+.mini.hov { background: var(--hover); }
+.mini .cover { width: 34px; height: 51px; border-radius: 4px; }
+.mini .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini .m { font-size: 12px; line-height: 16px; color: var(--ink-2); margin-top: 2px; }
+.mini .tx { min-width: 0; flex: 1; }
+.mini .fresh { color: var(--accent); font-weight: 500; }
+@container canvas (width < 900px) { .also { display: none; } }
+
+.libhead { display: flex; align-items: baseline; gap: 28px; margin-top: 40px; }
+.tools { margin-left: auto; margin-right: -9px; display: flex; align-items: center; height: 30px; gap: 2px; }
+.tools > .fw, .tools > .vw { align-self: center; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 30px 24px; margin-top: 20px; }
+.tile .cw { position: relative; }
+.tile .cover { width: 100%; aspect-ratio: 2 / 3; }
+.tile .pbar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; z-index: 2; border-radius: 0 0 6px 6px; overflow: hidden; background: oklch(0 0 0 / 0.35); }
+.tile .pbar i { display: block; height: 100%; background: var(--accent); }
+.tile:hover .cover, .tile.hov .cover { box-shadow: 0 2px 4px oklch(0 0 0 / 0.3), 0 18px 36px -10px oklch(0 0 0 / 0.65); }
+.cap { margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 3px; align-items: baseline; }
+.cap .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* counts are plain numbers: accent = unread, mint = downloaded */
+.cap .counts { display: inline-flex; gap: 8px; font: 600 12px/16px var(--ui); }
+.cap .un { color: var(--accent); }
+.cap .dl { color: var(--mint); }
+.cap .who { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; line-height: 16px; white-space: nowrap; }
+.cap .who .au { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cap .who .sep { color: var(--ink-3); flex: none; }
+.cap .who .src { color: var(--ink-3); flex: none; display: inline-flex; align-items: center; gap: 5px; }
+.cap .who img { width: 12px; height: 12px; border-radius: 50%; object-fit: cover; flex: none; opacity: 0.9; }
+/* quick continue: bare glyph + label at top-right over a soft top scrim — clear of the bottom progress hairline, no box or capsule */
+.tile .cw::after { content: ""; position: absolute; inset: 0 0 auto 0; height: 38%; z-index: 1; border-radius: 6px 6px 0 0; background: linear-gradient(oklch(0.08 0.015 287 / 0.76), transparent); opacity: 0; pointer-events: none; transition: opacity 140ms ease-out; }
+.tile:hover .cw::after, .tile.hov .cw::after { opacity: 1; }
+.tile .quick { position: absolute; right: 10px; top: 9px; z-index: 2; padding: 2px 0 4px; display: inline-flex; align-items: center; gap: 5px; color: oklch(0.98 0.008 300); font: 500 12px/15px var(--ui); letter-spacing: -0.005em; text-shadow: 0 1px 6px oklch(0 0 0 / 0.65); opacity: 0; transform: translateY(-2px); transition: opacity 120ms ease-out, transform 140ms cubic-bezier(.2,.8,.2,1), color 120ms ease-out; }
+.tile .quick::after { content: ""; position: absolute; right: 0; bottom: 0; width: 22px; height: 1.5px; border-radius: 1px; background: linear-gradient(270deg, var(--accent), transparent); opacity: 0.75; transition: width 160ms cubic-bezier(.2,.8,.2,1), opacity 120ms ease-out; }
+.tile:hover .quick, .tile.hov .quick { opacity: 1; transform: none; }
+.tile .quick svg { width: 10px; height: 10px; color: var(--accent); flex: none; filter: drop-shadow(0 1px 4px oklch(0 0 0 / 0.5)); }
+.tile .quick:hover { color: var(--accent); }
+.tile .quick:hover::after { width: 100%; opacity: 1; }
+.tip { position: absolute; z-index: 5; left: 50%; bottom: -30px; transform: translateX(-30%); white-space: nowrap; font-size: 12px; padding: 5px 9px; border-radius: 7px; background: var(--overlay); box-shadow: var(--overlay-shadow); color: var(--ink-2); }
+.tip b { font-weight: 600; } .tip .un { color: var(--accent); } .tip .dl { color: var(--mint); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// work, read, total, downloaded, lang, source
+const S = [
+  [B.salt, 31, 31, 0, "br", "Local"], [B.orchard, 54, 96, 12, "jp", "MangaDex"], [B.tide, 12, 210, 4, "kr", "Asura"],
+  [B.moth, 0, 44, 0, "", ""], [B.kingdom, 160, 188, 0, "jp", "MangaDex"], [B.ash, 73, 73, 73, "jp", "Comick"],
+  [B.coyote, 9, 22, 0, "us", "Tapas"], [B.night, 120, 133, 8, "jp", "MangaDex"], [B.engine, 2, 18, 0, "fr", "Local"],
+  [B.sword, 44, 61, 0, "kr", "Asura"], [B.coral, 78, 80, 2, "jp", "MangaDex"], [B.starling, 29, 47, 0, "us", "Tapas"],
+  [B.heron, 0, 12, 0, "gb", "Royal Road"], [B.ember, 33, 33, 0, "kr", "Asura"], [B.veil, 5, 40, 5, "jp", "Comick"],
+  [B.map, 18, 26, 0, "es", "Local"], [B.lamp, 61, 64, 3, "br", "MangaDex"], [B.lantern, 87, 140, 12, "jp", "MangaDex"],
+];
+const cur = B.lantern;
+const also = [[B.kingdom, 161, 28], [B.night, 121, 13], [B.sword, 45, 17]];
+function tile([b, r, t, dl, lang, src], i) {
+  const un = t - r;
+  const prog = r > 0 && r < t ? `<span class="pbar"><i style="width:${Math.round(r / t * 100)}%"></i></span>` : "";
+  const counts = `<span class="counts">${un ? `<span class="un">${un}</span>` : ""}${dl ? `<span class="dl">${dl}</span>` : ""}</span>`;
+  const tip = i === 1 ? `<span class="tip"><span class="un"><b>${un}</b> unread</span> · <span class="dl"><b>${dl}</b> downloaded</span></span>` : "";
+  return `<div class="tile ${i === 2 ? "hov" : ""}"><div class="cw">${cover(b)}${prog}<span class="quick" title="Resume">${ico("play")}Resume</span></div>
+    <div class="cap" style="position:relative"><div class="t">${esc(b[0])}</div>${counts}${tip}
+    <div class="who"><span class="au">${b[1]}</span>${src ? `<span class="sep">·</span><span class="src">${lang ? flag(lang) : ""}${src}</span>` : ""}</div></div></div>`;
+}
+frame({ active: "library", dusk: true, rail: true, tip: "Reading", glow: cur[2], body: `
+  <section class="hero lit" style="--hue:${cur[3]}">
+    ${cover(cur)}
+    <div class="info">
+      <h1 class="wt">${cur[0]}</h1>
+      <div class="by">${cur[1]}</div>
+      <div class="rib"><div class="ey">Where you stopped · 88 of 140</div><div class="at">Chapter 88 · Night Ledger</div><div class="ft"><span class="go">Continue reading${ico("arrow")}</span><span class="det">Details</span><span class="ib">${ico("more")}</span></div></div>
+    </div>
+    <div class="also">
+      <div class="eyebrow">Also reading</div>
+      ${also.map(([b, ch, n], i) => `<div class="mini ${i === 1 ? "hov" : ""}">${cover(b)}<div class="tx"><div class="t">${b[0]}</div><div class="m">Chapter ${ch}<span class="fresh">&ensp;${n} new</span></div></div></div>`).join("")}
+    </div>
+  </section>
+  <div class="libhead">
+    <div class="kind sm" role="tablist" aria-label="Content type"><span class="on">Comics<b>142</b></span><span>Books<b>59</b></span></div>
+    <div class="tools">${refreshBtn()}${sortBtn()}${filterBtn()}${viewBtn()}</div>
+  </div>
+  <div class="grid">${S.map(tile).join("")}</div>` });
+wireSort(window.READER_OPEN === "sort");
+wireView(window.READER_OPEN === "display");
+wireFilter("Comics", window.READER_OPEN === "filter");
+wireRefresh();
+</script>
+</body>
+</html>

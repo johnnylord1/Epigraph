@@ -1,5 +1,13 @@
 import JSZip from "jszip";
 
+/** What was wrong with the file, so the page can say it in the user's words; the message is for the log. */
+export class ApkPreflightError extends Error {
+  constructor(message: string, readonly reason: "damaged" | "not-extension" = "damaged") {
+    super(message);
+    this.name = "ApkPreflightError";
+  }
+}
+
 export interface ExternalExtensionApkInspection {
   manifestEntry: string;
   dexEntries: string[];
@@ -7,7 +15,7 @@ export interface ExternalExtensionApkInspection {
 
 function declaresExtension(bytes: Uint8Array): boolean {
   // Android ResourceTypes.h: compiled XML chunks and string-pool references.
-  const invalid = () => { throw new Error("This APK has an invalid or incomplete Android manifest."); };
+  const invalid = () => { throw new ApkPreflightError("This APK has an invalid or incomplete Android manifest."); };
   if (bytes.length < 8) return invalid();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getUint16(0, true) !== 3 || view.getUint16(2, true) !== 8 || view.getUint32(4, true) !== bytes.length) return invalid();
@@ -82,7 +90,7 @@ function validateDex(bytes: Uint8Array) {
     || view.getUint32(32, true) !== bytes.length
     || ![112, 120].includes(view.getUint32(36, true))
     || view.getUint32(40, true) !== 0x12345678) {
-    throw new Error("This APK has invalid or incomplete DEX content.");
+    throw new ApkPreflightError("This APK has invalid or incomplete DEX content.");
   }
 }
 
@@ -91,32 +99,32 @@ export async function inspectExternalExtensionApk(
   filename: string,
 ): Promise<ExternalExtensionApkInspection> {
   if (!filename.trim().toLowerCase().endsWith(".apk")) {
-    throw new Error("Choose a file with the .apk extension.");
+    throw new ApkPreflightError("Choose a file with the .apk extension.");
   }
 
   let archive: JSZip;
   try {
     archive = await JSZip.loadAsync(input, { checkCRC32: true });
   } catch {
-    throw new Error("This is not a valid APK or the file is incomplete.");
+    throw new ApkPreflightError("This is not a valid APK or the file is incomplete.");
   }
 
   const entries = Object.keys(archive.files);
   const manifestEntry = entries.find((entry) => entry.toLowerCase() === "androidmanifest.xml");
-  if (!manifestEntry) throw new Error("This APK has no Android manifest.");
+  if (!manifestEntry) throw new ApkPreflightError("This APK has no Android manifest.", "not-extension");
 
   const dexEntries = entries.filter((entry) => /^classes(?:\d+)?\.dex$/i.test(entry));
-  if (dexEntries.length === 0) throw new Error("This APK has no executable DEX content.");
+  if (dexEntries.length === 0) throw new ApkPreflightError("This APK has no executable DEX content.");
 
   let manifest: Uint8Array;
   try {
     manifest = await archive.file(manifestEntry)!.async("uint8array");
   } catch {
-    throw new Error("This is not a valid APK or the manifest is incomplete.");
+    throw new ApkPreflightError("This is not a valid APK or the manifest is incomplete.");
   }
 
   if (!declaresExtension(manifest)) {
-    throw new Error("This APK is not a Tachiyomi or Mihon extension.");
+    throw new ApkPreflightError("This APK is not a Tachiyomi or Mihon extension.", "not-extension");
   }
 
   for (const entry of dexEntries) validateDex(await archive.file(entry)!.async("uint8array"));

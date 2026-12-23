@@ -9,7 +9,7 @@ import {
 } from "./imageCacheMetrics";
 import { traceMediaAudit } from "./mediaAudit";
 
-type HttpModule = typeof import("@tauri-apps/plugin-http");
+type HttpModule = typeof import("./bridge");
 
 const MAX_CONCURRENT_FETCHES = 6;
 
@@ -135,12 +135,12 @@ function scheduleFetch<T>(task: () => Promise<T>): Promise<T> {
 }
 
 async function getHttpModule(): Promise<HttpModule> {
-  httpModulePromise ??= import("@tauri-apps/plugin-http");
+  httpModulePromise ??= import("./bridge");
   return httpModulePromise;
 }
 
 function fetchWithTimeout(
-  fetchFn: typeof import("@tauri-apps/plugin-http").fetch,
+  fetchFn: typeof import("./bridge").fetch,
   url: string,
   init: RequestInit,
   timeoutMs = 60000,
@@ -255,10 +255,10 @@ async function ensureResolvedBlobEntry(url: string): Promise<CacheEntry> {
 }
 
 export function requiresAuthenticatedMediaFetch(url: string | null | undefined): boolean {
-  if (!url || !isHttpUrl(url)) return false;
+  if (!url) return false;
 
-  const authHeader = getServerAuthHeader();
-  if (!authHeader) return false;
+  // Asked once per cover on screen: without server auth the address never needs parsing.
+  if (!getServerAuthHeader() || !isHttpUrl(url)) return false;
 
   try {
     const mediaUrl = new URL(url);

@@ -16,7 +16,19 @@ vi.mock("@tauri-apps/plugin-shell", () => ({ open: native.open }));
 import { createFirstRunTrackerWorkflow } from "../../lib/tracking/firstRunTrackerWorkflow";
 import FirstRunTrackersStep from "./FirstRunTrackersStep.svelte";
 
+// jsdom has no ResizeObserver; the tracker map measures its names with it.
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+
 afterEach(cleanup);
+
+/* The open login window waits on the tracker's own row; the way out is the row's Cancel. */
+async function cancelWaitingLogin() {
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const cancel = await screen.findByRole("button", { name: "Cancel" }) as HTMLButtonElement;
+  await waitFor(() => expect(cancel.disabled).toBe(false));
+  await fireEvent.click(cancel);
+}
+
 beforeEach(() => { native.listeners.clear(); native.invoke.mockClear(); native.open.mockClear(); });
 
 it("renders compact tracker rows, only connects after user input, and permits skipping", async () => {
@@ -37,14 +49,14 @@ it("renders compact tracker rows, only connects after user input, and permits sk
   const onContinue = vi.fn();
   const { container } = render(FirstRunTrackersStep, { props: { workflow, onContinue } });
 
-  expect(await screen.findByRole("heading", { name: "Would you like to connect a tracker?" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Connect your trackers" })).toBeTruthy();
   expect(container.querySelector(".settings-page, .settings-workbench, .rail")).toBeNull();
   expect(await screen.findByText("AniList")).toBeTruthy();
   expect(screen.getByText("MangaUpdates")).toBeTruthy();
   expect(screen.getByText("Hardcover")).toBeTruthy();
   expect(loginCredentials).not.toHaveBeenCalled();
 
-  await fireEvent.click(screen.getByRole("button", { name: "Connect MangaUpdates" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Connect MangaUpdates" }));
   await fireEvent.input(screen.getByRole("textbox", { name: "Username or email" }), { target: { value: "reader" } });
   await fireEvent.input(screen.getByLabelText("Password"), { target: { value: "secret" } });
   await fireEvent.click(screen.getByRole("button", { name: "Connect account" }));
@@ -112,7 +124,7 @@ it("ignores an old window's callback delivered to the new session listener", asy
   await fireEvent.click(await screen.findByRole("button", { name: "Connect AniList" }));
   await waitFor(() => expect(native.invoke).toHaveBeenCalledWith("open_tracker_oauth_window", expect.anything()));
   const oldSessionId = native.invoke.mock.calls[0][1]?.sessionId;
-  await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await cancelWaitingLogin();
   await fireEvent.click(screen.getByRole("button", { name: "Connect AniList" }));
   await waitFor(() => expect(native.invoke.mock.calls.filter(([command]) => command === "open_tracker_oauth_window")).toHaveLength(2));
   const callback = native.listeners.get("tracker-oauth-callback")!;
@@ -136,7 +148,7 @@ it("cancels native capture on close and ignores a late callback", async () => {
   await fireEvent.click(await screen.findByRole("button", { name: "Connect AniList" }));
   await waitFor(() => expect(native.invoke).toHaveBeenCalledOnce());
   const callback = native.listeners.get("tracker-oauth-callback")!;
-  await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await cancelWaitingLogin();
   callback({ payload: { url: "https://suwayomi.org/tracker-oauth?code=expired" } });
   expect(loginOAuth).not.toHaveBeenCalled();
   expect(native.listeners.size).toBe(0);

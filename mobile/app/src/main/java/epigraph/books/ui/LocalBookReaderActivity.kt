@@ -42,6 +42,7 @@ import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePaddingRelative
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat
 import androidx.viewpager.widget.ViewPager
@@ -83,6 +84,7 @@ import epigraph.books.pdf.PdfBorderCrop
 import epigraph.books.pdf.PdfContinuousView
 import epigraph.books.pdf.PdfPageBitmapRenderer
 import epigraph.books.pdf.PdfPageView
+import epigraph.books.pdf.PdfProgressRecorder
 import epigraph.books.pdf.PdfZoomFrame
 import epigraph.books.tts.BookTtsPlaybackService
 import epigraph.novel.reader.NovelTapAction
@@ -162,6 +164,10 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
 
     private var book: LocalBook? = null
     private var requestedLocator: ReaderLocator? = null
+    /** [requestedLocator] is a place the user picked now, not one replayed from Recents. */
+    private var requestedLocatorIsJump = false
+    /** Writes the PDF positions the reader moved to; created with the book. */
+    private var pdfProgress: PdfProgressRecorder? = null
     private var opened: OpenedBookReader? = null
     private var pdfView: PdfPageView? = null
     /** The vertical column of pages; [pdfView] remains for horizontal paging. */
@@ -652,6 +658,8 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
                         .getOrNull()
                 }
         }
+        requestedLocatorIsJump = requestedLocator != null &&
+            (intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) { repository.find(bookId) }
             if (loaded == null) {
@@ -875,6 +883,11 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
                 is OpenedBookReader.Pdf -> {
                     renderPersistedHighlights(result, savedHighlights)
                     showPdf(localBook, result, initialLocator as? ReaderLocator.Pdf)
+                    // Opening at a bookmark, highlight or chapter is a move; opening where the
+                    // book was left is not, so it keeps its own read time.
+                    if (requestedLocatorIsJump && initialLocator === requestedLocator) {
+                        (latestReaderLocator as? ReaderLocator.Pdf)?.let(::commitPdfPosition)
+                    }
                 }
 
                 is OpenedBookReader.Epub -> {
@@ -1019,7 +1032,10 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
             cropBorders = pdfPageCrop(),
             onPageChanged = { current ->
                 pdfCurrentPage = current
-                latestReaderLocator = pdfLocator(entityId, current)
+                val locator = pdfLocator(entityId, current)
+                latestReaderLocator = locator
+                // Kept for a pause mid-scroll; a jump or a relayout moving the column is not a read.
+                if (pdfContinuousView?.isScrolling == true) pdfProgressRecorder()?.note(locator)
                 updateReaderProgress(
                     value = current,
                     max = (readerProgressPageCount - 1).coerceAtLeast(1),
@@ -1031,8 +1047,8 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
                 latestReaderLocator = locator
                 lifecycleScope.launch(Dispatchers.IO) {
                     runCatching { reader.session.navigateTo(locator) }
-                    persistProgress(localBook, locator)
                 }
+                commitPdfPosition(locator)
             },
             onLongPress = { showPdfTextSelectionDialog() },
         )
@@ -1074,9 +1090,8 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
                 return@launch
             }
             view.setBitmap(bitmap, actualScale)
-            val locator = pdfLocator(localBook.document().entityId, page)
-            runCatching { reader.session.navigateTo(locator) }
-            withContext(Dispatchers.IO) { persistProgress(localBook, locator) }
+            // Showing a page is not reading it: the move that asked for it records the position.
+            runCatching { reader.session.navigateTo(pdfLocator(localBook.document().entityId, page)) }
         }
     }
 
@@ -2285,8 +2300,8 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
             latestReaderLocator = locator
             lifecycleScope.launch(Dispatchers.IO) {
                 runCatching { reader.session.navigateTo(locator) }
-                persistProgress(localBook, locator)
             }
+            commitPdfPosition(locator)
             updateReaderProgress(
                 value = target,
                 max = (readerProgressPageCount - 1).coerceAtLeast(1),
@@ -2298,6 +2313,7 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
         renderPdfPage(localBook, reader, view, target)
         val locator = pdfLocator(reader.document.entityId, target)
         latestReaderLocator = locator
+        commitPdfPosition(locator)
         updateReaderProgress(
             value = target,
             max = (readerProgressPageCount - 1).coerceAtLeast(1),
@@ -2306,7 +2322,7 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
     }
 
     private fun navigatePdfReflowTo(page: Int) {
-        val localBook = book ?: return
+        book ?: return
         val reader = opened as? OpenedBookReader.Pdf ?: return
         val target = page.coerceIn(0, (readerProgressPageCount - 1).coerceAtLeast(0))
         pdfCurrentPage = target
@@ -2314,11 +2330,11 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
         latestReaderLocator = locator
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching { reader.session.navigateTo(locator) }
-            // ReaderLocator.entityId is content-addressed and intentionally differs from the
-            // database key used by LocalBookRepository. Persist by the local book ID so reflow
-            // navigation resumes correctly after the process is recreated.
-            persistProgress(localBook, locator)
         }
+        // ReaderLocator.entityId is content-addressed and intentionally differs from the
+        // database key used by LocalBookRepository. The recorder persists by the local book ID so
+        // reflow navigation resumes correctly after the process is recreated.
+        commitPdfPosition(locator)
         updateReaderProgress(
             value = target,
             max = (readerProgressPageCount - 1).coerceAtLeast(1),
@@ -2337,7 +2353,7 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
         loadPdfSpreadPages(localBook, reader, primary, secondary, target)
         val locator = pdfLocator(localBook.document().entityId, target)
         latestReaderLocator = locator
-        lifecycleScope.launch(Dispatchers.IO) { persistProgress(localBook, locator) }
+        commitPdfPosition(locator)
         updateReaderProgress(
             value = target,
             max = (readerProgressPageCount - 1).coerceAtLeast(1),
@@ -3512,17 +3528,29 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
     override fun onPause() {
         super.onPause()
         val localBook = book ?: return
+        if (localBook.contentType == ContentType.PDF) {
+            // Only the position the reader last moved to is written, stamped when it moved.
+            pdfProgress?.flush()
+            return
+        }
         val locator = latestReaderLocator ?: when {
-            readerProgressIsPdf && (pdfView != null || pdfContinuousView != null) ->
-                pdfLocator(localBook.document().entityId, pdfCurrentPage)
-            readerProgressIsPdf && (pdfSpreadPrimaryView != null || pdfReflowTextView != null) ->
-                pdfLocator(localBook.document().entityId, pdfCurrentPage)
             !readerProgressIsPdf -> epubNavigator?.currentLocator?.value
                 ?.let { epubSession?.toReaderLocator(it) }
                 ?: epubLocator
             else -> null
         } ?: return
         lifecycleScope.launch(Dispatchers.IO) { persistProgress(localBook, locator) }
+    }
+
+    /** The reader moved to [locator] (a turn, a jump, a scroll at rest): record it as read now. */
+    private fun commitPdfPosition(locator: ReaderLocator.Pdf) {
+        pdfProgressRecorder()?.commit(locator)
+    }
+
+    private fun pdfProgressRecorder(): PdfProgressRecorder? {
+        pdfProgress?.let { return it }
+        val localBook = book?.takeIf { it.contentType == ContentType.PDF } ?: return null
+        return newPdfProgressRecorder(repository, localBook.bookId).also { pdfProgress = it }
     }
 
     private suspend fun persistProgress(localBook: LocalBook, locator: ReaderLocator) {
@@ -3679,6 +3707,18 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
         private const val EPUB_NAVIGATOR_TAG = "epigraph.readium.epub.navigator"
         private const val EPUB_DECORATION_GROUP = "epigraph.epub.highlights"
         private val READER_LOCATOR_JSON = Json { ignoreUnknownKeys = true }
+
+        /**
+         * Holds only the repository and the book ID, never the Activity, so the last position
+         * still lands after the reader closes.
+         */
+        private fun newPdfProgressRecorder(repository: LocalBookRepository, bookId: String) =
+            PdfProgressRecorder(
+                scope = ProcessLifecycleOwner.get().lifecycleScope,
+                dispatcher = Dispatchers.IO,
+                write = { locator, readAt -> repository.saveProgress(bookId, locator, readAt) },
+                onFailure = { error -> Logger.w(error) { "Local book progress persistence failed" } },
+            )
 
         fun intent(context: Context, bookId: String) =
             android.content.Intent(context, LocalBookReaderActivity::class.java)

@@ -344,6 +344,57 @@ describe("recommendation sections", () => {
     expect(trendingIds).toContain("active-source-title");
   });
 
+  it("opens quality, momentum and freshness rows when the library carries no genres yet", () => {
+    // Works not looked up yet: seeds exist, but there is no genre to match against.
+    const unbuilt = buildTasteProfile([
+      { id: "unknown-1", title: "Unknown 1", tags: [], contentType: "manga", status: "reading" },
+      { id: "unknown-2", title: "Unknown 2", tags: [], contentType: "manga", status: "completed" },
+    ]);
+    const sections = buildRecommendationSections([
+      candidate("rated-romance", {
+        contentType: "manga",
+        tags: ["Romance"],
+        providers: [
+          { providerId: "source", providerName: "Source", kind: "source", availability: normalizeScore(1, 1, 0.8) },
+          { providerId: "anilist", providerName: "AniList", kind: "tracker", score: normalizeScore(90, 100, 0.85) },
+        ],
+      }),
+      candidate("rising-action", {
+        contentType: "manga",
+        tags: ["Action"],
+        providers: [
+          { providerId: "source", providerName: "Source", kind: "source", availability: normalizeScore(1, 1, 0.8) },
+          {
+            providerId: "anilist",
+            providerName: "AniList",
+            kind: "tracker",
+            score: normalizeScore(76, 100, 0.85),
+            trending: normalizeScore(95, 100),
+          },
+        ],
+      }),
+      candidate("new-chapter", {
+        contentType: "manga",
+        tags: ["Horror"],
+        updatedAtMs: NOW - 86_400_000,
+        providers: [
+          { providerId: "source", providerName: "Source", kind: "source", availability: normalizeScore(1, 1, 0.8) },
+        ],
+      }),
+    ], unbuilt, { nowMs: NOW });
+    const ids = (key: string) => sections.find((section) => section.key === key)?.items.map((item) => item.candidate.id) ?? [];
+
+    expect(unbuilt.seedCount).toBe(2);
+    expect(unbuilt.topTags).toEqual([]);
+    // Each work lands in one row only, so each open row gets one of the three.
+    expect(ids("highConfidence")).toHaveLength(1);
+    expect(ids("trendingNearYourTaste")).toHaveLength(1);
+    expect(ids("freshInYourSources")).toEqual(["new-chapter"]);
+    expect([...ids("highConfidence"), ...ids("trendingNearYourTaste")].sort()).toEqual(["rated-romance", "rising-action"]);
+    expect(ids("becauseYouRatedHighly")).toEqual([]);
+    expect(ids("outsideYourUsualReads")).toEqual([]);
+  });
+
   it("keeps divergent high-quality picks so recommendations do not loop forever", () => {
     const sections = buildRecommendationSections([
       candidate("divergent-gem", {

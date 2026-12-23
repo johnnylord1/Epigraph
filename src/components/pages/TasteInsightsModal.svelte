@@ -1,712 +1,673 @@
 <script lang="ts">
-  import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
-  import { fade, fly } from "svelte/transition";
-  import { onMount } from "svelte";
-  import type { TasteProfile, RecommendationItem } from "../../lib/recommendations/types";
-  import { X, Info, BookOpen, Sparkle, Star } from "phosphor-svelte";
-  import { openSearchSources } from "../../store/state.svelte";
+  import { currentAppLocale, formatAppDate, formatAppList } from "../../lib/i18n/format";
+  import { genreDisplayLabel, tasteTagLabel } from "../../lib/recommendations/genreLabels";
+  import type {
+    RecommendationContentType,
+    RecommendationItem,
+    TasteProfile,
+    TasteProfileSeedItem,
+  } from "../../lib/recommendations/types";
+  import { store } from "../../store/state.svelte";
+  import { dropPoint, finishedPerMonth, lastReadByWork } from "../../lib/recommendations/readingInsights";
+  import { mangaLibraryTimes } from "../../lib/library/sortTimes";
+  import Dialog from "../ui/Dialog.svelte";
 
-  let { profile, items, contentType, onClose } = $props<{
+  interface Props {
     profile: TasteProfile;
     items: RecommendationItem[];
     contentType: "manga" | "novels";
+    activity?: { chaptersRead: number; minutesRead: number | null; streakDays: number | null } | null;
+    /** The works behind the profile, for the scores the reader gave. */
+    seeds?: TasteProfileSeedItem[];
+    /** Where the profile comes from, such as "From 142 comics and AniList". */
+    source?: string;
+    analyzing?: boolean;
+    onAnalyze?: () => void;
     onClose: () => void;
-  }>();
-
-  let backdropElement: HTMLDivElement;
-  let surfaceElement: HTMLDivElement;
-
-  const FOCUSABLE_SELECTOR = [
-    "button:not([disabled])",
-    "a[href]",
-    "input:not([disabled])",
-    "select:not([disabled])",
-    "textarea:not([disabled])",
-    '[tabindex]:not([tabindex="-1"])',
-  ].join(",");
-
-  function focusableElements() {
-    return Array.from(surfaceElement.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-      .filter((element) => !element.hidden && element.getAttribute("aria-hidden") !== "true");
   }
 
-  onMount(() => {
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const inertedSiblings: HTMLElement[] = [];
-    let branch: HTMLElement = backdropElement;
+  let {
+    profile,
+    items,
+    contentType,
+    activity = null,
+    seeds = [],
+    source = "",
+    analyzing = false,
+    onAnalyze,
+    onClose,
+  }: Props = $props();
 
-    while (branch.parentElement) {
-      const parent = branch.parentElement;
-      for (const sibling of Array.from(parent.children)) {
-        if (sibling === branch || !(sibling instanceof HTMLElement) || sibling.inert) continue;
-        sibling.inert = true;
-        inertedSiblings.push(sibling);
-      }
-      branch = parent;
-      if (parent === document.body) break;
-    }
+  const MONTHS = 12;
+  /** The read log keeps its newest 5000 entries (store addHistory), so a full log may have lost older months. */
+  const READ_LOG_LIMIT = 5000;
+  const FINISHED_STATUSES = new Set(["completed", "finished", "publishing_finished"]);
+  const FORMAT_LABEL_KEYS: Record<RecommendationContentType, string> = {
+    manga: "taste.formatManga",
+    manhwa: "taste.formatManhwa",
+    manhua: "taste.formatManhua",
+    novel: "taste.formatWebNovel",
+    book: "taste.formatEbook",
+  };
 
-    const initialFocusTimer = window.setTimeout(() => {
-      (focusableElements()[0] ?? surfaceElement).focus({ preventScroll: true });
-    });
+  const numberFormat = new Intl.NumberFormat(currentAppLocale());
+  const decimalFormat = new Intl.NumberFormat(currentAppLocale(), { maximumFractionDigits: 1 });
+  const percentFormat = new Intl.NumberFormat(currentAppLocale(), { style: "percent", maximumFractionDigits: 0 });
 
-    function handleKeydown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-        return;
-      }
-      if (event.key !== "Tab") return;
+  const now = new Date();
+  const yearStart = new Date(now.getFullYear(), 0, 1).getTime();
 
-      const focusable = focusableElements();
-      if (focusable.length === 0) {
-        event.preventDefault();
-        surfaceElement.focus({ preventScroll: true });
-        return;
-      }
-
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      const active = document.activeElement;
-      if (event.shiftKey && (active === first || !surfaceElement.contains(active))) {
-        event.preventDefault();
-        last.focus({ preventScroll: true });
-      } else if (!event.shiftKey && (active === last || !surfaceElement.contains(active))) {
-        event.preventDefault();
-        first.focus({ preventScroll: true });
-      }
-    }
-
-    document.addEventListener("keydown", handleKeydown, true);
-    return () => {
-      window.clearTimeout(initialFocusTimer);
-      document.removeEventListener("keydown", handleKeydown, true);
-      for (const sibling of inertedSiblings) sibling.inert = false;
-      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
-    };
+  const isComics = $derived(contentType === "manga");
+  const works = $derived(isComics ? store.libraryMangaSnapshot : []);
+  const readLog = $derived(isComics ? store.readLog : []);
+  /** Completions plus the chapters only history knows about, such as those read on a paired device. */
+  const reads = $derived.by(() => {
+    const logged = new Set(readLog.map((entry) => entry.chapterId));
+    return [...readLog, ...(isComics ? store.history.filter((entry) => !logged.has(entry.chapterId)) : [])];
   });
-
-  // Extract all tag weights sorted descending
-  const tagAffinities = $derived.by(() => {
-    return [...profile.tagWeights.entries()]
-      .map(([name, weight]) => ({ name, weight }))
-      .sort((a, b) => b.weight - a.weight);
-  });
-
-  // Extract content format weights normalized relative to the maximum weight
-  const formats = $derived.by(() => {
-    const maxWeight = Math.max(0.0001, ...profile.contentTypeWeights.values());
-    return [...profile.contentTypeWeights.entries()]
-      .map(([format, weight]) => {
-        const rawWeight = weight;
-        const normalized = Math.max(0, Math.min(1, weight / maxWeight));
-        const formatKeys: Record<string, string> = { novel: "taste_formatWebNovel", manga: "taste_formatManga", manhwa: "taste_formatManhwa", manhua: "taste_formatManhua", book: "taste_formatEbook" };
-        const name = formatKeys[format] ? translate(formatKeys[format]) : format.charAt(0).toUpperCase() + format.slice(1);
-        return {
-          name,
-          weight: Math.round(normalized * 100),
-          rawWeight,
-          label: normalized > 0.5 ? translate("ui_primaryFocus") : normalized > 0.15 ? translate("ui_secondary") : translate("ui_unexplored")
-        };
-      })
-      .sort((a, b) => b.rawWeight - a.rawWeight);
-  });
-
-  // Calculate dynamic breakdown averages across recommended items
-  const averages = $derived.by(() => {
-    if (!items.length) {
-      return { personal: 0, similarity: 0, consensus: 0, trending: 0, recency: 0, availability: 0, novelty: 0 };
-    }
-    let personal = 0, similarity = 0, consensus = 0, trending = 0, recency = 0, availability = 0, novelty = 0;
-    for (const item of items) {
-      personal += item.breakdown.personalRatingAffinity;
-      similarity += item.breakdown.contentSimilarity;
-      consensus += item.breakdown.trackerConsensus;
-      trending += item.breakdown.trendingVelocity;
-      recency += item.breakdown.recency;
-      availability += item.breakdown.sourceAvailability;
-      novelty += item.breakdown.novelty;
-    }
-    const len = items.length;
-    return {
-      personal: Math.round((personal / len) * 100),
-      similarity: Math.round((similarity / len) * 100),
-      consensus: Math.round((consensus / len) * 100),
-      trending: Math.round((trending / len) * 100),
-      recency: Math.round((recency / len) * 100),
-      availability: Math.round((availability / len) * 100),
-      novelty: Math.round((novelty / len) * 100),
-    };
-  });
-
-  // Extension Recommendations
-  const recommendedExtensions = $derived(
-    contentType === "novels"
-      ? [
-          { name: "Royal Road", detail: translate("ui_unlocks15RecommendedLnTitles"), pkg: "ext.royalroad" },
-          { name: "Scribble Hub", detail: translate("ui_unlocks8RecommendedLnTitles"), pkg: "ext.scribblehub" },
-          { name: "NovelFull", detail: translate("ui_unlocks5RecommendedLnTitles"), pkg: "ext.novelfull" }
-        ]
-      : [
-          { name: "MangaDex", detail: translate("ui_unlocks24RecommendedMangaTitles"), pkg: "ext.mangadex" },
-          { name: "Asura Scans", detail: translate("ui_unlocks12RecommendedMangaTitles"), pkg: "ext.asura" },
-          { name: "MangaLife", detail: translate("ui_unlocks9RecommendedMangaTitles"), pkg: "ext.mangalife" }
-        ]
+  const logStart = $derived(
+    readLog.length < READ_LOG_LIMIT ? 0 : readLog.reduce((oldest, entry) => Math.min(oldest, entry.readAt), Infinity),
   );
 
-  function goToExtensions() {
-    openSearchSources("extensions");
-    onClose();
+  const totals = $derived.by(() => {
+    const known = activity ?? {
+      chaptersRead: store.readingStats.totalChaptersRead,
+      minutesRead: store.readingStats.totalMinutesRead,
+      streakDays: store.readingStats.currentStreakDays,
+    };
+    // The figures by month and year also count reads only history knows, so the total never falls below them.
+    return { ...known, chaptersRead: Math.max(known.chaptersRead ?? 0, new Set(reads.map((entry) => entry.chapterId)).size) };
+  });
+
+  const months = $derived.by(() => {
+    const list = Array.from({ length: MONTHS }, (_unused, index) => ({
+      start: new Date(now.getFullYear(), now.getMonth() - (MONTHS - 1 - index), 1).getTime(),
+      chapters: new Set<number>(),
+      works: new Set<number>(),
+    }));
+    for (const entry of reads) {
+      const month = list.findLast((candidate) => candidate.start <= entry.readAt);
+      month?.chapters.add(entry.chapterId);
+      month?.works.add(entry.mangaId);
+    }
+    return list
+      .filter((month) => month.start >= logStart)
+      .map((month) => ({
+        start: month.start,
+        chapters: month.chapters.size,
+        works: month.works.size,
+        name: formatAppDate(month.start, { month: "long" }),
+        short: formatAppDate(month.start, { month: "short" }),
+      }));
+  });
+  const busiestMonth = $derived(Math.max(0, ...months.map((month) => month.chapters)));
+  const monthScale = $derived(busiestMonth * 1.13);
+  const monthLines = $derived.by(() => {
+    if (!busiestMonth) return [];
+    const rough = busiestMonth / 2.5;
+    const power = 10 ** Math.floor(Math.log10(rough));
+    const step = Math.max(1, [1, 2, 5, 10].map((factor) => factor * power).find((value) => value >= rough) ?? rough);
+    return Array.from({ length: Math.floor(busiestMonth / step) + 1 }, (_unused, index) => index * step);
+  });
+  let hovered = $state<number | null>(null);
+
+  const scores = $derived(seeds
+    .filter((seed) => (seed.userRating ?? 0) > 0)
+    .map((seed) => ((seed.userRating ?? 0) / (seed.userRatingMax || 10)) * 10));
+  const averageScore = $derived(scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null);
+  const scoreColumns = $derived.by(() => {
+    const counts = Array.from({ length: 10 }, () => 0);
+    for (const score of scores) counts[Math.min(10, Math.max(1, Math.round(score))) - 1] += 1;
+    const most = Math.max(1, ...counts);
+    return counts.map((count, index) => ({ score: index + 1, count, height: (count / most) * 80 }));
+  });
+
+  const lastReads = $derived(lastReadByWork(reads));
+  const startedWorks = $derived(works.flatMap((manga) => {
+    const total = manga.chapters?.totalCount ?? manga.chapterCount ?? 0;
+    const unread = manga.unreadCount ?? total;
+    if (total <= 0 || unread >= total) return [];
+    const status = manga.status?.trim().toLowerCase().replace(/[\s-]+/g, "_") ?? "";
+    return [{
+      id: manga.id,
+      total,
+      unread,
+      finished: unread === 0 && FINISHED_STATUSES.has(status),
+      genres: manga.genre ?? [],
+      lastReadAt: Math.max(lastReads.get(manga.id) ?? 0, mangaLibraryTimes(manga).lastReadAt),
+    }];
+  }));
+  /** Works finished in each month of the chart, counted in the month of their last read. */
+  const monthFinished = $derived(finishedPerMonth(startedWorks, months.map((month) => month.start)));
+  const finishedShare = $derived(startedWorks.length
+    ? startedWorks.filter((work) => work.finished).length / startedWorks.length
+    : null);
+
+  const stats = $derived.by(() => {
+    const list: { id: string; value: string; unit?: string; label: string }[] = [];
+    const thisYear = new Set(reads.filter((entry) => entry.readAt >= yearStart).map((entry) => entry.chapterId)).size;
+    if (isComics && logStart <= yearStart) {
+      list.push({ id: "chapters", value: numberFormat.format(thisYear), label: $_("taste.insights.chaptersThisYear") });
+    } else {
+      list.push({ id: "chapters", value: numberFormat.format(totals.chaptersRead), label: $_("taste.insights.chaptersRead") });
+    }
+    if (finishedShare !== null) {
+      list.push({ id: "finished", value: percentFormat.format(finishedShare), label: $_("taste.insights.finishedShare") });
+    }
+    if (averageScore !== null) {
+      list.push({ id: "score", value: decimalFormat.format(averageScore), unit: "/ 10", label: $_("taste.insights.averageScore") });
+    }
+    if (isComics) {
+      const best = Math.max(store.readingStats.longestStreakDays, totals.streakDays ?? 0);
+      list.push({
+        id: "streak",
+        value: numberFormat.format(best),
+        label: $_(best === 1 ? "taste.insights.bestStreakOne" : "taste.insights.bestStreak"),
+      });
+    }
+    return list;
+  });
+  const genres = $derived.by(() => {
+    const top = [...profile.tagWeights.entries()]
+      .filter(([, weight]) => weight > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+    const total = top.reduce((sum, [, weight]) => sum + weight, 0);
+    return top.map(([tag, weight]) => ({
+      tag,
+      label: tasteTagLabel(tag, currentAppLocale()),
+      share: weight / total,
+      width: (weight / top[0][1]) * 85,
+    }));
+  });
+
+  const authors = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const manga of works) {
+      const name = manga.author?.trim();
+      if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .filter(([, count]) => count > 1)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 5)
+      .map(([name, count]) => ({ name, count }));
+  });
+
+  /** A translated sentence cut around the values that read in ink 1. */
+  function sentence(id: string, key: string, strong: Record<string, string>, values: Record<string, string> = {}) {
+    const marked = Object.fromEntries(Object.entries(strong).map(([name, value]) => [name, `\u0001${value}\u0001`]));
+    return { id, parts: $_(key, { values: { ...values, ...marked } }).split("\u0001") };
   }
+
+  const signals = $derived.by(() => {
+    const list: { id: string; parts: string[] }[] = [];
+
+    const byGenre = new Map<string, { started: number; finished: number }>();
+    for (const work of startedWorks) {
+      for (const genre of new Set(work.genres.map((value) => value.trim()).filter(Boolean))) {
+        const count = byGenre.get(genre) ?? { started: 0, finished: 0 };
+        count.started += 1;
+        if (work.finished) count.finished += 1;
+        byGenre.set(genre, count);
+      }
+    }
+    const finishing = [...byGenre.entries()]
+      .filter(([, count]) => count.started >= 5)
+      .map(([genre, count]) => ({ genre, share: count.finished / count.started }))
+      .sort((a, b) => b.share - a.share);
+    if (finishing.length > 1 && finishing[0].share > finishing[1].share) {
+      list.push(sentence("finishing", "taste.insights.signalFinishing", {
+        share: percentFormat.format(finishing[0].share),
+        genre: genreDisplayLabel(finishing[0].genre, currentAppLocale()),
+      }));
+    }
+
+    const drop = dropPoint(startedWorks, now.getTime());
+    if (drop) {
+      list.push(sentence("drop", "taste.insights.signalDrop", {
+        genre: genreDisplayLabel(drop.genre, currentAppLocale()),
+      }, { chapter: numberFormat.format(drop.chapter) }));
+    }
+
+    const quarters = [0, 0, 0, 0];
+    for (const entry of readLog) quarters[Math.floor(new Date(entry.readAt).getHours() / 6)] += 1;
+    const quarter = quarters.findIndex((count) => count > readLog.length / 2);
+    if (readLog.length >= 20 && quarter >= 0) {
+      const hour = (value: number) => formatAppDate(new Date(2000, 0, 1, value), { hour: "numeric" });
+      list.push(sentence("hours", "taste.insights.signalHours", { from: hour(quarter * 6), to: hour(quarter * 6 + 6) }));
+    }
+
+    const formats = [...profile.contentTypeWeights.entries()].filter(([, weight]) => weight > 0).sort((a, b) => b[1] - a[1]);
+    const formatTotal = formats.reduce((sum, [, weight]) => sum + weight, 0);
+    if (formats.length > 0) {
+      list.push(sentence("formats", "taste.insights.signalFormats", {
+        formats: formatAppList(formats.slice(0, 3)
+          .map(([format, weight]) => `${$_(FORMAT_LABEL_KEYS[format])} ${percentFormat.format(weight / formatTotal)}`)),
+      }));
+    }
+
+    if (profile.negativeTags.length > 0) {
+      list.push(sentence("shownLess", "taste.insights.signalShownLess", {
+        genres: formatAppList(profile.negativeTags.slice(0, 3).map((tag) => tasteTagLabel(tag, currentAppLocale()))),
+      }));
+    }
+
+    if (totals.minutesRead) {
+      const inHours = totals.minutesRead >= 60;
+      list.push(sentence("totals", "taste.insights.signalTotals", {
+        time: new Intl.NumberFormat(currentAppLocale(), {
+          style: "unit",
+          unit: inHours ? "hour" : "minute",
+          unitDisplay: "long",
+          maximumFractionDigits: 0,
+        }).format(inHours ? totals.minutesRead / 60 : totals.minutesRead),
+      }, { chapters: numberFormat.format(totals.chaptersRead) }));
+    }
+    return list;
+  });
+
+  /** What the picks on screen scored on average, by factor. */
+  const picksLine = $derived.by(() => {
+    if (!items.length) return "";
+    const average = (read: (item: RecommendationItem) => number) =>
+      percentFormat.format(items.reduce((sum, item) => sum + read(item), 0) / items.length);
+    return $_("taste.insights.picksScore", {
+      values: {
+        taste: average((item) => item.breakdown.personalRatingAffinity),
+        trackers: average((item) => item.breakdown.trackerConsensus),
+        trends: average((item) => item.breakdown.trendingVelocity),
+        novelty: average((item) => item.breakdown.novelty),
+      },
+    });
+  });
+
+  function chaptersLabel(count: number) {
+    return $_(count === 1 ? "taste.insights.chapterOne" : "taste.insights.chapters", { values: { count: numberFormat.format(count) } });
+  }
+
+  function worksLabel(count: number) {
+    return $_(count === 1 ? "taste.insights.workOne" : "taste.insights.works", { values: { count: numberFormat.format(count) } });
+  }
+
+  const lede = $derived($_("taste.insights.lede", {
+    values: { source: source || $_("browse.taste.from", { values: { works: worksLabel(profile.seedCount) } }) },
+  }));
 </script>
 
-<div
-  class="insights-backdrop"
-  bind:this={backdropElement}
-  transition:fade
-  onclick={(event) => event.target === event.currentTarget && onClose()}
-  role="presentation"
->
-  <div
-    class="insights-surface"
-    bind:this={surfaceElement}
-    transition:fly={{ y: 20, duration: 200 }}
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="taste-insights-title"
-    aria-describedby="taste-insights-subtitle"
-    tabindex="-1"
-  >
-    <header class="insights-header">
-      <div class="insights-header-text">
-        <h2 id="taste-insights-title">{$_("ui_tasteInsightsAnalytics")}</h2>
-        <p id="taste-insights-subtitle" class="subtitle">{$_("ui_builtFrom")} {profile.seedCount} {$_("ui_entriesInYourLibrary")}</p>
+<Dialog title={$_("taste.insights.title")} {lede} size="wide" onclose={onClose} footer={picksLine || onAnalyze ? footer : undefined}>
+  <div class="stats">
+    {#each stats as stat (stat.id)}
+      <div>
+        <b>{stat.value}{#if stat.unit}<small>{stat.unit}</small>{/if}</b>
+        <span>{stat.label}</span>
       </div>
-      <button class="insights-close-btn" onclick={onClose} aria-label={$_("ui_closeInsights")}>
-        <X size={22} weight="bold" />
-      </button>
-    </header>
+    {/each}
+  </div>
 
-    <div class="insights-content">
-      <!-- Grid layout -->
-      <div class="insights-grid">
-        
-        <!-- Genre Affinity Chart -->
-        <section class="insights-card">
-          <div class="insights-section-title">
-            <Sparkle size={16} weight="fill" style="color: var(--component-taste-insights-accent)" />
-            <h3>{$_("ui_topGenreTagAffinities")}</h3>
-          </div>
-          <p class="section-desc">{$_("ui_relativePreferenceStrengthCalculatedFromYourReadingList")}</p>
-          <div class="affinity-list">
-            {#if tagAffinities.length > 0}
-              {#each tagAffinities.slice(0, 8) as tag}
-                <div class="affinity-row">
-                  <span class="affinity-tag">{tag.name.toUpperCase()}</span>
-                  <div class="affinity-track">
-                    <span 
-                      class="affinity-fill" 
-                      class:is-negative={tag.weight < 0}
-                      style="width: {Math.min(100, Math.abs(tag.weight) * 60)}%"
-                    ></span>
-                  </div>
-                  <span class="affinity-val" class:is-negative={tag.weight < 0}>
-                    {tag.weight > 0 ? "+" : ""}{tag.weight.toFixed(2)}
-                  </span>
+  {#if busiestMonth > 0 || scores.length > 0}
+    <div class={["charts", !(busiestMonth > 0 && scores.length > 0) && "is-single"]}>
+      {#if busiestMonth > 0}
+        <section>
+          <h3>
+            {$_("taste.insights.chaptersChart")}
+            <span>{$_("taste.insights.chaptersRange", { values: { count: months.length, month: months[months.length - 1].name } })}</span>
+          </h3>
+          <div class="plot">
+            {#each monthLines as line (line)}
+              <div class="gridline" style:bottom="{(line / monthScale) * 100}%"><span>{numberFormat.format(line)}</span></div>
+            {/each}
+            <div class="columns" role="presentation" onpointerleave={() => (hovered = null)}>
+              {#each months as month, index (month.start)}
+                <div
+                  class={["column", index === months.length - 1 && "is-partial", hovered === index && "is-hovered"]}
+                  role="img"
+                  aria-label="{month.name}: {chaptersLabel(month.chapters)}, {worksLabel(month.works)}"
+                  onpointerenter={() => (hovered = index)}
+                >
+                  <i style:height="{(month.chapters / monthScale) * 100}%"></i>
                 </div>
               {/each}
-            {:else}
-              <p class="empty-state">{$_("ui_noTagsFoundAddMoreRatingsToWarm")}</p>
+            </div>
+            {#if hovered !== null && months[hovered]}
+              {@const month = months[hovered]}
+              {@const isLate = hovered > months.length * 0.6}
+              <div
+                class={["tip", isLate && "is-late"]}
+                aria-hidden="true"
+                style:--at="{((isLate ? months.length - hovered - 0.5 : hovered + 0.5) / months.length) * 100}%"
+                style:bottom="clamp(0px, {(month.chapters / monthScale) * 100}% - 38px, 100% - 50px)"
+              >
+                <b>{month.name} · {chaptersLabel(month.chapters)}</b>{monthFinished[hovered] ? $_("taste.insights.worksFinished", { values: { works: worksLabel(month.works), count: numberFormat.format(monthFinished[hovered]) } }) : worksLabel(month.works)}
+              </div>
             {/if}
           </div>
-        </section>
-
-        <!-- Preferred Mediums -->
-        <section class="insights-card">
-          <div class="insights-section-title">
-            <BookOpen size={16} weight="fill" style="color: var(--component-taste-insights-accent)" />
-            <h3>{$_("ui_formatPreferences")}</h3>
-          </div>
-          <p class="section-desc">{$_("ui_formatMatchPercentagesMappedAcrossCatalogResults")}</p>
-          <div class="format-list">
-            {#each formats as fmt}
-              <div class="format-row">
-                <div class="format-info">
-                  <span class="format-name">{fmt.name}</span>
-                  <span class="format-badge" class:is-active={fmt.rawWeight > 0.15}>{fmt.label}</span>
-                </div>
-                <div class="format-gauge">
-                  <div class="format-gauge-fill" style="width: {Math.max(0, fmt.weight)}%"></div>
-                  <span class="format-val">{fmt.weight}%</span>
-                </div>
-              </div>
+          <div class="axis" aria-hidden="true">
+            {#each months as month, index (month.start)}
+              <span class={[hovered === index && "is-hovered"]}>{month.short}</span>
             {/each}
           </div>
         </section>
-
-        <!-- Recommendation Weights -->
-        <section class="insights-card insights-card--span">
-          <div class="insights-section-title">
-            <Info size={16} weight="fill" style="color: var(--component-taste-insights-accent)" />
-            <h3>{$_("ui_recommendationScoreBreakdown")}</h3>
+      {/if}
+      {#if scores.length > 0}
+        <section class="scores">
+          <h3>
+            {$_("taste.insights.scoresChart")}
+            <span>{$_("taste.insights.scoresRated", { values: { count: numberFormat.format(scores.length) } })}</span>
+          </h3>
+          <div class="plot">
+            <div class="gridline" style:bottom="0"></div>
+            <div class="columns">
+              {#each scoreColumns as column (column.score)}
+                <div class="column" role="img" aria-label="{column.score}/10: {worksLabel(column.count)}">
+                  <i style:height="{column.height}%"></i>
+                </div>
+              {/each}
+            </div>
           </div>
-          <p class="section-desc">{$_("ui_averageFactorWeightDistributionsAcrossYourCurrentRecommended")}</p>
-          <div class="breakdown-grid">
-            <div class="breakdown-item">
-              <span class="breakdown-label">{$_("ui_personalAffinity")}</span>
-              <div class="breakdown-metric">
-                <div class="metric-circle-container">
-                  <span class="metric-number">{averages.personal}%</span>
-                </div>
-                <p>{$_("ui_matchesRatedTitleTags")}</p>
-              </div>
-            </div>
-            <div class="breakdown-item">
-              <span class="breakdown-label">{$_("ui_consensusScore")}</span>
-              <div class="breakdown-metric">
-                <div class="metric-circle-container">
-                  <span class="metric-number">{averages.consensus}%</span>
-                </div>
-                <p>{$_("ui_trackerReviewConsensus")}</p>
-              </div>
-            </div>
-            <div class="breakdown-item">
-              <span class="breakdown-label">{$_("ui_trendingVelocity")}</span>
-              <div class="breakdown-metric">
-                <div class="metric-circle-container">
-                  <span class="metric-number">{averages.trending}%</span>
-                </div>
-                <p>{$_("ui_globalInterestMomentum")}</p>
-              </div>
-            </div>
-            <div class="breakdown-item">
-              <span class="breakdown-label">{$_("ui_noveltyFreshness")}</span>
-              <div class="breakdown-metric">
-                <div class="metric-circle-container">
-                  <span class="metric-number">{averages.novelty}%</span>
-                </div>
-                <p>{$_("ui_discoverDiversityVariance")}</p>
-              </div>
-            </div>
+          <div class="axis" aria-hidden="true">
+            {#each scoreColumns as column (column.score)}<span>{column.score}</span>{/each}
           </div>
         </section>
-
-        <!-- Extensions Recommendations -->
-        <section class="insights-card insights-card--span">
-          <div class="insights-section-title">
-            <Star size={16} weight="fill" style="color: var(--component-taste-insights-accent)" />
-            <h3>{$_("ui_recommendedExtensions")}</h3>
-          </div>
-          <p class="section-desc">{$_("ui_unlockMoreRecommendationPicksByInstallingTheseContent")}</p>
-          <div class="ext-rec-list">
-            {#each recommendedExtensions as ext}
-              <div class="ext-rec-row">
-                <div class="ext-rec-info">
-                  <span class="ext-rec-name">{ext.name}</span>
-                  <span class="ext-rec-detail">{ext.detail}</span>
-                </div>
-                <button class="ext-rec-btn" onclick={goToExtensions}>
-                  {$_("ui_browseExtensions")}
-                </button>
-              </div>
-            {/each}
-          </div>
-        </section>
-
-      </div>
+      {/if}
     </div>
+  {/if}
+
+  <div class={["lists", !authors.length && "is-pair"]}>
+    <section>
+      <h3>{$_("taste.insights.genres")}{#if genres.length}<span>{$_("taste.insights.genresNote")}</span>{/if}</h3>
+      {#each genres as genre (genre.tag)}
+        <div class="genre">
+          <span class="ep-trunc" title={genre.label}>{genre.label}</span>
+          <span class="track"><i style:width="{genre.width}%"></i></span>
+          <span class="share">{percentFormat.format(genre.share)}</span>
+        </div>
+      {:else}
+        <p class="empty">{$_("ui_noTagsFoundAddMoreRatingsToWarm")}</p>
+      {/each}
+    </section>
+    {#if authors.length}
+      <section>
+        <h3>{$_("taste.insights.authors")}</h3>
+        {#each authors as author (author.name)}
+          <div class="author">
+            <span class="name ep-trunc" title={author.name}>{author.name}</span>
+            <span class="count">{worksLabel(author.count)}</span>
+          </div>
+        {/each}
+      </section>
+    {/if}
+    {#if signals.length}
+      <section>
+        <h3>{$_("taste.insights.signals")}</h3>
+        <ul>
+          {#each signals as signal (signal.id)}
+            <li>
+              {#each signal.parts as part, index (index)}{#if index % 2}<b>{part}</b>{:else}{part}{/if}{/each}
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
   </div>
-</div>
+</Dialog>
+
+{#snippet footer()}
+  {#if picksLine}<p class="ep-dlg__note">{picksLine}</p>{/if}
+  {#if onAnalyze}
+    <button type="button" class="ep-btn ep-btn--ghost" disabled={analyzing} onclick={onAnalyze}>
+      {analyzing ? $_("browse.taste.analyzingLibrary") : $_("taste.insights.analyzeAgain")}
+    </button>
+  {/if}
+{/snippet}
 
 <style>
-  .insights-backdrop {
-    position: fixed;
-    inset: 0;
-    background: var(--component-taste-insights-backdrop-bg);
-    backdrop-filter: var(--component-taste-insights-backdrop-blur);
-    z-index: var(--component-taste-insights-z-index);
+  h3 {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 32px;
-  }
-
-  .insights-surface {
-    background: var(--component-taste-insights-surface-bg);
-    border: 1px solid var(--component-taste-insights-surface-border);
-    border-radius: var(--component-taste-insights-surface-radius);
-    width: 100%;
-    max-width: 980px;
-    max-height: 92vh;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    box-shadow: var(--component-taste-insights-surface-shadow);
-    font-family: var(--font-sans, sans-serif);
-    -webkit-font-smoothing: antialiased;
-    color: var(--component-taste-insights-fg);
-  }
-
-  .insights-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 28px 32px 22px;
-    border-bottom: 1px solid var(--component-taste-insights-divider);
-  }
-
-  .insights-header-text h2 {
-    font-size: 24px;
-    font-weight: 800;
-    color: var(--component-taste-insights-title-fg);
-    margin: 0 0 6px;
-    line-height: 1.2;
-    letter-spacing: -0.01em;
-  }
-
-  .insights-header-text .subtitle {
+    align-items: baseline;
+    margin: 0 0 12px;
+    color: var(--ep-ink-3);
     font-size: 13px;
     font-weight: 500;
-    color: var(--component-taste-insights-muted-fg);
-    margin: 0;
+    line-height: 18px;
   }
 
-  .insights-close-btn {
-    background: var(--component-taste-insights-close-bg);
-    border: 1px solid var(--component-taste-insights-close-border);
-    color: var(--component-taste-insights-close-fg);
-    border-radius: var(--component-taste-insights-close-radius);
-    width: 40px;
-    height: 40px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: var(--component-taste-insights-control-transition);
+  h3 span {
+    margin-left: auto;
+    font-weight: 400;
   }
 
-  .insights-close-btn:hover {
-    background: var(--component-taste-insights-close-hover-bg);
-    border-color: var(--component-taste-insights-close-hover-border);
-    color: var(--component-taste-insights-close-hover-fg);
-  }
-
-  .insights-close-btn:focus-visible,
-  .ext-rec-btn:focus-visible {
-    outline: none;
-    box-shadow: var(--component-taste-insights-focus-ring);
-  }
-
-  .insights-content {
-    padding: 32px;
-    overflow-y: auto;
-    flex: 1;
-  }
-
-  .insights-grid {
-    display: grid;
-    grid-template-columns: 1.15fr 1fr;
-    gap: 28px;
-  }
-
-  @media (max-width: 768px) {
-    .insights-grid {
-      grid-template-columns: 1fr;
-      gap: 20px;
-    }
-    .insights-card--span {
-      grid-column: span 1 !important;
-    }
-  }
-
-  .insights-card {
-    background: var(--component-taste-insights-card-bg);
-    border: 1px solid var(--component-taste-insights-card-border);
-    border-radius: var(--component-taste-insights-card-radius);
-    padding: 24px;
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-  }
-
-  .insights-card--span {
-    grid-column: span 2;
-  }
-
-  .insights-section-title {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 6px;
-  }
-
-  .insights-section-title h3 {
-    font-size: 17px;
-    font-weight: 750;
-    color: var(--component-taste-insights-title-fg);
-    margin: 0;
-  }
-
-  .section-desc {
-    font-size: 12px;
-    color: var(--component-taste-insights-muted-fg);
-    margin: 0 0 20px;
-    line-height: 1.4;
-  }
-
-  /* Genre affinities */
-  .affinity-list {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    flex: 1;
-    justify-content: center;
-  }
-
-  .affinity-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-  }
-
-  .affinity-tag {
-    font-size: 11px;
-    font-weight: 750;
-    width: 108px;
-    color: var(--component-taste-insights-button-fg);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    letter-spacing: 0.02em;
-  }
-
-  .affinity-track {
-    flex: 1;
-    height: 10px;
-    background: var(--component-taste-insights-track-bg);
-    border-radius: var(--component-taste-insights-track-radius);
-    overflow: hidden;
-    position: relative;
-  }
-
-  .affinity-fill {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    border-radius: var(--component-taste-insights-track-radius);
-    background: var(--component-taste-insights-positive-fill);
-  }
-
-  .affinity-fill.is-negative {
-    background: var(--component-taste-insights-negative-fill);
-  }
-
-  .affinity-val {
-    font-size: 12.5px;
-    font-weight: 750;
-    width: 58px;
-    text-align: right;
-    color: var(--component-taste-insights-accent);
-  }
-
-  .affinity-val.is-negative {
-    color: var(--component-taste-insights-danger);
-  }
-
-  /* FormatPreferences */
-  .format-list {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    justify-content: center;
-    flex: 1;
-  }
-
-  .format-row {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .format-info {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .format-name {
-    font-size: 13.5px;
-    font-weight: 750;
-    color: var(--component-taste-insights-title-fg);
-  }
-
-  .format-badge {
-    font-size: 10.5px;
-    font-weight: 600;
-    padding: 2px 8px;
-    border-radius: var(--component-taste-insights-badge-radius);
-    background: var(--component-taste-insights-badge-bg);
-    border: 1px solid var(--component-taste-insights-badge-border);
-    color: var(--component-taste-insights-badge-fg);
-  }
-
-  .format-badge.is-active {
-    background: var(--component-taste-insights-badge-active-bg);
-    border-color: var(--component-taste-insights-badge-active-border);
-    color: var(--component-taste-insights-badge-active-fg);
-  }
-
-  .format-gauge {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .format-gauge-fill {
-    flex: 1;
-    height: 10px;
-    background: var(--component-taste-insights-accent);
-    border-radius: var(--component-taste-insights-track-radius);
-    opacity: var(--component-taste-insights-gauge-opacity);
-  }
-
-  .format-val {
-    font-size: 13px;
-    font-weight: 750;
-    color: var(--component-taste-insights-title-fg);
-    width: 44px;
-    text-align: right;
-  }
-
-  /* Recommendation Breakdown */
-  .breakdown-grid {
+  .stats {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 22px;
+    gap: 24px;
+    margin-top: 24px;
   }
 
-  @media (max-width: 600px) {
-    .breakdown-grid {
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
-    }
+  .stats b {
+    display: block;
+    color: var(--ep-ink-1);
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 30px;
   }
 
-  .breakdown-item {
-    background: var(--component-taste-insights-card-bg);
-    border: 1px solid var(--component-taste-insights-card-border);
-    border-radius: var(--component-taste-insights-row-radius);
-    padding: 18px 14px;
+  .stats small {
+    margin-left: 4px;
+    color: var(--ep-ink-3);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 0;
+  }
+
+  .stats span {
+    color: var(--ep-ink-3);
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .charts {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    column-gap: 44px;
+    margin-top: 30px;
+  }
+
+  .charts.is-single { grid-template-columns: 1fr; }
+
+  .plot {
+    position: relative;
+    height: 128px;
+    margin-left: 34px;
+  }
+
+  .scores .plot,
+  .scores .axis { margin-left: 0; }
+
+  .gridline {
+    position: absolute;
+    right: 0;
+    left: 0;
+    height: 1px;
+    background: var(--ep-line);
+  }
+
+  .gridline span {
+    position: absolute;
+    top: -7px;
+    right: calc(100% + 8px);
+    color: var(--ep-ink-3);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    line-height: 18px;
+  }
+
+  .columns {
+    position: absolute;
+    inset: 0;
     display: flex;
-    flex-direction: column;
-    align-items: center;
+    align-items: flex-end;
+  }
+
+  .column {
+    position: relative;
+    display: flex;
+    flex: 1;
+    align-items: flex-end;
+    justify-content: center;
+    height: 100%;
+  }
+
+  .column i {
+    position: relative;
+    width: 22px;
+    border-start-start-radius: var(--ep-radius-control-thumb);
+    border-start-end-radius: var(--ep-radius-control-thumb);
+    background: var(--ep-accent);
+  }
+
+  .scores .column i { width: 14px; }
+  .column.is-partial i { background: var(--ep-cal-1); }
+  .column:not(.is-hovered, .is-partial) i { opacity: var(--component-taste-insights-gauge-opacity); }
+
+  .axis {
+    display: flex;
+    margin: 8px 0 0 34px;
+  }
+
+  .axis span {
+    flex: 1;
+    color: var(--ep-ink-3);
+    font-size: 11px;
+    line-height: 18px;
     text-align: center;
   }
 
-  .breakdown-label {
-    font-size: 11px;
-    font-weight: 750;
-    color: var(--component-taste-insights-muted-fg);
-    margin-bottom: 14px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
+  .axis .is-hovered { color: var(--ep-ink-1); }
 
-  .metric-circle-container {
-    background: var(--component-taste-insights-metric-bg);
-    border: 1px solid var(--component-taste-insights-metric-border);
-    border-radius: var(--component-taste-insights-metric-radius);
-    width: 62px;
-    height: 62px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-bottom: 14px;
-    box-shadow: var(--component-taste-insights-metric-shadow);
-  }
-
-  .metric-number {
-    font-size: 16px;
-    font-weight: 850;
-    color: var(--component-taste-insights-accent);
-  }
-
-  .breakdown-metric {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-  }
-
-  .breakdown-metric p {
-    font-size: 11.5px;
-    font-weight: 500;
-    color: var(--component-taste-insights-muted-fg);
-    margin: 0;
-    line-height: 1.35;
-  }
-
-  /* Extensions recommended list */
-  .ext-rec-list {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .ext-rec-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 14px 20px;
-    background: var(--component-taste-insights-row-bg);
-    border: 1px solid var(--component-taste-insights-row-border);
-    border-radius: var(--component-taste-insights-row-radius);
-    gap: 18px;
-  }
-
-  .ext-rec-info {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .ext-rec-name {
-    font-size: 14px;
-    font-weight: 750;
-    color: var(--component-taste-insights-title-fg);
-  }
-
-  .ext-rec-detail {
-    font-size: 11.5px;
-    color: var(--component-taste-insights-muted-fg);
-  }
-
-  .ext-rec-btn {
-    background: var(--component-taste-insights-button-bg);
-    border: 1px solid var(--component-taste-insights-button-border);
-    color: var(--component-taste-insights-button-fg);
+  .tip {
+    position: absolute;
+    left: calc(var(--at) + 18px);
+    padding: 8px 10px;
+    border-radius: var(--ep-radius-md);
+    background: var(--ep-win-hair), var(--ep-win-fill);
+    box-shadow: var(--ep-shadow-overlay);
+    color: var(--ep-ink-2);
     font-size: 12px;
-    font-weight: 650;
-    padding: 8px 18px;
-    border-radius: var(--component-taste-insights-button-radius);
-    cursor: pointer;
-    transition: var(--component-taste-insights-control-transition);
+    line-height: 17px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .tip.is-late {
+    right: calc(var(--at) + 18px);
+    left: auto;
+  }
+
+  .tip b {
+    display: block;
+    color: var(--ep-ink-1);
+    font-weight: 600;
+  }
+
+  .lists {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr 1.25fr;
+    column-gap: 44px;
+    margin-top: 30px;
+  }
+
+  .lists.is-pair { grid-template-columns: 1fr 1fr; }
+  .lists section { min-width: 0; }
+
+  .genre {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr) 34px;
+    column-gap: 12px;
+    align-items: center;
+    height: 28px;
+    color: var(--ep-ink-2);
+    font-size: 14px;
+  }
+
+  .track {
+    height: 5px;
+    border-radius: var(--ep-radius-control-thumb);
+    background: var(--ep-track);
+    overflow: hidden;
+  }
+
+  .track i {
+    display: block;
+    height: 100%;
+    background: var(--ep-accent);
+  }
+
+  .share {
+    color: var(--ep-ink-3);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .empty {
+    margin: 0;
+    color: var(--ep-ink-2);
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .author {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    height: 28px;
+  }
+
+  .name {
+    font-family: var(--ep-font-display);
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 22px;
+  }
+
+  .count {
+    margin-left: auto;
+    color: var(--ep-ink-3);
+    font-size: 13px;
     white-space: nowrap;
   }
 
-  .ext-rec-btn:hover {
-    background: var(--component-taste-insights-button-hover-bg);
-    border-color: var(--component-taste-insights-button-hover-border);
-    color: var(--component-taste-insights-button-hover-fg);
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
 
-  .empty-state {
-    font-size: 12px;
-    color: var(--component-taste-insights-muted-fg);
-    text-align: center;
-    margin: 16px 0;
+  li {
+    position: relative;
+    padding-left: 16px;
+    color: var(--ep-ink-2);
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  li + li { margin-top: 9px; }
+
+  li::before {
+    position: absolute;
+    top: 8px;
+    left: 0;
+    width: 4px;
+    height: 4px;
+    border-radius: var(--ep-radius-control-thumb);
+    background: var(--ep-accent);
+    content: "";
+  }
+
+  li b {
+    color: var(--ep-ink-1);
+    font-weight: 500;
   }
 </style>

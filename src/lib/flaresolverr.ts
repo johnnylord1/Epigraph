@@ -1,6 +1,6 @@
 import { translate } from "./i18n/runtime";
-import { invoke } from "@tauri-apps/api/core";
-import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
+import { invoke } from "./bridge";
+import { fetch as tauriFetch } from "./bridge";
 
 import { SET_FLARESOLVERR } from "./queries";
 import { gql } from "./client";
@@ -181,10 +181,10 @@ export function isBuiltinCloudflareSolverUrl(rawUrl: string | null | undefined):
  * behind a challenge work without installing FlareSolverr. A user-configured external or local
  * FlareSolverr is left alone. The endpoint port changes on every launch, so it is re-applied.
  */
-export async function enableBuiltinCloudflareSolver(): Promise<boolean> {
-  if (store.settings.flareSolverrLocalAutoStart) return false;
+export async function enableBuiltinCloudflareSolver({ replaceConfigured = false } = {}): Promise<boolean> {
+  if (!replaceConfigured && store.settings.flareSolverrLocalAutoStart) return false;
   const current = store.settings.flareSolverrUrl;
-  if (store.settings.flareSolverrEnabled && current?.trim() && !isBuiltinCloudflareSolverUrl(current)) return false;
+  if (!replaceConfigured && store.settings.flareSolverrEnabled && current?.trim() && !isBuiltinCloudflareSolverUrl(current)) return false;
   const url = await invoke<string | null>("builtin_cloudflare_solver_url", { userAgent: globalThis.navigator?.userAgent ?? "" });
   if (!url) return false;
   await saveFlareSolverrConfig({ enabled: true, url, fallback: false });

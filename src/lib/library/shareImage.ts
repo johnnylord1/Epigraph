@@ -74,7 +74,7 @@ const CELL_HEIGHT = SHARE_CARD.coverHeight + SHARE_CARD.titleGap + SHARE_CARD.ti
 const COVER_LOAD_CONCURRENCY = 6;
 const COVER_LOAD_TIMEOUT_MS = 4000;
 const SHARE_FONT = "Epigraph Share Outfit";
-const FONT_STACK = `"${SHARE_FONT}", Outfit, Manrope, system-ui, sans-serif`;
+const FONT_STACK = `"${SHARE_FONT}", Outfit, Inter, system-ui, sans-serif`;
 
 function withCoverTimeout(
   load: (signal: AbortSignal) => Promise<ImageBitmap | null>,
@@ -163,7 +163,7 @@ function loadBrandAssets() {
       await Promise.all(faces.map((face) => face.load()));
       for (const face of faces) document.fonts.add(face);
     } catch {
-      // The font stack falls back to Outfit or Manrope from the app styles.
+      // The font stack falls back to Outfit or Inter from the app styles.
     }
     try {
       return await loadBitmap(markUrl);
@@ -264,18 +264,28 @@ function drawHeader(ctx: CanvasRenderingContext2D, mark: ImageBitmap | null, wid
   ctx.fillRect(padding, padding + dividerY, width - padding * 2, 1);
 }
 
+/** The card's layout and size before it is scaled, so a preview can hold its place while it is drawn. */
+export function shareCardGeometry(count: number) {
+  const layout = shareCollageLayout(count);
+  const { padding, headerHeight, cellWidth, gapX, gapY } = SHARE_CARD;
+  const gridWidth = layout.columns * cellWidth + (layout.columns - 1) * gapX;
+  const gridHeight = layout.rows * CELL_HEIGHT + (layout.rows - 1) * gapY;
+  return {
+    layout,
+    gridWidth,
+    width: padding * 2 + Math.max(gridWidth, SHARE_CARD.minContentWidth),
+    height: padding * 2 + headerHeight + gridHeight,
+  };
+}
+
 /** Draws the Epigraph share card: the brand header, then the covers and names of the works. */
 export async function renderShareImage(works: readonly ShareImageWork[], options: ShareImageOptions): Promise<Blob> {
-  const layout = shareCollageLayout(works.length);
+  const { layout, gridWidth, width: baseWidth, height: baseHeight } = shareCardGeometry(works.length);
   if (layout.covers === 0 && layout.overflow === 0) throw new Error("Nothing to draw");
   const mark = await loadBrandAssets();
   await document.fonts?.ready;
 
   const { padding, headerHeight, cellWidth, coverHeight, titleGap, titleLine, gapX, gapY, radius, colors } = SHARE_CARD;
-  const gridWidth = layout.columns * cellWidth + (layout.columns - 1) * gapX;
-  const gridHeight = layout.rows * CELL_HEIGHT + (layout.rows - 1) * gapY;
-  const baseWidth = padding * 2 + Math.max(gridWidth, SHARE_CARD.minContentWidth);
-  const baseHeight = padding * 2 + headerHeight + gridHeight;
   const scale = Math.min(SHARE_CARD.maxScale, Math.max(1, SHARE_CARD.minImageWidth / baseWidth));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(baseWidth * scale);

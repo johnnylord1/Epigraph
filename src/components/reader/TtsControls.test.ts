@@ -64,16 +64,28 @@ describe("TtsControls", () => {
 
     render(TtsControls, { props: { controller } });
 
-    expect(screen.getByText("1.0x")).not.toBeNull();
+    expect(screen.getByText("1.0×")).not.toBeNull();
 
     await fireEvent.input(screen.getByLabelText("Playback speed"), {
       target: { value: "1.7" },
     });
 
     await waitFor(() => {
-      expect(screen.getByText("1.7x")).not.toBeNull();
+      expect(screen.getByText("1.7×")).not.toBeNull();
     });
 
+    controller.destroy();
+  });
+
+  it("renders compact inline playback controls for a reader footer", () => {
+    const controller = createTtsController();
+    controller.setProvider(provider);
+
+    const { container } = render(TtsControls, { props: { controller, inline: true } });
+
+    expect(container.querySelector(".tts-inline")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Play reading aloud" })).not.toBeNull();
+    expect(screen.getByText("1 / 1")).not.toBeNull();
     controller.destroy();
   });
 

@@ -17,7 +17,7 @@ describe("BookReader PDF initialization", () => {
     expect(source).toContain('flow: store.settings.bookReaderFlow === "scrolled" ? "scrolled" : "paginated"');
     expect(source).toContain('manager: store.settings.bookReaderFlow === "scrolled" ? "continuous" : "default"');
     expect(source).toContain('height: "100%"');
-    expect(source).toContain("height: calc(100% - var(--sp-3) * 2);");
+    expect(source).toMatch(/\.epub-host \{[^}]*height: 100%;[^}]*overflow: hidden;/);
     expect(source).toContain('Array.from({ length: totalPages }, (_, i) => i + 1)');
   });
 
@@ -44,8 +44,26 @@ describe("BookReader PDF initialization", () => {
     const claim = render.indexOf("pdfRenderBusy = true;");
     expect(guard).toBeGreaterThan(-1);
     expect(claim).toBeGreaterThan(guard);
-    expect(claim).toBeLessThan(render.indexOf("await drawPdfPage(targetPage)"));
+    expect(claim).toBeLessThan(render.indexOf("await drawPdfPage(target, canvas)"));
     expect(render).toContain("await renderPdfPage(queuedPage);");
+  });
+
+  it("renders paired PDF pages while persisting progress on their real page numbers", () => {
+    const render = source.slice(source.indexOf("async function renderPdfPage("), source.indexOf("async function drawPdfPage("));
+    expect(render).toContain("resolvePdfSpreadStartPage(targetPage, totalPages, pdfTwoPages)");
+    expect(render).toContain("[spreadStart, spreadStart + 1]");
+    expect(render).toContain("await drawPdfPage(target, canvas)");
+    expect(render).toContain("syncPdfProgress(targetPage)");
+    expect(source).toContain("resolveAdjacentPdfPage(pageNumber, totalPages, pdfTwoPages && !pdfReflowMode, 1)");
+    expect(source).toContain("resolveAdjacentPdfPage(pageNumber, totalPages, pdfTwoPages && !pdfReflowMode, -1)");
+  });
+
+  it("routes all PDF layouts through the resolved PDF flow and tracks sideways pages horizontally", () => {
+    expect(source).toContain('pdfFlowMode !== "page"');
+    expect(source).toContain('class:sideways={isSidewaysPdf}');
+    expect(source).toContain("const pageStart = isSidewaysPdf ? rect.left : rect.top");
+    expect(source).toContain('scrollBy({ left: isSidewaysPdf ?');
+    expect(source).toContain('viewer.scrollBy({ left: event.deltaY, behavior: "auto" })');
   });
 
   it("flushes authoritative book progress when the reader closes or the app exits", () => {
@@ -53,9 +71,37 @@ describe("BookReader PDF initialization", () => {
     expect(source).toContain('window.addEventListener("pagehide", flushBookProgress)');
     expect(source).toContain("await flushBookLibraryPersistence()");
   });
+
+  it("keeps the book's own panel rows while its text comes from the Novels settings", () => {
+    expect(source).toContain('<ProsePanel kind="book" novelText={!bookReaderSettings.ownTextSettings}');
+    expect(source).toContain("resolveBookReaderSettings(store.settings)");
+    expect(source).toContain("class:full-width-panel={bookTextSettings.fullWidth}");
+  });
+
+  it("applies the book's own color filter and tint and counts the last EPUB page as the end", () => {
+    expect(source).toContain("data-reader-filter={bookLook.colorFilter}");
+    expect(source).toMatch(/\{#if bookLook.customTint\}\s*<div\s+class="book-tint"/);
+    expect(source).toContain("location?.atStart ? 0 : location?.atEnd ? 1 :");
+    expect(source).toContain("shown?.atStart ? 0 : shown?.atEnd ? 1");
+  });
 });
 
 describe("BookReader EPUB resume", () => {
+  it("shows an error instead of a lasting spinner when epub.js cannot open the file", () => {
+    const load = source.slice(source.indexOf("async function loadEpub("), source.indexOf("setStage(\"epub.ready\")"));
+    expect(load).toContain("book.on(\"openFailed\"");
+    expect(load).toContain("translate(\"reader_bookFileUnreadable\")");
+    expect(load).toContain("await Promise.race([book.ready, openFailed]);");
+    expect(load).not.toMatch(/await book\.ready;/);
+  });
+
+  it("ignores page turns while the error is on screen", () => {
+    for (const name of ["goPrev()", "goNext()", "jumpToSliderValue(value: number)"]) {
+      const start = source.indexOf(`function ${name}`);
+      expect(source.slice(start, start + 140)).toContain("if (!activeBook || loading || error) return;");
+    }
+  });
+
   it("shows the saved spot again after the reader stylesheet reflows the text", () => {
     const load = source.slice(source.indexOf("async function loadEpub("), source.indexOf("async function renderPdfPage("));
     const firstDisplay = load.indexOf("if (target) await rendition.display(target);");
@@ -68,7 +114,7 @@ describe("BookReader EPUB resume", () => {
     expect(load.slice(theme, redisplay)).toContain("if (token !== loadToken || currentRendition !== rendition) return;");
   });
 
-  it("saves the position once, after opening settles on the saved spot", () => {
+  it("does not give an existing reading position a new clock when opened", () => {
     const load = source.slice(source.indexOf("async function loadEpub("), source.indexOf("async function renderPdfPage("));
     const restoring = load.indexOf("epubRestoring = true;");
     const relocated = load.indexOf('rendition.on("relocated"');
@@ -76,13 +122,24 @@ describe("BookReader EPUB resume", () => {
     const settled = load.indexOf("epubRestoring = false;");
     expect(restoring).toBeGreaterThan(-1);
     expect(relocated).toBeGreaterThan(restoring);
-    expect(load).toContain("updateEpubProgress(location, !epubRestoring);");
+    expect(load).toContain("epubAwaitingMovement = Boolean(savedProgress);");
+    expect(load).toContain("updateEpubProgress(location, !epubRestoring && !epubAwaitingMovement");
     expect(settled).toBeGreaterThan(lastDisplay);
-    expect(load.indexOf("persistEpubProgress();", settled)).toBeGreaterThan(settled);
+    expect(load.slice(lastDisplay, settled)).toContain("requestAnimationFrame");
+    expect(load.slice(settled)).toContain("if (!savedProgress && !activeProgress) persistEpubProgress();");
+  });
+
+  it("saves when the EPUB position moves, not when the layout or index is recalculated", () => {
+    const progress = source.slice(source.indexOf("function updateEpubProgress("), source.indexOf("function epubChapterMinutesLeft("));
+    expect(progress).toContain("const moved =");
+    expect(progress).toContain("nextLocation !== currentLocation || nextHref !== currentHref");
+    expect(progress).toContain("if (persist && moved) persistEpubProgress();");
+    const theme = source.slice(source.indexOf("async function applyEpubThemeKeepingPlace("), source.indexOf("function pdfZoomAnchorCandidates("));
+    expect(theme).not.toContain("persistEpubProgress(");
     const locations = source.slice(
       source.indexOf("async function generateEpubLocationsInBackground("),
       source.indexOf("async function loadEpub("),
     );
-    expect(locations).toContain("if (!epubRestoring && pageNumber !== shownPercent) persistEpubProgress();");
+    expect(locations).not.toContain("persistEpubProgress(");
   });
 });

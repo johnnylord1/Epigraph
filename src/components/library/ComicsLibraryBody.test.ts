@@ -7,6 +7,7 @@ import {
   cacheLibraryCoverFromServer,
   cacheSyncedComicCover,
   clearSessionLibraryCoverUrl,
+  findUncachedLibraryCovers,
   getCachedLibraryCoverUrl,
   getSessionLibraryCoverUrl,
   libraryCoverCacheKey,
@@ -27,7 +28,8 @@ vi.mock("../../lib/client", async (importOriginal) => ({
   gql: vi.fn(async () => null),
 }));
 
-vi.mock("../../lib/library/shareImage", () => ({
+vi.mock("../../lib/library/shareImage", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../lib/library/shareImage")>(),
   loadShareCovers: vi.fn(async () => []),
   renderShareImage: vi.fn(),
 }));
@@ -36,6 +38,7 @@ vi.mock("../../lib/library/coverCache", () => ({
   cacheLibraryCoverFromServer: vi.fn(async () => null),
   cacheSyncedComicCover: vi.fn(async () => "app-cover://synced-cover.jpg"),
   clearSessionLibraryCoverUrl: vi.fn(),
+  findUncachedLibraryCovers: vi.fn(async (): Promise<Manga[]> => []),
   getCachedLibraryCoverUrl: vi.fn(async () => null),
   getSessionLibraryCoverUrl: vi.fn(() => null),
   libraryCoverCacheKey: vi.fn((_scope, manga: Manga) => `test-cover:${manga.id}`),
@@ -196,9 +199,9 @@ describe("ComicsLibraryBody", () => {
     });
 
     expect(screen.getByRole("status", { name: "Library" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Nothing found for this view" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "No comics here yet" })).toBeTruthy();
     expect(screen.getByText(vm.emptyMessage)).toBeTruthy();
-    expect(container.querySelector(".center .n-state--open")).toBeTruthy();
+    expect(container.querySelector(".library-state .n-state--page")).toBeTruthy();
   });
 
   test("keeps selection and context menu ownership outside the shared grid", async () => {
@@ -275,7 +278,7 @@ describe("ComicsLibraryBody", () => {
     await fireEvent.click(screen.getByTitle(/Cancel \(Esc\)/i));
 
     await fireEvent.contextMenu(card);
-    expect(await screen.findByText(/Select this manga/i)).toBeTruthy();
+    expect(await screen.findByText(/Select this work/i)).toBeTruthy();
   });
 
   test("renders clickable cards from manga data when the section vm omits card VMs", async () => {
@@ -332,9 +335,10 @@ describe("ComicsLibraryBody", () => {
     expect(card.textContent).toContain("3");
     expect(card.textContent).not.toContain("🌐");
     expect(card.textContent).toContain("Source One");
-    expect(card.textContent).toContain("Ongoing");
+    expect(card.textContent).not.toContain("Ongoing");
     expect(card.textContent).not.toContain("Unknown");
 
+    store.navPage = "library";
     await fireEvent.click(card);
     expect(store.navPage).toBe("library");
     expect(store.librarySection).toBe("comics");
@@ -442,6 +446,62 @@ describe("ComicsLibraryBody", () => {
       expect(src).toContain("/api/v1/manga/18/thumbnail");
       expect(src).toContain("epigraph_cover_generation=");
       expect(src).toContain("epigraph_cover_recovery=0");
+    });
+  });
+
+  test("keeps inline data: covers free of cache-busting params", async () => {
+    store.runtimeServerUrl = "http://127.0.0.1:4567";
+    vi.mocked(getSessionLibraryCoverUrl).mockReturnValue(null);
+    vi.mocked(getCachedLibraryCoverUrl).mockResolvedValue(null);
+    vi.mocked(cacheLibraryCoverFromServer).mockResolvedValue(null);
+
+    const targetManga = manga({
+      id: 28,
+      title: "Uncached Visible Cover",
+      thumbnailUrl: "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E",
+      downloadCount: 0,
+      unreadCount: 0,
+      chapterCount: 4,
+    });
+
+    const vm: ComicsSectionVM = {
+      kind: "comics",
+      sectionTabs: [],
+      collections: [],
+      toolbar: {
+        searchValue: "",
+        searchPlaceholder: "Search",
+        sortMode: "az",
+        sortDir: "asc",
+        sortOptions: [],
+        filterValue: "ALL",
+        filterOptions: [],
+      },
+      loading: false,
+      error: null,
+      emptyMessage: "Empty",
+      cards: [],
+      selectionEnabled: true,
+      selectedIds: new Set(),
+      showBulkBar: false,
+    };
+
+    const { container } = render(ComicsLibraryBody, {
+      props: {
+        vm,
+        mangas: [targetManga],
+        categories: [],
+        categoryMangaMap: new Map(),
+        renderLimit: 48,
+        viewKey: "library",
+      },
+    });
+
+    await waitFor(() => {
+      const src = container.querySelector("img.cover")?.getAttribute("src") ?? "";
+      expect(src).toMatch(/^data:image\/svg\+xml/);
+      expect(src).not.toContain("epigraph_cover_recovery");
+      expect(src).not.toContain("epigraph_cover_generation");
     });
   });
 
@@ -563,6 +623,7 @@ describe("ComicsLibraryBody", () => {
     expect(screen.getByRole("button", { name: /Paged Manga 4/i })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Load 2 more/i })).toBeNull();
 
+    store.navPage = "library";
     await fireEvent.click(screen.getByRole("button", { name: /Paged Manga 3/i }));
     expect(store.navPage).toBe("library");
     expect(store.librarySection).toBe("comics");
@@ -708,6 +769,59 @@ describe("ComicsLibraryBody", () => {
     await Promise.resolve();
 
     expect(container.querySelector("img.cover")?.getAttribute("src")).not.toBe("cover://old-generation");
+  });
+
+  test("looks up the whole window's covers in one native call and sends only the missing ones to the server", async () => {
+    store.runtimeServerUrl = "http://127.0.0.1:4567";
+    vi.mocked(getSessionLibraryCoverUrl).mockReturnValue(null);
+    vi.mocked(cacheLibraryCoverFromServer).mockReset();
+    vi.mocked(cacheLibraryCoverFromServer).mockResolvedValue(null);
+    vi.mocked(findUncachedLibraryCovers).mockClear();
+    vi.mocked(findUncachedLibraryCovers).mockImplementation(async (_scope, asked) => [...asked]);
+    const mangas = [1, 2, 3, 4, 5, 6].map((index) => manga({
+      id: 900 + index,
+      title: `Missing ${index}`,
+      thumbnailUrl: `/api/v1/manga/${900 + index}/thumbnail`,
+      downloadCount: 0,
+      unreadCount: 0,
+      chapterCount: 1,
+    }));
+    const vm: ComicsSectionVM = {
+      kind: "comics",
+      sectionTabs: [],
+      collections: [],
+      toolbar: {
+        searchValue: "",
+        searchPlaceholder: "Search",
+        sortMode: "az",
+        sortDir: "asc",
+        sortOptions: [],
+        filterValue: "ALL",
+        filterOptions: [],
+      },
+      loading: false,
+      error: null,
+      emptyMessage: "Empty",
+      cards: [],
+      selectionEnabled: true,
+      selectedIds: new Set(),
+      showBulkBar: false,
+    };
+
+    try {
+      render(ComicsLibraryBody, {
+        props: { vm, mangas, categories: [], categoryMangaMap: new Map(), renderLimit: 48, viewKey: "library" },
+      });
+
+      await waitFor(() => expect(cacheLibraryCoverFromServer).toHaveBeenCalledTimes(mangas.length));
+      // Each batch of answers reruns the prewarm; it must not ask again for covers it already missed.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(vi.mocked(findUncachedLibraryCovers).mock.calls.flatMap(([, asked]) => asked)).toHaveLength(mangas.length);
+      expect(cacheLibraryCoverFromServer).toHaveBeenCalledTimes(mangas.length);
+      expect(getCachedLibraryCoverUrl).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(findUncachedLibraryCovers).mockImplementation(async () => []);
+    }
   });
 
   test("copies a folder's list and hosted image in one clipboard write, with local copy available on failure", async () => {

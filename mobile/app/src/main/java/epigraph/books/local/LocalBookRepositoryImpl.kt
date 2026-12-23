@@ -425,8 +425,8 @@ class LocalBookRepositoryImpl(
         }
     }
 
-    override suspend fun saveProgress(bookId: String, locator: ReaderLocator) {
-        mutations.saveProgress(bookId, locator)
+    override suspend fun saveProgress(bookId: String, locator: ReaderLocator, readAtEpochMillis: Long?) {
+        mutations.saveProgress(bookId, locator, readAtEpochMillis)
     }
 
     override suspend fun saveTitleAndAuthor(bookId: String, title: String, author: String?) {

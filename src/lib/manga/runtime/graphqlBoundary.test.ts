@@ -23,7 +23,6 @@ const LEGACY_DIRECT_GRAPHQL_COMPONENTS = new Set([
   "pages/SourcesView.svelte",
   "reader/Reader.svelte",
   "settings/Settings.svelte",
-  "shared/MangaPreview.svelte",
   "shared/TrackingPanel.svelte",
 ]);
 
@@ -100,6 +99,7 @@ describe("source runtime GraphQL boundary", () => {
     const allowed = new Set([
       "lib/queries.ts",
       "lib/manga/runtime/compatibility.ts",
+      "lib/bridge/mocks/graphql.ts",
     ]);
     const violations = walkProductionFiles(SOURCE_ROOT)
       .map((path) => ({

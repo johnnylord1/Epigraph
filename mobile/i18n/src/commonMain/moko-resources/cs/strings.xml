@@ -304,7 +304,6 @@
     <string name="long_strip_side_padding_0">Žádné</string>
     <string name="right_and_left_nav">Vpravo a Vlevo</string>
     <string name="l_nav">Ve tvaru písmene L</string>
-    <string name="unofficial_extension_message">Toto rozšíření není z oficiálního seznamu rozšíření pro Tachiyomi.</string>
     <string name="secure_screen">Chráněná obrazovka</string>
     <string name="lock_with_biometrics">Vyžadovat odemknutí</string>
     <string name="updating_library">Aktualizuji knihovnu</string>
@@ -614,7 +613,7 @@
     <string name="top">Nahoře</string>
     <string name="warning">Varování</string>
     <string name="channel_errors">Chyby</string>
-    <string name="download_queue_size_warning">Varování: hromadné stahování může vést k tomu, že zdroje zpomalí a/nebo zablokují Tachiyomi. Klepnutím se dozvíte více.</string>
+    <string name="download_queue_size_warning">Varování: hromadné stahování může vést k tomu, že zdroje zpomalí a/nebo zablokují Epigraph.</string>
     <string name="every_3_days">Každé 3 dny</string>
     <string name="reduces_banding_impacts_performance">Snižuje pruhování barev, ale může mít vliv na výkon</string>
     <string name="extension_updates_pending">Rozšíření čekající na aktualizaci</string>
@@ -701,7 +700,7 @@
     <string name="no_matches_for_filters_short">Žádné shody pro vaše filtry</string>
     <string name="automatic_orientation">Automaticky (na základě orientace)</string>
     <string name="restrictions_">Omezení: %1$s</string>
-    <string name="notification_size_warning">Velké aktualizace mohou vést ke zvýšené spotřebě baterie a zpomalení zdrojů. Klepnutím se dozvíte více.</string>
+    <string name="notification_size_warning">Velké aktualizace mohou vést ke zvýšené spotřebě baterie a zpomalení zdrojů.</string>
     <string name="release_page">Stránka vydání</string>
     <string name="search_chapters">Vyhledávání kapitol</string>
     <string name="navigate_pan">Přejít na posun</string>
@@ -798,7 +797,6 @@
     <string name="show_recent_series">Zobrazit nedávné série</string>
     <string name="series_opens_new_chapters">Zkratky řady otevírají nové kapitoly</string>
     <string name="restore_in_progress">Obnovení již probíhá</string>
-    <string name="learn_why">Zjistěte proč</string>
     <string name="enable">Povolit</string>
     <string name="enabled">Povoleno</string>
     <string name="mark_range_as_unread">Označení rozsahu kapitol jako nepřečtených</string>
@@ -808,7 +806,6 @@
     <string name="search_">Vyhledávání %1$s</string>
     <string name="mark_all_as_unread">Označit vše jako nepřečtené</string>
     <string name="only_enable_pinned_for_migration">Povolte migraci pouze připnutých zdrojů</string>
-    <string name="helpful_translation_links">Užitečné odkazy na překlad</string>
     <string name="downloading_">Stahování: %1$s</string>
     <string name="delete_removed_chapters">Smazat odstraněné kapitoly</string>
     <string name="always_delete">Vždy odstranit</string>

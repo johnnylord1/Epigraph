@@ -7,13 +7,15 @@ const repoRoot = resolve(__dirname, "../../..");
 const MIGRATION_MODAL_FILES = [
   "src/components/pages/MigrateModal.svelte",
   "src/components/pages/NovelMigrateModal.svelte",
+  "src/components/pages/MigrationManualSearch.svelte",
   "src/components/pages/migrationModal.css",
 ] as const;
 
 const MIGRATION_PRESENCE_FILES = [
   ["src/components/pages/MigrateModal.svelte", 1],
   ["src/components/pages/MassMigrateModal.svelte", 1],
-  ["src/components/pages/NovelMigrateModal.svelte", 2],
+  ["src/components/pages/NovelMigrateModal.svelte", 1],
+  ["src/components/pages/NovelMassMigrateModal.svelte", 1],
 ] as const;
 
 const TOKEN_FILES = [

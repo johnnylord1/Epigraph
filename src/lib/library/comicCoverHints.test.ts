@@ -27,6 +27,19 @@ describe("synced comic cover hints", () => {
     } as never)).toBe("2499283573021220255:/manga/synced-series");
   });
 
+  test("accepts a source ID that arrives as a number", () => {
+    expect(comicCoverHintIdentity({
+      id: 1,
+      title: "Numeric source",
+      thumbnailUrl: "",
+      inLibrary: true,
+      sourceId: 1,
+      source: { id: 1 },
+      url: "/manga/numeric",
+    } as never)).toBe("1:/manga/numeric");
+    expect(comicCoverHintIdentity({ id: 2, title: "No URL", sourceId: 1 } as never)).toBeNull();
+  });
+
   test("rechecks cached misses after a short TTL", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));

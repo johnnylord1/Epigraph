@@ -355,7 +355,6 @@
     <string name="open_log">Öppna logg</string>
     <string name="no_chapters_error">Inga kapitel hittades</string>
     <string name="last_used">Senast använd</string>
-    <string name="unofficial_extension_message">Detta tillägg kommer inte från den officiella Tachiyomi-tilläggslistan.</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">Inofficiell</string>
     <string name="may_contain_nsfw">Kan innehålla NSFW(18+) innehåll</string>
@@ -655,7 +654,7 @@
     <string name="share_combined_pages">Dela kombinerade sidor</string>
     <string name="pages_">Sidor %1$s</string>
     <string name="clear_filters">Rensa filter</string>
-    <string name="webview_is_required">WebView krävs för Tachiyomi</string>
+    <string name="webview_is_required">WebView krävs för Epigraph</string>
     <string name="disabled">Inaktiverad</string>
     <string name="doh">DNS över HTTPS</string>
     <string name="pauses_reading_history">Pausar läshistoriken</string>
@@ -776,7 +775,7 @@
     <string name="use_side_navigation">Använd sidnavigering</string>
     <string name="appearance">Utseende</string>
     <string name="remove_x_from_service_and_add_y">Ta bort %1$s från %2$s och lägg till %3$s</string>
-    <string name="notification_size_warning">Stora uppdateringar kan leda till ökad batterianvändning och att källor blir långsammare. Tryck för att få veta mer.</string>
+    <string name="notification_size_warning">Stora uppdateringar kan leda till ökad batterianvändning och att källor blir långsammare.</string>
     <string name="log_out">Logga ut</string>
     <string name="remove_from_">Ta bort från %1$s</string>
     <string name="some_extensions_may_not_update">Vissa tillägg uppdateras kanske inte automatiskt om de är installerade utanför appen</string>
@@ -788,7 +787,6 @@
     <string name="log_out_from_">Logga ut från %1$s\?</string>
     <string name="filter_groups">Filtrera översättningsgrupp</string>
     <string name="sapphire_dusk">Safirskymning</string>
-    <string name="helpful_translation_links">Användbara översättningslänkar</string>
     <string name="select_an_entry">Välj ett objekt</string>
     <string name="remove_previous_tracker">Ta bort förregående spårare\?</string>
     <string name="keep_both_on_service">Behåll båda på %1$s och ersätt bara lokalt</string>
@@ -802,7 +800,7 @@
     <string name="ext_installer_shizuku_stopped">Shizuku körs inte</string>
     <string name="ext_installer_shizuku_unavailable_dialog">Installera och starta Shizuku för att använda Shizuku som tilläggsinstallationsprogram.</string>
     <string name="every_3_days">Var 3:e dag</string>
-    <string name="download_queue_size_warning">Varning: stora massnerladdningar kan leda till att källor blir långsamma och/eller blockerar Tachiyomi. Tryck för att få veta mer.</string>
+    <string name="download_queue_size_warning">Varning: stora massnerladdningar kan leda till att källor blir långsamma och/eller blockerar Epigraph.</string>
     <string name="classic_blue">Klassisk blå</string>
     <string name="save_chapters_as_cbz">Spara som CBZ-arkiv</string>
     <string name="lime_time">Lime tid</string>
@@ -876,7 +874,6 @@
     <string name="faq_and_guides">Vanliga frågor och guider</string>
     <string name="download_ahead">Ladda ner i förväg</string>
     <string name="download_ahead_info">Fungerar endast för poster i biblioteket och om det aktuella kapitlet och nästa kapitel redan har laddats ner</string>
-    <string name="learn_why">Lär dig varför</string>
     <string name="secure_screen_summary">Säker skärm döljer appinnehållet när du byter app och blockerar skärmdumpar</string>
     <string name="pref_hide_threshold">Känslighet för att dölja menyn vid rullning</string>
     <string name="pref_highest">Högsta</string>

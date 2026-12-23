@@ -3,6 +3,7 @@ import type { LibraryCardVM } from "./contracts";
 import {
   buildVirtualLibraryRows,
   estimateLibraryVirtualRowSize,
+  libraryGridGap,
   virtualRowsToItemRange,
 } from "./virtualGrid";
 
@@ -23,6 +24,14 @@ function card(id: string): LibraryCardVM {
 }
 
 describe("library virtual grid helpers", () => {
+  test("the density moves the space between works in every view, and the default is the stylesheet's", () => {
+    expect(libraryGridGap("grid")).toEqual({ column: 24, row: 30 });
+    for (const view of ["grid", "compact_grid", "list"] as const) {
+      expect(libraryGridGap(view, "compact").row).toBeLessThan(libraryGridGap(view).row);
+      expect(libraryGridGap(view, "comfort").row).toBeGreaterThan(libraryGridGap(view).row);
+    }
+  });
+
   test("chunks cards by effective columns while preserving item identity", () => {
     const rows = buildVirtualLibraryRows(
       ["a", "b", "c", "d", "e"].map(card),

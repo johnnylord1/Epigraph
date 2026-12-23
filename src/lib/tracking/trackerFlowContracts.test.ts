@@ -29,8 +29,8 @@ describe("tracker UI flow contracts", () => {
     const panel = readProjectFile("src/components/shared/TrackingPanel.svelte");
 
     expect(panel).toContain("const requestId = ++searchRequestId");
-    expect(panel).toContain("activeTab !== trackerId");
-    expect(panel).toContain("activeTab !== result.trackerId");
+    expect(panel).toContain("choosing !== trackerId");
+    expect(panel).toContain("choosing !== result.trackerId");
     expect(panel).toContain("const trackerId = result.trackerId");
   });
 

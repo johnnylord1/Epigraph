@@ -79,6 +79,14 @@ impl V4Runtime {
             comic_baseline: std::sync::Mutex::new(suwayomi::ComicBaselineProgress::default()),
         }
     }
+
+    /// Runs the comic library baseline again, for works that arrived in bulk from another device.
+    pub(in crate::syncd) fn rearm_comic_baseline(&self, profile: &str) {
+        self.comic_baseline
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .rearm(profile);
+    }
 }
 
 pub fn build_v4_router(state: SharedAppState, runtime: Arc<V4Runtime>) -> Router<SharedAppState> {

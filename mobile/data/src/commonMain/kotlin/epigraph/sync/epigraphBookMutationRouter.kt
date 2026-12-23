@@ -169,9 +169,16 @@ class EpigraphBookMutationRouter(
         }
     }
 
-    suspend fun saveProgress(bookId: String, locator: ReaderLocator) {
-        val now = timestamp()
+    /**
+     * [readAtEpochMillis] is when the reader moved to [locator]; without it, the time of this call.
+     * It becomes the position's read time, so a write that reaches the database late cannot pass
+     * a newer read from this device or from the Core.
+     */
+    suspend fun saveProgress(bookId: String, locator: ReaderLocator, readAtEpochMillis: Long? = null) {
+        val now = readAtEpochMillis ?: timestamp()
+        require(now >= 0) { "progress read time must be epoch milliseconds" }
         val progression = locator.documentProgression()
+        val locatorJson = json.encodeToString(ReaderLocator.serializer(), locator)
         progressMutex.withLock {
             coordinator.mutateLocalBatch(now) {
                 val book = local_booksQueries.findById(bookId).executeAsOneOrNull()
@@ -180,18 +187,21 @@ class EpigraphBookMutationRouter(
                     "book progress locator does not belong to the local book"
                 }
                 val current = local_booksQueries.findProgress(bookId).executeAsOneOrNull()
-                if (current != null && current.updated_at > now) {
+                // A newer read wins; the same read written again is not a new mutation.
+                if (current != null &&
+                    (current.updated_at > now || (current.updated_at == now && current.locator_json == locatorJson))
+                ) {
                     return@mutateLocalBatch LocalMutationResult(Unit, emptyList())
                 }
                 local_booksQueries.upsertProgress(
                     bookId = bookId,
-                    locatorJson = json.encodeToString(ReaderLocator.serializer(), locator),
+                    locatorJson = locatorJson,
                     progression = progression,
                     updatedAt = now,
                 )
                 // Remembered so that a later position in another chapter can be told apart as foreign.
                 local_booksQueries.updateReadingLocator(
-                    localLocatorJson = json.encodeToString(ReaderLocator.serializer(), locator),
+                    localLocatorJson = locatorJson,
                     bookId = bookId,
                 )
                 // Intermediate reader positions that have never left this device are replaceable.

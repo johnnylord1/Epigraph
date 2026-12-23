@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Menus and toasts</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const mi = (ic, l, k, cls = "") => `<div class="mi ${cls}">${ico(ic)}${l}${k ? `<span class="k">${k}</span>` : ""}</div>`;
+board(`
+    <div>
+      <div class="cap">Cover context menu</div>
+      <div class="layer rmenu">
+        ${mi("play", "Resume chapter 88", "Enter")}${mi("book", "Details")}
+        <div class="sep"></div>
+        ${mi("folder", "Shelves…", "", "hov")}${mi("target", "Tracking…")}${mi("swap", "Move to another source…")}
+        <div class="sep"></div>
+        ${mi("check", "Mark all as read")}${mi("external", "Open in browser")}
+        <div class="sep"></div>
+        ${mi("trash", "Remove from library", "Del", "danger")}
+      </div>
+      <div class="cap" style="margin-top:32px">Download menu</div>
+      <div class="layer rmenu">
+        <div class="mh">Download</div>
+        ${mi("downloads", "Next chapter")}${mi("downloads", "Next 5 chapters", "", "hov")}${mi("downloads", "All 53 unread")}${mi("downloads", "Custom range…")}
+        <div class="sep"></div>
+        ${mi("trash", "Delete downloaded", "", "danger")}
+      </div>
+    </div>
+    <div>
+      <div class="cap">Activity · from the bell</div>
+      ${actPanel("all", "", true)}
+    </div>
+    <div>
+      <div class="cap" style="width:640px">Title bar notices · only when the place it happened is gone</div>
+      ${[
+        [{ text: "Removed The Quiet Swordsman", act: "Undo", kbd: "Ctrl Z", cd: 60 }, "The work left the grid, so the undo can't sit on it. Ctrl Z works for the whole 6 seconds; the hairline is the time left."],
+        [{ text: "Link copied", icon: "link" }, "From a shortcut or menu, with nothing on screen that changed. Fades after 2 seconds."],
+        [{ text: "Backup saved <span class=\"q\">· epigraph-2026-12-05.epb</span>", act: "Show in folder" }, "The file lives outside the app, so the notice is the only place to reach it."],
+        [{ text: "Moved 12 works to Reading", act: "Undo", kbd: "Ctrl Z", cd: 85 }, "Bulk actions: the selection is gone once they finish."],
+        [{ text: "Couldn't save the backup <span class=\"q\">· disk is full</span>", cls: "bad", icon: "alert", act: "Retry", x: true }, "Failures stay until dismissed. Rose, with the reason and one way out."],
+      ].map(([n, why]) => `<div class="tbx">Epigraph<span class="bell">${ico("bell")}</span>${notice(n)}</div><div class="why">${why}</div>`).join("")}
+      <div class="why" style="margin-top:4px">Everything else reports where it happens: library updates on Library, analysis on Browse, downloads on Downloads, sync on the phone in the title bar, extension updates on Sources, app updates as Restart to update. Nothing stacks in a corner.</div>
+    </div>
+    </div>
+`);
+wireActivityPanels();
+</script>
+</body>
+</html>

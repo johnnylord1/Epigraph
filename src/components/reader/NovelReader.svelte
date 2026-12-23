@@ -1,11 +1,23 @@
 <script lang="ts">
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
-  import { PROSE_THEME_LABEL_KEYS, readerValueLabel } from "../../lib/reader/readerLabels";
-  import { PROSE_READER_FONTS } from "../../lib/reader/proseFonts";
+  import {
+    chapterHeading, chapterHeadingLine, chapterHeadingParts, chapterMinutesLeft,
+    repeatsChapterHeading, type ChapterHeadingParts,
+  } from "../../lib/reader/readerLabels";
+  import ProsePanel from "./ProsePanel.svelte";
+  import AutoScrollControls from "./AutoScrollControls.svelte";
+  import Switch from "../ui/Switch.svelte";
+  import { nightLook } from "../../lib/reader/novelCustomization";
+  import { setRuntimeSettingsTab, setSettingsOpen as showSettings } from "../../store/state.svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { registerReaderCloseGuard } from "../../lib/reader/runtime";
-  import { ArrowLeft, ArrowRight, BookmarkSimple, BookOpen, CaretLeft, CaretRight, CircleNotch, SlidersHorizontal, X } from "phosphor-svelte";
+  import { resolveReaderRuntimeSettings } from "../../lib/reader/readerRuntimeSettings";
+  import { bindReaderScreenWakeLock } from "../../lib/reader/readerScreenWakeLock";
+  import { resolveNovelReaderSettings } from "../../lib/reader/novelReaderSettings";
+  import { cleanNovelHtml } from "../../lib/reader/novelTextCleanup";
+  import { adjacentReaderChapter } from "../../lib/reader/chapterSkip";
+  import { ArrowLeft, ArrowRight, BookmarkSimple, BookOpen, CaretDown, CaretLeft, CaretRight, CircleNotch, SlidersHorizontal, X } from "phosphor-svelte";
   import { addToast, bumpContentSetupVersion, closeNovelReader, setActiveNovelDetail, setSettingsOpen, store, updateSettings } from "../../store/state.svelte";
   import {
     buildNovelDetailRecordFromLibrary,
@@ -26,9 +38,12 @@
   } from "../../lib/novels/libraryState";
   import { chunkNovelReaderChanges, coalesceNovelReaderChanges, loadNovelChapterContent, relayNovelReaderChanges, type NovelReaderChange } from "../../lib/novels/readerData";
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
+  import { openChapterPage } from "../../lib/reader/chapterPage";
   import { settleReaderOperation } from "../../lib/reader/closeOperation";
   import NocturneState from "../shared/NocturneState.svelte";
   import ReaderHud from "./ReaderHud.svelte";
+  import { customizeNovelHtml, scopedNovelCss } from "../../lib/reader/novelCustomization";
+  import type { ReaderChapterItem } from "./ReaderChapterSheet.svelte";
   import TtsControls from "./TtsControls.svelte";
   import { createDomTtsTextProvider, createTtsController } from "../../lib/reader/tts";
   import { captureScrollAnchor, restoreScrollAnchor, type ScrollAnchor } from "../../lib/reader/scrollAnchor";
@@ -44,25 +59,140 @@
   import { matchesKeybind, toggleFullscreen, DEFAULT_KEYBINDS } from "../../lib/keybinds";
   import { isReaderControlKeyboardTarget, registerReaderCommandHandler } from "../../lib/reader/commands";
   import {
-    DEFAULT_PROSE_READER_BACKGROUND_COLOR,
-    DEFAULT_PROSE_READER_TEXT_COLOR,
-    proseReaderThemeSwatch,
     resolveProseReaderPalette,
   } from "../../lib/reader/prosePalette";
 
   let loading = $state(false);
   let error = $state<string | null>(null);
   let chapterHtml = $state("");
-  let toolsOpen = $state(false);
-  let activeSubPanel = $state<"main" | "appearance" | "typography" | "layout" | "tts">("main");
-
+  let customizedChapterHtml = $state("");
+  let translatedChapterHtml = $state<string | null>(null);
+  const visibleChapterHtml = $derived(translatedChapterHtml ?? customizedChapterHtml);
+  type LocalTranslator = {
+    translate: (text: string, options?: { signal: AbortSignal }) => Promise<string>;
+    destroy: () => void;
+  };
+  const translationApi = (globalThis as typeof globalThis & {
+    Translator?: { create: (options: {
+      sourceLanguage: string; targetLanguage: string; signal: AbortSignal;
+      monitor: (monitor: EventTarget) => void;
+    }) => Promise<LocalTranslator> };
+  }).Translator;
+  const translationLanguages = [
+    ["en", "English"], ["pt", "Portuguese"], ["es", "Spanish"], ["ja", "Japanese"],
+    ["zh", "Chinese"], ["ko", "Korean"], ["fr", "French"], ["de", "German"],
+  ];
+  const sourceLanguage = $derived(store.settings.novelTranslateFrom ?? "en");
+  const targetLanguage = $derived(store.settings.novelTranslateInto ?? "pt");
+  const translateEnabled = $derived(Boolean(translationApi && store.settings.novelTranslate));
+  let translationProgress = $state<string | null>(null);
+  let translationError = $state("");
+  let translationTask: AbortController | null = null;
   $effect(() => {
-    if (!toolsOpen) {
-      activeSubPanel = "main";
+    customizedChapterHtml;
+    translatedChapterHtml = null;
+    translationProgress = null;
+    translationError = "";
+    const sameLanguage = sourceLanguage === targetLanguage;
+    if (translateEnabled && !loading && customizedChapterHtml) {
+      if (sameLanguage) translationError = translate("reader_panel_translatePairError");
+      else void translateChapter();
     }
+    return () => translationTask?.abort();
   });
+
+  async function translateChapter() {
+    if (!translationApi || sourceLanguage === targetLanguage || !customizedChapterHtml) return;
+    translationTask?.abort();
+    const task = new AbortController();
+    translationTask = task;
+    translationError = "";
+    translationProgress = translate("reader_panel_translatePreparing");
+    const fragment = document.createElement("template");
+    fragment.innerHTML = customizedChapterHtml;
+    const nodes = document.createTreeWalker(fragment.content, NodeFilter.SHOW_TEXT);
+    let translator: LocalTranslator | undefined;
+    try {
+      translator = await translationApi.create({
+        sourceLanguage,
+        targetLanguage,
+        signal: task.signal,
+        monitor: (monitor) => monitor.addEventListener("downloadprogress", (event) => {
+          if (!task.signal.aborted) translationProgress = translate("reader_panel_translateDownload", { percent: Math.round((event as ProgressEvent).loaded * 100) });
+        }),
+      });
+      if (task.signal.aborted) return;
+      translationProgress = translate("reader_panel_translating");
+      for (let item = nodes.nextNode(); item && !task.signal.aborted; item = nodes.nextNode()) {
+        if (item.textContent?.trim()) item.textContent = await translator.translate(item.textContent, { signal: task.signal });
+      }
+      if (!task.signal.aborted) translatedChapterHtml = fragment.innerHTML;
+    } catch {
+      if (!task.signal.aborted) translationError = translate("reader_panel_translateFailed");
+    } finally {
+      translator?.destroy();
+      if (translationTask === task) { translationTask = null; translationProgress = null; }
+    }
+  }
+  const customNovelCss = $derived(scopedNovelCss(store.settings.novelCustomization?.snippets ?? [], "[data-novel-reader-text]", store.settings.novelCustomization?.primaryCode?.css));
+
+  const textCleanup = $derived({
+    splitWords: store.settings.novelSplitParagraphs ? store.settings.novelSplitAfter ?? 200 : 0,
+    plainLetters: store.settings.novelPlainLetters ?? true,
+    blockImages: store.settings.novelBlockImages ?? false,
+  });
+  $effect(() => {
+    const original = cleanNovelHtml(chapterHtml, textCleanup);
+    const customization = $state.snapshot(store.settings.novelCustomization);
+    const controller = new AbortController();
+    customizedChapterHtml = original;
+    void customizeNovelHtml(original, customization, controller.signal).then((value) => {
+      if (!controller.signal.aborted) customizedChapterHtml = value;
+    });
+    return () => controller.abort();
+  });
+  let toolsOpen = $state(false);
+  let inspectorTab = $state("text");
+  let uiVisible = $state(true);
+  let hideTimer: ReturnType<typeof setTimeout> | null = null;
+  let pointerInsideHud = false;
+
+  const novelReaderSettings = $derived(resolveNovelReaderSettings(store.settings));
+  const keepAwake = $derived(resolveReaderRuntimeSettings(store.settings).keepAwake);
+  $effect(() => bindReaderScreenWakeLock(keepAwake));
+
   let readerBodyEl: HTMLElement | null = $state(null);
   let viewerEl: HTMLElement | null = $state(null);
+  // The quiet edges above and below the chapter text: where it starts and ends, and the chapters on either side.
+  let topEdgeEl: HTMLElement | null = $state(null);
+  let bottomEdgeEl: HTMLElement | null = $state(null);
+  /** Going back through the top edge opens the previous chapter at its end, next to where the reader was. */
+  let openAtEndChapterId: string | null = null;
+  let autoScrolling = $state(false);
+
+  $effect(() => {
+    const viewer = viewerEl;
+    if (!viewer || !autoScrolling || loading || error) return;
+    const speed = [12, 22, 35, 55, 85][store.settings.novelAutoScrollSpeed ?? 2] ?? 35;
+    let previous = 0;
+    let distance = 0;
+    let frame = requestAnimationFrame(scroll);
+    function scroll(now: number) {
+      if (!viewer) return;
+      if (previous) {
+        distance += Math.min(now - previous, 100) * speed / 1000;
+        if (distance >= 1) {
+          viewer.scrollTop += Math.floor(distance);
+          distance %= 1;
+        }
+      }
+      previous = now;
+      if (viewer.scrollTop + viewer.clientHeight + 1 < viewer.scrollHeight) frame = requestAnimationFrame(scroll);
+      else if (nextChapter && store.settings.novelAutoNextChapter) advanceAtEnd();
+      else autoScrolling = false;
+    }
+    return () => cancelAnimationFrame(frame);
+  });
   let progressSaveTimer: ReturnType<typeof setTimeout> | null = null;
   let progressSaveChain = Promise.resolve();
   let progressVersion = 0;
@@ -81,12 +211,22 @@
   const chapterLoads = new Set<Promise<void>>();
   const scopeLoads = new Set<Promise<void>>();
   let restoredChapterKey: string | null = null;
-  let lastObservedScrollTop = 0;
-  let automaticTransitionKey: string | null = null;
-  let forwardScrollIntent = false;
   let restoringScrollPosition = false;
   let loadedChapterKey: string | null = null;
+  /** Where the reader is in the open chapter (0-1), for the HUD; null until the chapter has been placed. */
+  let liveChapterFraction = $state<number | null>(null);
   const tts = createTtsController();
+  let speakChapter: string | null = null;
+  tts.onFinish(() => {
+    if (nextChapter && !loading && !readerQuiescing) void openChapter(nextChapter, false, true);
+  });
+
+  async function openPanelSettings(presets = false) {
+    if (!(await requestClose()).ok) return;
+    setRuntimeSettingsTab(presets ? "reader-presets" : "reader-novels");
+    showSettings(true);
+  }
+
   let ttsStateVersion = $state(0);
   let lastDiscordTtsPlaying = false;
   let lastDiscordNovelId: string | null = null;
@@ -113,6 +253,18 @@
     profileId: store.runtimeResolvedLocalProfileId,
     serverUrl: store.runtimeServerUrl,
   });
+  // the open chapter's page on the source site, resolved through its plugin when the comments panel asks
+  const commentsTarget = $derived.by(() => {
+    const chapter = activeReader;
+    if (!chapter) return undefined;
+    const scope = { ...scopeInput };
+    return {
+      kind: "novel" as const,
+      id: chapter.chapterId,
+      title: chapter.chapterTitle,
+      resolve: async () => (await import("../../lib/novels/sources")).resolveInstalledNovelChapterUrl(scope, chapter.sourceId, chapter.chapterPath),
+    };
+  });
   const currentNovel = $derived.by(() => {
     if (!activeReader) return null;
     if (activeDetail?.novel.id === activeReader.novelId) return activeDetail.novel;
@@ -124,20 +276,61 @@
     if (!activeReader || !currentNovel) return -1;
     return currentNovel.chapters.findIndex((entry) => entry.id === activeReader.chapterId);
   });
-  const previousChapter = $derived(
-    currentNovel && currentChapterIndex > 0 ? currentNovel.chapters[currentChapterIndex - 1] : null,
-  );
-  const nextChapter = $derived(
-    currentNovel && currentChapterIndex >= 0 && currentChapterIndex < currentNovel.chapters.length - 1
-      ? currentNovel.chapters[currentChapterIndex + 1]
-      : null,
-  );
+  const chapterSkips = $derived({
+    skipRead: store.settings.novelSkipRead ?? false,
+    skipDuplicates: store.settings.novelSkipDuplicates ?? true,
+  });
+  const neighbourChapter = (step: 1 | -1) => currentNovel
+    ? adjacentReaderChapter(currentNovel.chapters, currentChapterIndex, step, chapterSkips,
+      (chapter) => ({ number: chapter.chapterNumber, read: !chapter.unread }))
+    : null;
+  const previousChapter = $derived(neighbourChapter(-1));
+  const nextChapter = $derived(neighbourChapter(1));
+  /** Settings › Reader › Mark read at, as a fraction of the chapter. */
+  const markReadAt = $derived((store.settings.novelMarkReadAt ?? 95) / 100);
   const currentStats = $derived.by(() => activeReader ? getNovelReadStats(libraryState, activeReader.novelId) : null);
   const currentBookmarks = $derived.by(() => activeReader ? getNovelBookmarkEntries(libraryState, activeReader.novelId) : []);
   const currentChapterBookmarked = $derived.by(() => currentBookmarks.some((entry) => entry.chapterId === activeReader?.chapterId));
-  const sliderMax = $derived(Math.max(1, currentNovel?.chapters.length ?? 1));
-  const sliderValue = $derived(Math.max(1, currentChapterIndex + 1));
-  const sliderPct = $derived(sliderMax > 1 ? ((sliderValue - 1) / (sliderMax - 1)) * 100 : 0);
+  /** The bar follows the place in this chapter, as in reader-text.html; the Chapters panel moves between chapters. */
+  const chapterFraction = $derived(liveChapterFraction ?? 0);
+  const sliderMax = 100;
+  const sliderValue = $derived(1 + Math.round(chapterFraction * 99));
+  const sliderPct = $derived(chapterFraction * 100);
+  const chapterHeadingOf = (name: string | null | undefined, number: number | null | undefined) =>
+    chapterHeadingParts(name, number, (value) => $_("detail_chapterNumber", { value }));
+  const headingParts = $derived.by(() => {
+    const chapter = currentChapterIndex >= 0 ? currentNovel?.chapters[currentChapterIndex] : null;
+    return chapterHeadingOf(activeReader?.chapterTitle || chapter?.title, chapter?.chapterNumber);
+  });
+  const chapterPlainText = $derived(
+    visibleChapterHtml.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ").replace(/&[#a-z0-9]+;/gi, " "),
+  );
+  const minutesLeft = $derived(chapterMinutesLeft(chapterPlainText, chapterFraction));
+
+  const chapterSheetItems = $derived.by<ReaderChapterItem[]>(() => {
+    if (!currentNovel) return [];
+    return currentNovel.chapters.map((chapter) => {
+      const percent = chapter.id === activeReader?.chapterId
+        ? chapterFraction * 100
+        : undefined;
+      return {
+        id: chapter.id,
+        title: chapter.title,
+        number: chapter.chapterNumber,
+        percent,
+        current: chapter.id === activeReader?.chapterId,
+        read: !chapter.unread,
+      };
+    });
+  });
+
+  /** The chapter text's own scroll range. The edges above and below it never count as reading progress. */
+  function chapterScrollRange() {
+    if (!viewerEl) return { start: 0, length: 0 };
+    const start = topEdgeEl?.offsetHeight ?? 0;
+    const end = bottomEdgeEl?.offsetHeight ?? 0;
+    return { start, length: Math.max(0, viewerEl.scrollHeight - viewerEl.clientHeight - start - end) };
+  }
 
   function queueDetachedChange(change: NovelReaderChange) {
     unsentChanges = coalesceNovelReaderChanges([...unsentChanges, change]);
@@ -145,9 +338,9 @@
 
   function currentChapterScrollProgress(): number {
     if (!viewerEl) return 0;
-    const scrollable = Math.max(0, viewerEl.scrollHeight - viewerEl.clientHeight);
-    if (scrollable === 0) return chapterHtml.trim() ? 1 : 0;
-    return Math.max(0, Math.min(1, viewerEl.scrollTop / scrollable));
+    const { start, length } = chapterScrollRange();
+    if (length === 0) return chapterHtml.trim() ? 1 : 0;
+    return Math.max(0, Math.min(1, (viewerEl.scrollTop - start) / length));
   }
 
   async function flushNovelProgress() {
@@ -207,6 +400,7 @@
       chapterProgress: normalized,
       completed,
       updatedAt: Date.now(),
+      markReadAt,
     };
     libraryState = updateNovelReadingProgress(libraryState, change);
     if (isDetachedReaderWindow()) queueDetachedChange({ kind: "progress", ...change });
@@ -220,47 +414,50 @@
     }, 450);
   }
 
+  const preloadLevels = [80, 90, 95, 100] as const;
+  let preloaded: { key: string; content: Promise<string | null> } | null = null;
+  let advancing = false;
+
+  function advanceAtEnd() {
+    if (advancing || !nextChapter || readerQuiescing || loading || tts.state.isPlaying || tts.state.isPaused) return;
+    advancing = true;
+    void openChapter(nextChapter).finally(() => { advancing = false; });
+  }
+
   function handleNovelScroll() {
     const key = activeReader ? `${activeReader.novelId}:${activeReader.chapterId}` : null;
-    if (loading || error || restoringScrollPosition || !chapterHtml.trim()
+    if (loading || error || !chapterHtml.trim()
       || !key || loadedChapterKey !== key || restoredChapterKey !== key) return;
-    const progress = currentChapterScrollProgress();
-    const scrollTop = viewerEl?.scrollTop ?? 0;
-    const movedDown = scrollTop > lastObservedScrollTop + 1;
-    lastObservedScrollTop = scrollTop;
-    recordNovelProgress(progress);
-    const scrollable = Math.max(0, (viewerEl?.scrollHeight ?? 0) - (viewerEl?.clientHeight ?? 0));
-    const shouldAdvance = forwardScrollIntent && movedDown && scrollable > 96 && progress >= 0.99 && nextChapter;
-    forwardScrollIntent = false;
-    if (shouldAdvance) void transitionChapterAtBoundary("next");
-  }
-
-  function handleNovelWheel(event: WheelEvent) {
-    if (loading || error || restoringScrollPosition || !activeReader) return;
-    if (event.deltaY > 0) {
-      forwardScrollIntent = true;
-      const scrollable = viewerEl ? Math.max(0, viewerEl.scrollHeight - viewerEl.clientHeight) : 0;
-      const progress = currentChapterScrollProgress();
-      if (scrollable > 96 && progress >= 0.99 && nextChapter) {
-        forwardScrollIntent = false;
-        void transitionChapterAtBoundary("next");
+    const fraction = currentChapterScrollProgress();
+    liveChapterFraction = fraction;
+    if (restoringScrollPosition) return;
+    recordNovelProgress(fraction);
+    if (!store.settings.novelAutoNextChapter || !activeReader || !nextChapter || !viewerEl || readerQuiescing) return;
+    if (fraction * 100 >= (store.settings.novelLoadNextAt ?? 95)) {
+      const target = { ...activeReader, chapterId: nextChapter.id, chapterTitle: nextChapter.title, chapterPath: nextChapter.path };
+      const key = JSON.stringify([scopeInput, target.sourceId, target.novelId, target.chapterId, target.chapterPath]);
+      if (preloaded?.key !== key) {
+        // A failed speculative read must still allow a normal load when the reader reaches the chapter.
+        const content = loadNovelChapterContent({ ...scopeInput }, target).catch(() => null);
+        preloaded = { key, content };
+        const operation = content.then(() => {});
+        chapterLoads.add(operation);
+        void operation.finally(() => chapterLoads.delete(operation));
       }
-      return;
     }
-    forwardScrollIntent = false;
-    if (!viewerEl || viewerEl.scrollTop > 2 || !previousChapter) return;
-    void transitionChapterAtBoundary("prev");
+    if (viewerEl.scrollTop + viewerEl.clientHeight >= viewerEl.scrollHeight - 1) advanceAtEnd();
   }
 
-  function transitionChapterAtBoundary(direction: "prev" | "next") {
-    const target = direction === "prev" ? previousChapter : nextChapter;
-    if (!target || !activeReader || loading || error) return;
-    const transitionKey = `${activeReader.novelId}:${activeReader.chapterId}:${direction}`;
-    if (automaticTransitionKey === transitionKey) return;
-    automaticTransitionKey = transitionKey;
-    void openChapter(target).then((opened) => {
-      if (!opened) automaticTransitionKey = null;
-    });
+  /** At either edge nothing is left to scroll, so the wheel itself carries the reader into the neighbouring chapter. */
+  function handleNovelWheel(event: WheelEvent) {
+    if (!store.settings.novelAutoNextChapter || loading || error || restoringScrollPosition || !activeReader || !viewerEl) return;
+    const range = viewerEl.scrollHeight - viewerEl.clientHeight;
+    if (range <= 96) return;
+    if (event.deltaY > 0 && viewerEl.scrollTop >= range - 1) advanceAtEnd();
+    else if (event.deltaY < 0 && viewerEl.scrollTop <= 1 && previousChapter && !advancing && !tts.state.isPlaying && !tts.state.isPaused) {
+      advancing = true;
+      void openChapter(previousChapter, true).finally(() => { advancing = false; });
+    }
   }
   $effect(() => {
     const unsubscribe = tts.subscribe(() => {
@@ -410,11 +607,47 @@
     });
   }
 
-  const progressLabel = $derived.by(() => {
-    if (!currentNovel || currentChapterIndex < 0) return $_("ui_chapter");
-    const percent = currentStats ? Math.round(currentStats.progressPercent * 100) : Math.round((sliderValue / sliderMax) * 100);
-    return `${sliderValue} / ${sliderMax} - ${percent}%`;
-  });
+  const progressLabel = $derived(`${Math.round(chapterFraction * 100)}%`);
+  const progressNote = $derived(minutesLeft === null ? "" : $_("reader_minLeftInChapter", { count: minutesLeft }));
+
+  /** Moves to a place in this chapter's text, from the bar's scrubber. */
+  function seekChapterFraction(fraction: number) {
+    if (!viewerEl) return;
+    const { start, length } = chapterScrollRange();
+    viewerEl.scrollTop = start + length * Math.max(0, Math.min(1, fraction));
+  }
+
+  function selectNovelChapter(id: string | number) {
+    const index = currentNovel?.chapters.findIndex((chapter) => chapter.id === String(id)) ?? -1;
+    if (index >= 0) openChapterByIndex(index);
+  }
+
+
+  function showUi() {
+    uiVisible = true;
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      if (pointerInsideHud) {
+        hideTimer = null;
+        return;
+      }
+      uiVisible = false;
+    }, 3200);
+  }
+
+  function keepHudVisible() {
+    pointerInsideHud = true;
+    uiVisible = true;
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+  }
+
+  function releaseHudVisibility() {
+    pointerInsideHud = false;
+    showUi();
+  }
 
   function discordPrivacySignature() {
     const settings = store.settings;
@@ -433,7 +666,8 @@
 
   function novelDiscordProgressPercent(): number | undefined {
     if (currentStats && Number.isFinite(currentStats.progressPercent)) return currentStats.progressPercent * 100;
-    return Number.isFinite(sliderPct) ? sliderPct : undefined;
+    const count = currentNovel?.chapters.length ?? 0;
+    return count > 1 && currentChapterIndex >= 0 ? (currentChapterIndex / (count - 1)) * 100 : undefined;
   }
 
   const proseTheme = $derived(store.settings.proseReaderTheme ?? "nocturne");
@@ -443,18 +677,14 @@
   const proseContentWidth = $derived(store.settings.proseReaderContentWidth ?? 760);
   const proseFontFamily = $derived(store.settings.proseReaderFontFamily || "Georgia, serif");
   const proseTextAlign = $derived(store.settings.proseReaderTextAlign ?? "left");
-  const proseTextAlignLabel = $derived(proseTextAlign === "justify" ? $_("ui_justified") : $_("ui_left"));
   const prosePalette = $derived.by(() => {
-    const textColor: string = store.settings.proseReaderTextColor ?? DEFAULT_PROSE_READER_TEXT_COLOR;
-    const backgroundColor: string = store.settings.proseReaderBackgroundColor ?? DEFAULT_PROSE_READER_BACKGROUND_COLOR;
-    return resolveProseReaderPalette(
-      proseTheme,
-      textColor,
-      backgroundColor,
-    );
+    // Custom colors belong to Nocturne: picking another theme always shows that theme.
+    return novelReaderSettings.customColors
+      ? resolveProseReaderPalette(proseTheme, novelReaderSettings.customTextColor, novelReaderSettings.customBackgroundColor)
+      : resolveProseReaderPalette(proseTheme);
   });
   const proseLayoutKey = $derived(
-    `${proseFontSize}|${proseLineHeight}|${proseParagraphSpacing}|${proseContentWidth}|${proseFontFamily}|${proseTextAlign}|${store.settings.proseReaderFullWidth ? 1 : 0}`,
+    `${store.settings.proseReaderMargin}|${store.settings.novelFirstLineIndent}|${proseFontSize}|${proseLineHeight}|${proseParagraphSpacing}|${proseContentWidth}|${proseFontFamily}|${proseTextAlign}|${store.settings.proseReaderFullWidth ? 1 : 0}`,
   );
   let proseLayoutAnchor: ScrollAnchor | null = null;
   let anchoredProseLayoutKey = "";
@@ -534,10 +764,20 @@
       return;
     }
     if (isReaderControlKeyboardTarget(event.target)) return;
+    if (event.key === " " && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      if (!event.repeat) autoScrolling = !autoScrolling;
+      return;
+    }
     const keybinds = store.settings.keybinds ?? DEFAULT_KEYBINDS;
     if (matchesKeybind(event, keybinds.exitReader)) {
       event.preventDefault();
       requestClose();
+      return;
+    }
+    if (matchesKeybind(event, keybinds.chapterLeft) || matchesKeybind(event, keybinds.chapterRight)) {
+      event.preventDefault();
+      openRelativeChapter(matchesKeybind(event, keybinds.chapterLeft) ? "prev" : "next");
       return;
     }
     if (event.ctrlKey && (event.key === "=" || event.key === "+")) {
@@ -566,21 +806,7 @@
     }
   }
 
-  function updateLineHeight(delta: number) {
-    updateSettings({ proseReaderLineHeight: Math.round(Math.max(1.2, Math.min(2.4, proseLineHeight + delta)) * 100) / 100 });
-  }
-
-  function updateContentWidth(delta: number) {
-    updateSettings({ proseReaderContentWidth: Math.max(520, Math.min(1600, proseContentWidth + delta)) });
-  }
-
-  function updateProseColor(key: "text" | "background", value: string) {
-    updateSettings(key === "text"
-      ? { proseReaderTheme: "nocturne", proseReaderTextColor: value }
-      : { proseReaderTheme: "nocturne", proseReaderBackgroundColor: value });
-  }
-
-  function sanitizeChapterHtml(input: string): string {
+  function sanitizeChapterHtml(input: string, heading?: { name: string; parts: ChapterHeadingParts }): string {
     if (typeof DOMParser === "undefined") return input;
     const parser = new DOMParser();
     const doc = parser.parseFromString(input, "text/html");
@@ -590,7 +816,22 @@
         if (attribute.name.startsWith("on")) node.removeAttribute(attribute.name);
       }
     });
+    if (heading) dropRepeatedHeading(doc, heading.name, heading.parts);
     return doc.body.innerHTML;
+  }
+
+  /** The source's own title lines at the top of the text, which the page heading already shows. */
+  function dropRepeatedHeading(doc: Document, name: string, parts: ChapterHeadingParts) {
+    const blocks = Array.from(doc.body.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6, p"))
+      .filter((block) => block.textContent?.trim())
+      .slice(0, 2);
+    for (const block of blocks) {
+      const before = doc.createRange();
+      before.setStart(doc.body, 0);
+      before.setEndBefore(block);
+      if (before.toString().trim() || !repeatsChapterHeading(block.textContent ?? "", name, parts)) return;
+      block.remove();
+    }
   }
 
   function syncActiveDetail(state: typeof libraryState) {
@@ -618,12 +859,10 @@
     const nextChapterKey = `${reader.novelId}:${reader.chapterId}`;
     loading = true;
     restoredChapterKey = null;
+    liveChapterFraction = null;
     if (loadedChapterKey && loadedChapterKey !== nextChapterKey) {
-      forwardScrollIntent = false;
-      lastObservedScrollTop = 0;
       if (isDetachedReaderWindow()) void flushNovelProgress().catch(reportProgressSaveError);
       else await flushNovelProgress().catch(console.error);
-      automaticTransitionKey = null;
     }
     if (readerQuiescing) return;
     loadedChapterKey = nextChapterKey;
@@ -640,9 +879,14 @@
       const nextLibraryState = await loadNovelLibraryState(requestScope);
       if (!isCurrent()) return;
       libraryState = nextLibraryState;
-      const content = await loadNovelChapterContent(requestScope, reader);
+      const preloadKey = JSON.stringify([requestScope, reader.sourceId, reader.novelId, reader.chapterId, reader.chapterPath]);
+      const cached = preloaded?.key === preloadKey ? preloaded.content : null;
+      preloaded = null;
+      const content = (await cached) ?? await loadNovelChapterContent(requestScope, reader);
       if (!isCurrent()) return;
-      chapterHtml = sanitizeChapterHtml(content);
+      const chapter = currentNovel?.chapters.find((entry) => entry.id === reader.chapterId);
+      const name = reader.chapterTitle || chapter?.title || "";
+      chapterHtml = sanitizeChapterHtml(content, { name, parts: chapterHeadingOf(name, chapter?.chapterNumber) });
     } catch (chapterError) {
       if (!isCurrent()) return;
       error = chapterError instanceof Error ? chapterError.message : String(chapterError);
@@ -654,11 +898,15 @@
 
   async function refreshTtsProvider() {
     await tick();
-    if (!readerBodyEl || loading || error || !chapterHtml.trim()) {
+    if (!readerBodyEl || loading || error || !visibleChapterHtml.trim()) {
       tts.setProvider(null);
       return;
     }
     tts.setProvider(createDomTtsTextProvider(readerBodyEl, "p, li, blockquote, h1, h2, h3, h4, h5, h6"));
+    if (speakChapter && speakChapter === activeReader?.chapterId && !translationProgress) {
+      speakChapter = null;
+      tts.play(0);
+    }
   }
 
   async function restoreNovelScrollPosition() {
@@ -677,15 +925,16 @@
     const chapter = libraryState.chapters.find((entry) => entry.novelId === reader.novelId && entry.id === reader.chapterId);
     const fraction = progressFraction ?? parseNovelScrollLocator(history?.locator, reader.chapterId)
       ?? getNovelPartialChapterFraction(chapter);
+    const atEnd = openAtEndChapterId === reader.chapterId;
+    openAtEndChapterId = null;
     restoringScrollPosition = true;
-    if (fraction && fraction > 0) {
-      const scrollable = Math.max(0, viewerEl.scrollHeight - viewerEl.clientHeight);
-      viewerEl.scrollTop = scrollable * fraction;
-    } else {
-      viewerEl.scrollTop = 0;
-    }
-    lastObservedScrollTop = viewerEl.scrollTop;
+    // A chapter opens at its text, with the edge above it just out of view; one opened by going back opens at its end.
+    const { start, length } = chapterScrollRange();
+    viewerEl.scrollTop = start + length * (atEnd ? 1 : fraction && fraction > 0 ? fraction : 0);
     restoredChapterKey = key;
+    liveChapterFraction = currentChapterScrollProgress();
+    // A chapter that fits on screen has nowhere to scroll, so opening it is reading it.
+    if (length <= 0 && (store.settings.novelMarkShortRead ?? true) && liveChapterFraction >= 1) recordNovelProgress(1, true);
     requestAnimationFrame(() => { restoringScrollPosition = false; });
   }
 
@@ -715,10 +964,11 @@
     });
   }
 
-  async function openChapter(target: NonNullable<typeof currentNovel>["chapters"][number] | null): Promise<boolean> {
+  async function openChapter(target: NonNullable<typeof currentNovel>["chapters"][number] | null, atEnd = false, speak = false): Promise<boolean> {
     if (readerQuiescing || !activeReader || !target || loading) return false;
+    openAtEndChapterId = atEnd ? target.id : null;
     const fraction = currentChapterScrollProgress();
-    if (target.id === nextChapter?.id && fraction >= 0.95) recordNovelProgress(1, true);
+    if (target.id === nextChapter?.id && fraction >= markReadAt) recordNovelProgress(1, true);
     if (isDetachedReaderWindow()) {
       const flushed = await settleReaderOperation(flushNovelProgress(), 1500);
       if (flushed.status === "rejected") reportProgressSaveError(flushed.error);
@@ -730,6 +980,7 @@
     if (readerQuiescing || !activeReader) return false;
     tts.stop();
     restoredChapterKey = null;
+    speakChapter = speak ? target.id : null;
     store.setActiveNovelReader({
       ...activeReader,
       chapterId: target.id,
@@ -741,6 +992,17 @@
 
   function openRelativeChapter(direction: "prev" | "next") {
     void openChapter(direction === "prev" ? previousChapter : nextChapter);
+  }
+
+  /** The chapter an edge leads to, numbered unless its title already is: "Chapter 8 · Station Nine". */
+  function edgeHeading(chapter: { title?: string | null; chapterNumber?: number | null }) {
+    return chapterHeading(chapter.title, chapter.chapterNumber, (value) => $_("detail_chapterNumber", { value }));
+  }
+
+  function chapterEdgeLabel(edge: "start" | "end") {
+    const number = currentNovel?.chapters[currentChapterIndex]?.chapterNumber ?? null;
+    if (edge === "start") return number === null ? $_("reader_start_ofUnnumbered") : $_("reader_start_of", { number });
+    return number === null ? $_("reader_end_finishedUnnumbered") : $_("reader_end_finished", { number });
   }
 
   function requestClose(): Promise<RestorePreparationResult> {
@@ -784,6 +1046,12 @@
   /** A detached window closes through here so its progress reaches the main window first. */
   export function requestNovelReaderClose(): Promise<RestorePreparationResult> {
     return requestClose();
+  }
+
+  /** More's "Open WebView" and "Open in browser": the chapter's page on its site. */
+  function openChapterPageFromMore(url: string, where: "webview" | "browser") {
+    const title = [currentNovel?.title, activeReader?.chapterTitle].filter(Boolean).join(" - ") || translate("reader_webViewTitle");
+    void openChapterPage(url, where, title);
   }
 
   async function detachReader() {
@@ -874,7 +1142,8 @@
   });
 
   $effect(() => {
-    chapterHtml;
+    visibleChapterHtml;
+    translationProgress !== null;
     loading;
     error;
     readerBodyEl;
@@ -885,6 +1154,7 @@
   });
 
   onMount(() => {
+    showUi();
     const unregisterCommands = registerReaderCommandHandler("novel", onKey);
     viewerEl?.focus({ preventScroll: true });
     const unregisterCloseGuard = registerReaderCloseGuard(flushNovelProgress, reportProgressSaveError);
@@ -899,6 +1169,7 @@
       });
     }
     return () => {
+      if (hideTimer) clearTimeout(hideTimer);
       unregisterCommands();
       unregisterCloseGuard();
       window.removeEventListener("pagehide", flushProgress);
@@ -907,6 +1178,7 @@
   });
 
   onDestroy(() => {
+    if (hideTimer) clearTimeout(hideTimer);
     void flushNovelProgress().catch(console.error);
     chapterLoadGeneration += 1;
     scopeLoadGeneration += 1;
@@ -917,253 +1189,112 @@
 {#if activeReader}
   <ReaderHud
     bind:toolsOpen={toolsOpen}
+    bind:inspectorTab
+    inspectorActionPlaying={inspectorTab === "voice" && ttsStateVersion >= 0 && tts.state.isPlaying}
+    inspectorActionLabel={inspectorTab === "text" ? $_("ui_reset") : inspectorTab === "voice" && ttsStateVersion >= 0 && tts.state.isPlaying ? $_("reader_panel_playing") : ""}
+    oninspectoraction={inspectorTab === "text" ? () => updateSettings(nightLook) : undefined}
+    onallsettings={isDetachedReaderWindow() ? undefined : () => openPanelSettings()}
+    inspectorTabs={[{ id: "text", label: $_("ui_text") }, { id: "reading", label: $_("ui_reading") }, { id: "voice", label: $_("ui_voice") }]}
     readerKind="novel"
+    scrollContainer={viewerEl}
+    {autoScrolling}
+    actionHandlers={{ "auto-scroll": () => { autoScrolling = !autoScrolling; } }}
+    speechPlaying={ttsStateVersion >= 0 && tts.state.isPlaying}
+    speechActive={ttsStateVersion >= 0 && (tts.state.isPlaying || tts.state.isPaused)}
     zoom={{ value: proseFontSize, min: 12, max: 32, step: 1, label: `${proseFontSize}${$_("ui_px_07a65dd6")}`, set: setFontSize }}
     title={currentNovel?.title ?? $_("ui_novel")}
-    chapterTitle={activeReader?.chapterTitle ?? ""}
+    chapterTitle={chapterHeadingLine(headingParts)}
     progressLabel={progressLabel}
+    {progressNote}
+    scrubTip={(value) => `${Math.round(((value - 1) / 99) * 100)}%`}
     sliderValue={sliderValue}
     sliderMax={sliderMax}
     sliderPct={sliderPct}
-    bookmarkPct={currentChapterBookmarked ? sliderPct : null}
     isBookmarked={currentChapterBookmarked}
-    prevDisabled={loading || !previousChapter}
-    nextDisabled={loading || !nextChapter}
-    uiVisible={true}
+    prevChapterDisabled={loading || !previousChapter}
+    nextChapterDisabled={loading || !nextChapter}
+    prevChapterLabel={previousChapter ? edgeHeading(previousChapter) : undefined}
+    nextChapterLabel={nextChapter ? edgeHeading(nextChapter) : undefined}
+    uiVisible={uiVisible}
+    chapterItems={chapterSheetItems}
+    onchapterselect={selectNovelChapter}
+    onMouseMove={showUi}
+    onHudMouseEnter={keepHudVisible}
+    onHudMouseLeave={releaseHudVisibility}
     onclose={requestClose}
     ondetach={isDetachedReaderWindow() ? undefined : detachReader}
-    onprev={() => openRelativeChapter("prev")}
-    onnext={() => openRelativeChapter("next")}
-    onjump={(val) => openChapterByIndex(val - 1)}
+    onopenpage={isDetachedReaderWindow() ? undefined : openChapterPageFromMore}
+    comments={commentsTarget}
+    onprevchapter={() => openRelativeChapter("prev")}
+    onnextchapter={() => openRelativeChapter("next")}
+    onjump={(val) => seekChapterFraction((val - 1) / 99)}
     onbookmark={toggleCurrentChapterBookmark}
   >
+    {#snippet settingsLead()}
+      <AutoScrollControls bind:active={autoScrolling} speed={store.settings.novelAutoScrollSpeed ?? 2}
+        setSpeed={novelAutoScrollSpeed => updateSettings({ novelAutoScrollSpeed })} />
+    {/snippet}
     {#snippet settingsPopover()}
-      {#if activeSubPanel === "tts"}
-        <TtsControls controller={tts} onback={() => activeSubPanel = "main"} />
-      {:else}
-        <dl>
-          {#if activeSubPanel === "main"}
-            <div class="popover-tts-row" onclick={() => activeSubPanel = "appearance"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "appearance"; }}>
-              <dt>{$_("ui_appearance")}</dt>
-              <dd>{readerValueLabel(PROSE_THEME_LABEL_KEYS, proseTheme, $_)} <span class="popover-chevron">&gt;</span></dd>
+      {#if inspectorTab === "voice"}
+        <TtsControls controller={tts} nextTip={$_("reader_panel_nextChapterHint")} showNext={Boolean(nextChapter)} />
+      {:else if inspectorTab === "reading"}
+        <div class="rp-panel">
+          <div class="rp-rows">
+            <div class="rp-row" title={$_("reader_panel_translateHint")}>
+              <span class="rp-k">{$_("reader_panel_translate")}</span>
+              <Switch label={$_("reader_panel_translate")} checked={translateEnabled} disabled={!translationApi} onchange={novelTranslate => updateSettings({ novelTranslate })} />
             </div>
-            <div class="popover-tts-row" onclick={() => activeSubPanel = "typography"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "typography"; }}>
-              <dt>{$_("ui_typography")}</dt>
-              <dd>{proseFontSize}{$_("ui_px")} {proseLineHeight.toFixed(2)} <span class="popover-chevron">&gt;</span></dd>
-            </div>
-            <div class="popover-tts-row" onclick={() => activeSubPanel = "layout"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "layout"; }}>
-              <dt>{$_("library_display_layout")}</dt>
-              <dd>{store.settings.proseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`} · {proseTextAlignLabel} <span class="popover-chevron">&gt;</span></dd>
-            </div>
-            <div class="popover-tts-row" onclick={() => activeSubPanel = "tts"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "tts"; }}>
-              <dt>{$_("ui_textToSpeech")}</dt>
-              <dd>{$_("ui_configure")} <span class="popover-chevron">&gt;</span></dd>
-            </div>
-          {:else if activeSubPanel === "appearance"}
-            <div class="popover-tts-row" onclick={() => activeSubPanel = "main"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
-              <dt>{$_("ui_back_f13dfaca")}</dt>
-              <dd>{$_("ui_appearance")}</dd>
-            </div>
-            <div>
-              <dt>{$_("ui_theme")}</dt>
-              <dd>
-                <div class="popover-color-swatches" style="display: flex; flex-wrap: wrap; gap: 4px; max-width: 150px;">
-                  <button class="popover-swatch" style:background={proseReaderThemeSwatch("sepia")} class:active={proseTheme === "sepia"} onclick={() => updateSettings({ proseReaderTheme: "sepia" })} title={$_("ui_sepia")}></button>
-                  <button class="popover-swatch" style:background={proseReaderThemeSwatch("oled")} class:active={proseTheme === "oled"} onclick={() => updateSettings({ proseReaderTheme: "oled" })} title={$_("ui_oled")}></button>
-                  <button class="popover-swatch" style:background={proseReaderThemeSwatch("dark")} class:active={proseTheme === "dark"} onclick={() => updateSettings({ proseReaderTheme: "dark" })} title={$_("ui_dark")}></button>
-                  <button class="popover-swatch" style:background={proseReaderThemeSwatch("light")} class:active={proseTheme === "light"} onclick={() => updateSettings({ proseReaderTheme: "light" })} title={$_("ui_light")}></button>
-                  <button class="popover-swatch" style:background={proseReaderThemeSwatch("nocturne")} class:active={proseTheme === "nocturne"} onclick={() => updateSettings({ proseReaderTheme: "nocturne" })} title={$_("ui_nocturne")}></button>
-                  <button class="popover-swatch" style:background={proseReaderThemeSwatch("slate")} class:active={proseTheme === "slate"} onclick={() => updateSettings({ proseReaderTheme: "slate" })} title={$_("ui_slate")}></button>
-                  <button class="popover-swatch" style:background={proseReaderThemeSwatch("forest")} class:active={proseTheme === "forest"} onclick={() => updateSettings({ proseReaderTheme: "forest" })} title={$_("ui_forest")}></button>
-                  <button class="popover-swatch" style:background={proseReaderThemeSwatch("nord")} class:active={proseTheme === "nord"} onclick={() => updateSettings({ proseReaderTheme: "nord" })} title={$_("ui_nord")}></button>
-                  <button class="popover-swatch" style:background={proseReaderThemeSwatch("warm")} class:active={proseTheme === "warm"} onclick={() => updateSettings({ proseReaderTheme: "warm" })} title={$_("ui_warm")}></button>
+            {#if !translationApi}
+              <p class="rp-note">{$_("reader_panel_translateUnavailable")}</p>
+            {:else if translateEnabled}
+              {#each ["into", "from"] as direction (direction)}
+                {@const label = direction === "from" ? $_("reader_panel_from") : $_("reader_panel_into")}
+                {@const code = direction === "from" ? sourceLanguage : targetLanguage}
+                <div class="rp-row">
+                  <span class="rp-k">{label}</span>
+                  <label class="rp-pick">
+                    <span class="v">{translationLanguages.find(([value]) => value === code)?.[1] ?? code}</span><CaretDown size={12} />
+                    <select value={code} aria-label={label}
+                      onchange={e => updateSettings(direction === "from" ? { novelTranslateFrom: e.currentTarget.value } : { novelTranslateInto: e.currentTarget.value })}>
+                      {#each translationLanguages as [value, name] (value)}<option {value}>{name}</option>{/each}
+                    </select>
+                  </label>
                 </div>
-              </dd>
+              {/each}
+              {#if translationProgress}<p class="rp-note" role="status">{translationProgress}</p>{/if}
+              {#if translationError}<p class="rp-note is-error" role="alert">{translationError}</p>{/if}
+            {/if}
+          </div>
+          <div class="rp-rows">
+            <div class="rp-row" title={$_("reader_panel_autoNextHint")}>
+              <span class="rp-k">{$_("ui_autoNextChapter")}</span>
+              <Switch label={$_("ui_autoNextChapter")} checked={store.settings.novelAutoNextChapter ?? true} onchange={novelAutoNextChapter => updateSettings({ novelAutoNextChapter })} />
             </div>
-            <div>
-              <dt>{$_("ui_textColor")}</dt>
-              <dd>
-                <input class="popover-color-picker" type="color" value={prosePalette.text} onchange={(event) => updateProseColor("text", event.currentTarget.value)} title={$_("ui_textColor_1c7a30e5")} />
-              </dd>
-            </div>
-            <div>
-              <dt>{$_("ui_paperColor")}</dt>
-              <dd>
-                <input class="popover-color-picker" type="color" value={prosePalette.surface} onchange={(event) => updateProseColor("background", event.currentTarget.value)} title={$_("ui_pageBackground")} />
-              </dd>
-            </div>
-          {:else if activeSubPanel === "typography"}
-            <div class="popover-tts-row" onclick={() => activeSubPanel = "main"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
-              <dt>{$_("ui_back_f13dfaca")}</dt>
-              <dd>{$_("ui_typography")}</dd>
-            </div>
-            <div>
-              <dt>{$_("ui_font")}</dt>
-              <dd>
-                <select class="popover-select" aria-label={$_("ui_font")} value={proseFontFamily} onchange={(event) => updateSettings({ proseReaderFontFamily: event.currentTarget.value })}>
-                  {#each PROSE_READER_FONTS as [value, label] (value)}
-                    <option {value}>{label}</option>
+            {#if store.settings.novelAutoNextChapter}
+              <div class="rp-row" title={$_("reader_panel_loadNextAtHint")}>
+                <span class="rp-k">{$_("reader_panel_loadNextAt")}</span>
+                <div class="rp-seg">
+                  {#each preloadLevels as level (level)}
+                    {@const selected = (store.settings.novelLoadNextAt ?? 95) === level}
+                    <button type="button" class:on={selected} aria-pressed={selected} onclick={() => updateSettings({ novelLoadNextAt: level })}>{level}%</button>
                   {/each}
-                </select>
-              </dd>
-            </div>
-            <div>
-              <dt>{$_("ui_size")}</dt>
-              <dd>
-                <div class="popover-stepper">
-                  <button class="popover-step-btn" onclick={() => updateFontSize(-1)} disabled={proseFontSize <= 12}>-</button>
-                  <span class="popover-step-val">{proseFontSize}{$_("ui_px_07a65dd6")}</span>
-                  <button class="popover-step-btn" onclick={() => updateFontSize(1)} disabled={proseFontSize >= 32}>+</button>
                 </div>
-              </dd>
-            </div>
-            <div>
-              <dt>{$_("ui_line")}</dt>
-              <dd>
-                <div class="popover-stepper">
-                  <button class="popover-step-btn" onclick={() => updateLineHeight(-0.05)} disabled={proseLineHeight <= 1.2}>-</button>
-                  <span class="popover-step-val">{proseLineHeight.toFixed(2)}</span>
-                  <button class="popover-step-btn" onclick={() => updateLineHeight(0.05)} disabled={proseLineHeight >= 2.4}>+</button>
-                </div>
-              </dd>
-            </div>
-          {:else if activeSubPanel === "layout"}
-            <div class="popover-tts-row" onclick={() => activeSubPanel = "main"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
-              <dt>{$_("ui_back_f13dfaca")}</dt>
-              <dd>{$_("library_display_layout")}</dd>
-            </div>
-            <div>
-              <dt>{$_("ui_align")}</dt>
-              <dd>
-                <div class="popover-segmented">
-                  <button class="popover-segment" class:active={proseTextAlign === "left"} onclick={() => updateSettings({ proseReaderTextAlign: "left" })}>{$_("ui_left")}</button>
-                  <button class="popover-segment" class:active={proseTextAlign === "justify"} onclick={() => updateSettings({ proseReaderTextAlign: "justify" })}>{$_("ui_justified")}</button>
-                </div>
-              </dd>
-            </div>
-            <div>
-              <dt>{$_("ui_width")}</dt>
-              <dd style="display: flex; align-items: center; gap: 8px;">
-                <div class="popover-stepper">
-                  <button class="popover-step-btn" onclick={() => updateContentWidth(-40)} disabled={store.settings.proseReaderFullWidth}>-</button>
-                  <span class="popover-step-val" style={store.settings.proseReaderFullWidth ? "opacity: var(--component-reader-core-disabled-step-opacity);" : ""}>
-                    {store.settings.proseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`}
-                  </span>
-                  <button class="popover-step-btn" onclick={() => updateContentWidth(40)} disabled={store.settings.proseReaderFullWidth}>+</button>
-                </div>
-                <button class="popover-btn" class:active={store.settings.proseReaderFullWidth} onclick={() => updateSettings({ proseReaderFullWidth: !store.settings.proseReaderFullWidth })}>{$_("ui_full")}</button>
-              </dd>
-            </div>
-          {:else if false}
-          <div>
-            <dt>{$_("ui_theme")}</dt>
-            <dd>
-              <div class="popover-color-swatches" style="display: flex; flex-wrap: wrap; gap: 4px; max-width: 150px;">
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("sepia")} class:active={proseTheme === "sepia"} onclick={() => updateSettings({ proseReaderTheme: "sepia" })} title={$_("ui_sepia")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("oled")} class:active={proseTheme === "oled"} onclick={() => updateSettings({ proseReaderTheme: "oled" })} title={$_("ui_oled")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("dark")} class:active={proseTheme === "dark"} onclick={() => updateSettings({ proseReaderTheme: "dark" })} title={$_("ui_dark")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("light")} class:active={proseTheme === "light"} onclick={() => updateSettings({ proseReaderTheme: "light" })} title={$_("ui_light")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("nocturne")} class:active={proseTheme === "nocturne"} onclick={() => updateSettings({ proseReaderTheme: "nocturne" })} title={$_("ui_nocturne")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("slate")} class:active={proseTheme === "slate"} onclick={() => updateSettings({ proseReaderTheme: "slate" })} title={$_("ui_slate")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("forest")} class:active={proseTheme === "forest"} onclick={() => updateSettings({ proseReaderTheme: "forest" })} title={$_("ui_forest")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("nord")} class:active={proseTheme === "nord"} onclick={() => updateSettings({ proseReaderTheme: "nord" })} title={$_("ui_nord")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("warm")} class:active={proseTheme === "warm"} onclick={() => updateSettings({ proseReaderTheme: "warm" })} title={$_("ui_warm")}></button>
               </div>
-            </dd>
+            {/if}
           </div>
-          <div>
-            <dt>{$_("ui_textColor")}</dt>
-            <dd>
-              <input
-                class="popover-color-picker"
-                type="color"
-                value={prosePalette.text}
-                onchange={(event) => updateProseColor("text", event.currentTarget.value)}
-                title={$_("ui_textColor_1c7a30e5")}
-              />
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_paperColor")}</dt>
-            <dd>
-              <input
-                class="popover-color-picker"
-                type="color"
-                value={prosePalette.surface}
-                onchange={(event) => updateProseColor("background", event.currentTarget.value)}
-                title={$_("ui_pageBackground")}
-              />
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_font")}</dt>
-            <dd>
-              <select
-                class="popover-select"
-                aria-label={$_("ui_font")}
-                value={proseFontFamily}
-                onchange={(event) => updateSettings({ proseReaderFontFamily: event.currentTarget.value })}
-              >
-                {#each PROSE_READER_FONTS as [value, label] (value)}
-                  <option {value}>{label}</option>
-                {/each}
-              </select>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_size")}</dt>
-            <dd>
-              <div class="popover-stepper">
-                <button class="popover-step-btn" onclick={() => updateFontSize(-1)}>−</button>
-                <span class="popover-step-val">{proseFontSize}{$_("ui_px_07a65dd6")}</span>
-                <button class="popover-step-btn" onclick={() => updateFontSize(1)}>+</button>
-              </div>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_line")}</dt>
-            <dd>
-              <div class="popover-stepper">
-                <button class="popover-step-btn" onclick={() => updateLineHeight(-0.05)}>−</button>
-                <span class="popover-step-val">{proseLineHeight.toFixed(2)}</span>
-                <button class="popover-step-btn" onclick={() => updateLineHeight(0.05)}>+</button>
-              </div>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_align")}</dt>
-            <dd>
-              <button class="popover-btn" onclick={() => updateSettings({ proseReaderTextAlign: proseTextAlign === "justify" ? "left" : "justify" })}>{proseTextAlignLabel}</button>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_width")}</dt>
-            <dd style="display: flex; align-items: center; gap: 8px;">
-              <div class="popover-stepper">
-                <button class="popover-step-btn" onclick={() => updateContentWidth(-40)} disabled={store.settings.proseReaderFullWidth}>−</button>
-                <span class="popover-step-val" style={store.settings.proseReaderFullWidth ? "opacity: var(--component-reader-core-disabled-step-opacity);" : ""}>
-                  {store.settings.proseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`}
-                </span>
-                <button class="popover-step-btn" onclick={() => updateContentWidth(40)} disabled={store.settings.proseReaderFullWidth}>+</button>
-              </div>
-              <button class="popover-btn" class:active={store.settings.proseReaderFullWidth} onclick={() => updateSettings({ proseReaderFullWidth: !store.settings.proseReaderFullWidth })}>{$_("ui_full")}</button>
-            </dd>
-          </div>
-          <div class="popover-tts-row" onclick={() => activeSubPanel = "tts"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') activeSubPanel = "tts"; }}>
-            <dt style="color: var(--reader-text);">{$_("ui_textToSpeech")}</dt>
-            <dd style="color: var(--reader-accent-bright); font-weight: 600; display: flex; align-items: center; gap: 4px;">
-              <span>{$_("ui_configure")}</span>
-              <span class="popover-chevron">&gt;</span>
-            </dd>
-          </div>
-          {/if}
-        </dl>
+        </div>
+      {:else}
+        <ProsePanel kind="novel" tab="text" change={updateSettings} openSettings={isDetachedReaderWindow() ? undefined : openPanelSettings} />
       {/if}
+    {/snippet}
+    {#snippet bottomAction()}
+      <TtsControls controller={tts} inline />
     {/snippet}
 
     <div
       class="viewer novel-viewer"
       class:full-width-panel={store.settings.proseReaderFullWidth}
+      data-reader-filter={novelReaderSettings.colorFilter}
       style={`--prose-page-bg:${prosePalette.bg};--prose-bg:${prosePalette.surface};--prose-text:${prosePalette.text};`}
       role="presentation"
       tabindex="-1"
@@ -1189,19 +1320,16 @@
               {
                 label: store.settings.flareSolverrEnabled ? $_("ui_openSettings") : $_("ui_startFlaresolverr"),
                 kind: "primary",
-                icon: "plug",
                 onClick: store.settings.flareSolverrEnabled ? () => setSettingsOpen(true) : startFlareSolverrForChapter,
               },
               {
                 label: $_("ui_retryChapter"),
                 kind: "secondary",
-                icon: "retry",
                 onClick: loadChapter,
               },
             ] : [{
               label: $_("ui_retryChapter"),
               kind: "primary",
-              icon: "retry",
               onClick: loadChapter,
             }]}
           />
@@ -1218,17 +1346,55 @@
           />
         </div>
       {:else}
-        <article
-          class="reader-body prose"
+        {#if customNovelCss}<svelte:element this={"style"}>{customNovelCss}</svelte:element>{/if}
+        <div class="chapter-edge chapter-edge--start" bind:this={topEdgeEl}>
+          <span class="chapter-edge-n">{chapterEdgeLabel("start")}</span>
+          <span class="chapter-edge-t">{previousChapter ? edgeHeading(previousChapter) : $_("reader_start_noPrev")}</span>
+          {#if previousChapter}
+            <button class="ep-btn ep-btn--ghost chapter-edge-go" type="button" onclick={() => void openChapter(previousChapter, true)}>
+              <ArrowLeft size={14} weight="bold" aria-hidden="true" />{$_("reader_start_previous")}
+            </button>
+          {/if}
+        </div>
+        <article data-novel-reader-text
+          class="reader-body prose chapter"
+          class:uses-source-fonts={novelReaderSettings.sourceFonts}
+          class:tts-reading={ttsStateVersion >= 0 && tts.state.isPlaying && tts.state.mark === "dim"}
+          data-mark={ttsStateVersion >= 0 ? tts.state.mark : undefined}
           bind:this={readerBodyEl}
-          style={`--prose-font-size:${proseFontSize}px;--prose-line-height:${proseLineHeight};--prose-paragraph-spacing:${proseParagraphSpacing}em;--prose-content-width:${proseContentWidth}px;--prose-font-family:${proseFontFamily};--prose-align:${proseTextAlign};`}
-        >{@html chapterHtml}</article>
+          style={`--prose-font-size:${proseFontSize}px;--prose-line-height:${proseLineHeight};--prose-paragraph-spacing:${proseParagraphSpacing}em;--prose-indent:${store.settings.novelFirstLineIndent ?? 0}em;--prose-margin:${store.settings.proseReaderMargin === undefined ? "clamp(24px, 6vw, 70px)" : store.settings.proseReaderMargin + "px"};--prose-content-width:${proseContentWidth}px;--prose-font-family:${proseFontFamily};--prose-align:${proseTextAlign};`}
+        >
+          <header class="chapter-head">
+            {#if headingParts.eyebrow}<span class="chapter-head-n">{headingParts.eyebrow}</span>{/if}
+            {#if headingParts.title}<h1 class="chapter-head-t">{headingParts.title}</h1>{/if}
+          </header>
+          {@html visibleChapterHtml}
+        </article>
+        <div class="chapter-edge chapter-edge--end" bind:this={bottomEdgeEl}>
+          <span class="chapter-edge-n">{chapterEdgeLabel("end")}</span>
+          <span class="chapter-edge-t">{nextChapter ? edgeHeading(nextChapter) : $_("reader_end_noNext")}</span>
+          {#if nextChapter}
+            <button class="ep-btn ep-btn--ghost chapter-edge-go" type="button" onclick={() => openRelativeChapter("next")}>
+              {$_("reader_end_continue")}<ArrowRight size={14} weight="bold" aria-hidden="true" />
+            </button>
+          {/if}
+        </div>
       {/if}
     </div>
+    {#if novelReaderSettings.customTint}
+      <div
+        class="novel-tint"
+        aria-hidden="true"
+        style:background={novelReaderSettings.customTintColor}
+        style:--tint-opacity={novelReaderSettings.customTintOpacity}
+        style:mix-blend-mode={novelReaderSettings.customTintBlend}
+      ></div>
+    {/if}
   </ReaderHud>
 {/if}
 
 <style>
+
   .novel-viewer:focus {
     outline: none;
   }
@@ -1238,19 +1404,70 @@
     overflow-y: auto;
     overflow-x: hidden;
     position: relative;
-    background: var(--component-reader-core-prose-viewer-bg);
+    /* One flat sheet of the theme's paper, as in reader-text.html: no card on a backdrop. */
+    background: var(--component-reader-core-prose-panel-bg);
     color: var(--component-reader-core-prose-viewer-fg);
   }
 
+  /* The paper changes with the ink: inverting only the text would leave black on dark. */
+  .novel-viewer[data-reader-filter="gray"] { filter: grayscale(1); }
+  .novel-viewer[data-reader-filter="invert"] { filter: invert(1); }
+  .novel-viewer[data-reader-filter="sepia"] { filter: sepia(0.65); }
+
+  /* Over the page and under the controls; it stays put while the chapter scrolls. */
+  .novel-tint {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: var(--tint-opacity);
+  }
+
+  /* The chapter's two ends, in the page's own ink: where it starts or ends, the chapter on that side, and a quiet button. */
+  .chapter-edge {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 40px 20px 44px;
+    text-align: center;
+    line-height: 18px;
+  }
+
+  /* Clear of the reader bars, so the label and button stay readable and clickable while the HUD shows. */
+  .chapter-edge--start { padding-top: 96px; }
+  .chapter-edge--end { padding-bottom: 112px; }
+
+  .chapter-edge-n {
+    font-size: 12px;
+    opacity: var(--component-reader-core-chapter-edge-label-opacity);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chapter-edge-t {
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+
+  .chapter-edge-go {
+    margin-top: 14px;
+    color: inherit;
+    opacity: var(--component-reader-core-chapter-edge-action-opacity);
+  }
+
+  .chapter-edge-go:hover {
+    color: inherit;
+    opacity: var(--component-reader-core-fade-visible-opacity);
+    background: var(--component-reader-core-chapter-edge-action-hover-bg);
+  }
+
+  /* The text column: 620px of text at the default width, its heading 92px down, clear of the top bar. */
   .reader-body {
-    padding: clamp(42px, 6vw, 72px);
-    margin: var(--sp-3) auto;
-    width: min(var(--prose-content-width, 760px), calc(100% - 40px));
-    min-height: calc(100% - var(--sp-6));
-    border: var(--component-reader-core-prose-panel-border);
-    border-radius: var(--component-reader-core-prose-panel-radius);
-    background: var(--component-reader-core-prose-panel-bg);
-    box-shadow: var(--component-reader-core-prose-panel-shadow);
+    padding: 92px var(--prose-margin) 48px;
+    margin: 0 auto;
+    width: min(var(--prose-content-width, 760px), 100%);
+    min-height: 100%;
     color: var(--prose-text, var(--text-primary));
     font-family: var(--prose-font-family, Georgia, serif);
     line-height: var(--prose-line-height, 1.75);
@@ -1258,15 +1475,40 @@
     text-align: var(--prose-align, left);
   }
 
+  .reader-body:not(.uses-source-fonts) :global(*) {
+    font-family: var(--prose-font-family, Georgia, serif) !important;
+  }
+
   .novel-viewer.full-width-panel .reader-body {
     width: 100%;
     max-width: 100%;
-    min-height: 100%;
-    margin: 0;
-    border: none;
-    border-radius: var(--component-reader-core-prose-panel-full-radius);
-    box-shadow: var(--component-reader-core-prose-panel-full-shadow);
   }
+
+  .chapter-head {
+    margin: 0 0 30px;
+    text-align: left;
+  }
+
+  .reader-body .chapter-head-n {
+    display: block;
+    font-family: var(--ep-font-ui);
+    font-size: 12px;
+    line-height: 16px;
+    opacity: var(--component-reader-core-chapter-edge-label-opacity);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .reader-body .chapter-head-t {
+    margin: 0;
+    font-family: var(--ep-font-display);
+    font-size: 30px;
+    line-height: 36px;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: inherit;
+  }
+
+  .reader-body .chapter-head-n + .chapter-head-t { margin-top: 8px; }
 
   .reader-body :global(p),
   .reader-body :global(div) {
@@ -1274,16 +1516,35 @@
     margin: 0 0 var(--prose-paragraph-spacing, 1.1em);
   }
 
+  .reader-body :global(p + p) {
+    text-indent: var(--prose-indent, 0);
+  }
+
   .reader-body :global(img) {
     max-width: 100%;
     height: auto;
   }
 
+  .reader-body[data-mark="highlight"] :global(.tts-active-segment) { background: var(--ep-accent-soft); }
+  .reader-body[data-mark="underline"] :global(.tts-active-segment) { text-decoration: underline; }
+
   .reader-body :global(.tts-active-segment) {
-    border-radius: var(--component-reader-core-prose-tts-radius);
-    background: var(--component-reader-core-prose-tts-bg);
-    box-shadow: var(--component-reader-core-prose-tts-shadow);
+    opacity: var(--component-reader-core-fade-visible-opacity);
+    background: transparent;
     transition: var(--component-reader-core-prose-tts-transition);
+  }
+
+  .reader-body.tts-reading :global(p:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(li:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(blockquote:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(h1:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(h2:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(h3:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(h4:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(h5:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(h6:not(.tts-active-segment)) {
+    opacity: var(--component-reader-core-disabled-step-opacity);
+    transition: opacity var(--component-reader-core-fade-transition);
   }
 
   .center-overlay {

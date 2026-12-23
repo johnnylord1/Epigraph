@@ -67,6 +67,7 @@ import eu.davidea.flexibleadapter.items.IFlexible
 import eu.davidea.flexibleadapter.items.IHeader
 import eu.davidea.flexibleadapter.items.ISectionable
 import com.google.android.material.R as materialR
+import epigraph.support.showHelpDialog
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.core.preference.Preference
 import eu.kanade.tachiyomi.data.database.models.Category
@@ -135,7 +136,6 @@ import eu.kanade.tachiyomi.util.system.isImeVisible
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
-import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.appBar
@@ -2126,7 +2126,7 @@ open class LibraryController(
                 if (!hasActiveFilters) {
                     listOf(
                         EmptyView.Action(MR.strings.getting_started_guide) {
-                            activity?.openInBrowser("https://mihon.app/docs/guides/getting-started#_2-adding-sources")
+                            activity?.showHelpDialog(MR.strings.getting_started_guide, MR.strings.getting_started_guide_info)
                         },
                     )
                 } else {

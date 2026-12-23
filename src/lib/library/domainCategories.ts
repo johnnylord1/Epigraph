@@ -168,13 +168,30 @@ export function moveBooksCategory(
   }));
 }
 
+/** Mirrors buildVisibleComicsCategories: hidden categories drop out, the default leads. */
+export function buildVisibleBooksCategories(
+  categories: BooksCategory[],
+  defaultCategoryId: string | null = null,
+  hiddenCategoryIds: readonly string[] = [],
+): BooksCategory[] {
+  return sortBooksCategories(categories)
+    .filter((category) => !hiddenCategoryIds.includes(category.id))
+    .sort((left, right) => {
+      if (left.id === defaultCategoryId) return -1;
+      if (right.id === defaultCategoryId) return 1;
+      return 0;
+    });
+}
+
 export function buildBooksCategoryCollections(
   categories: BooksCategory[],
   assignments: Record<string, string[]>,
   activeCategoryId: string | null,
   allCount: number,
+  defaultCategoryId: string | null = null,
+  hiddenCategoryIds: readonly string[] = [],
 ): LibraryCollectionVM[] {
-  const sorted = sortBooksCategories(categories);
+  const sorted = buildVisibleBooksCategories(categories, defaultCategoryId, hiddenCategoryIds);
 
   return [
     {
@@ -184,7 +201,7 @@ export function buildBooksCategoryCollections(
       icon: "stack",
       active: activeCategoryId === null,
       reorderable: false,
-      isDefault: true,
+      isDefault: false,
     },
     ...sorted.map((category) => ({
       id: category.id,
@@ -193,7 +210,7 @@ export function buildBooksCategoryCollections(
       icon: "folder" as const,
       active: activeCategoryId === category.id,
       reorderable: true,
-      isDefault: false,
+      isDefault: category.id === defaultCategoryId,
     })),
   ];
 }

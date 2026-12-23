@@ -1,10 +1,11 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=EB+Garamond:ital,wght@0,400..800;1,400..800&family=Literata:ital,opsz,wght@0,7..72,200..900;1,7..72,200..900&family=Lora:ital,wght@0,400..700;1,400..700&family=Manrope:wght@200;300;400;500;600;700;800&family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap");
+@import "./fonts.generated.css";
 @import "./tokens.css";
 @import "./builtin-themes.generated.css";
 @import "./nocturne-theme.css";
 @import "./animations.css";
 @import "./nocturne-port.css";
 @import "./ui-motion.css";
+@import "./redesign.css";
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -34,9 +35,9 @@ html, body, #app { width: 100%; min-height: 100%; overflow: hidden; }
 }
 
 body {
-  background: var(--bg-void);
-  color: var(--text-primary);
-  font-family: var(--font-sans);
+  background: var(--ep-bg-base);
+  color: var(--ep-ink-1);
+  font-family: var(--ep-font-ui);
   font-size: var(--text-base);
   line-height: var(--leading-base);
   -webkit-font-smoothing: auto;

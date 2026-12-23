@@ -287,7 +287,8 @@ export function mergeRecommendationCandidates(
   for (const candidate of candidates) {
     const incoming = cloneRecommendationCandidate(candidate);
     const matchingRecords = new Set<number>();
-    for (const key of recommendationCandidateIdentityKeys(incoming)) {
+    const incomingKeys = recommendationCandidateIdentityKeys(incoming);
+    for (const key of incomingKeys) {
       const recordIndex = identityToRecord.get(key);
       if (recordIndex !== undefined && records[recordIndex]?.active) {
         matchingRecords.add(recordIndex);
@@ -296,7 +297,7 @@ export function mergeRecommendationCandidates(
 
     if (matchingRecords.size === 0) {
       const recordIndex = records.length;
-      const identityKeys = new Set(recommendationCandidateIdentityKeys(incoming));
+      const identityKeys = new Set(incomingKeys);
       records.push({ candidate: incoming, identityKeys, active: true });
       for (const key of identityKeys) identityToRecord.set(key, recordIndex);
       continue;
@@ -439,8 +440,16 @@ function strongestMetric<T extends RecommendationProviderSignal["score"]>(curren
   return incomingPower > currentPower ? incoming : current;
 }
 
+/** A library work is asked for its type several times per pass, and works are replaced, never edited. */
+const inferredContentTypes = new WeakMap<Manga, RecommendationContentType>();
+
 function inferMangaContentType(manga: Manga): RecommendationContentType {
-  return inferMangaRecommendationContentType(manga);
+  let contentType = inferredContentTypes.get(manga);
+  if (!contentType) {
+    contentType = inferMangaRecommendationContentType(manga);
+    inferredContentTypes.set(manga, contentType);
+  }
+  return contentType;
 }
 
 const MANHWA_SOURCE_MARKERS = ["asura", "flame", "reaper", "void scans"];

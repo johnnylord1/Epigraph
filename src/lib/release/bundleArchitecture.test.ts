@@ -10,7 +10,7 @@ describe("release bundle architecture", () => {
 
     for (const modulePath of [
       "./components/layout/Layout.svelte",
-      "./components/layout/Toaster.svelte",
+      "./components/ui/TitleBarNotice.svelte",
       "./components/reader/Reader.svelte",
       "./lib/discord",
       "./lib/syncdDesktop",

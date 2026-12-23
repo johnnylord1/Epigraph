@@ -413,7 +413,6 @@
     <string name="myanimelist_relogin">Por favor inicie sessão no MAL novamente</string>
     <string name="no_chapters_error">Nenhum capítulo encontrado</string>
     <string name="last_used">Último usado</string>
-    <string name="unofficial_extension_message">Esta extensão não vem da lista oficial de extensões do Tachiyomi.</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">Não oficial</string>
     <string name="may_contain_nsfw">Pode conter conteúdo NSFW (18+)</string>
@@ -530,7 +529,7 @@
     <string name="beta">BETA</string>
     <string name="added_to_">Adicionado em %1$s</string>
     <string name="add_to_">Adicionar em %1$s</string>
-    <string name="webview_is_required">A WebView é necessária para o Tachiyomi</string>
+    <string name="webview_is_required">A WebView é necessária para o Epigraph</string>
     <string name="automatic_removal">Remoção automática</string>
     <string name="always_delete">Sempre apagar</string>
     <string name="always_keep">Sempre manter</string>
@@ -817,16 +816,15 @@
     <string name="log_out">Terminar sessão</string>
     <string name="log_out_from_">Terminar sessão em %1$s\?</string>
     <string name="every_3_days">A cada 3 dias</string>
-    <string name="download_queue_size_warning">Aviso: downloads grandes em massa podem levar as fontes a ficarem lentas e/ou começarem a bloquear o Tachiyomi. Toque para saber mais.</string>
+    <string name="download_queue_size_warning">Aviso: downloads grandes em massa podem levar as fontes a ficarem lentas e/ou começarem a bloquear o Epigraph.</string>
     <string name="ext_installer_shizuku_stopped">O Shizuku não está em execução</string>
     <string name="ext_installer_shizuku_unavailable_dialog">Instale e inicie o Shizuku para utilizá-lo como o instalador de extensões.</string>
     <string name="help_translate">Ajude a traduzir</string>
     <string name="show_outline_around_covers">Mostrar contorno ao redor das capas</string>
-    <string name="notification_size_warning">Atualizações grandes podem levar ao aumento do uso da bateria e abrandamento das fontes. Toque para aprender mais.</string>
+    <string name="notification_size_warning">Atualizações grandes podem levar ao aumento do uso da bateria e abrandamento das fontes.</string>
     <string name="scanlators">Tradutores</string>
     <string name="save_chapters_as_cbz">Guardar como ficheiro CBZ</string>
     <string name="theme_buttons_based_on_cover">Tema dos botões com base na capa</string>
-    <string name="helpful_translation_links">Links de tradução úteis</string>
     <string name="filter_groups">Filtrar grupos de tradutores</string>
     <string name="cannot_remove_tracking_while_offline">O rastreador não pode ser removido de %1$s enquanto estiver off-line</string>
     <string name="use_suggested_date">Usar data sugerida</string>
@@ -952,7 +950,6 @@
     <string name="downloads_swipe_tutorial">Transferências podem ser canceladas ao deslizá-las 
 \nDeslize esta dica para dispensá-la</string>
     <string name="show_">Mostrar %1$s</string>
-    <string name="learn_why">Aprenda porquê</string>
     <string name="must_view_details_before_migration">Os detalhes desta entrada devem ser vistos antes de ser capaz de migrar</string>
     <string name="not_rated">Não avaliados</string>
     <string name="view_all">Veja todos</string>
@@ -989,7 +986,7 @@
     <string name="onboarding_finish">Começar</string>
     <string name="onboarding_storage_info">Escolha uma pasta onde o %1$s irá armazenar as descargas de capítulos, backups e mais.\n\nUma pasta dedicada é recomendada.\n\nPasta selecionada: %2$s</string>
     <string name="onboarding_storage_action_select">Selecionar uma pasta</string>
-    <string name="onboarding_storage_help_info">A atualizar de uma versão anterior e não tem certeza o que escolher? Consulte o guia de armazenamento para mais informações.</string>
+    <string name="onboarding_storage_help_info">A migrar de uma aplicação anterior? Veja como transferir a sua biblioteca com uma cópia de segurança ou uma pasta partilhada.</string>
     <string name="onboarding_storage_help_action">Guia de armazenamento</string>
     <string name="onboarding_permission_type_required">Obrigatório</string>
     <string name="onboarding_permission_type_optional">Opcional, mas recomendado</string>
@@ -1055,7 +1052,7 @@
     <string name="download_with_id">Auto-anexar ID</string>
     <string name="download_with_id_details">Pode corrigir problemas com conflitos de capítulos descarregados quando eles têm o mesmo nome</string>
     <string name="file_picker_uri_permission_unsupported">Falha ao adquirir acesso persistente à pasta. A app pode se comportar de forma inesperada.</string>
-    <string name="information_cloudflare_help">Toque aqui para obter ajuda com o Cloudflare</string>
+    <string name="cloudflare_verification_required">Este site exige uma verificação da Cloudflare. Conclua a verificação se for apresentada ou tente novamente mais tarde.</string>
     <string name="action_webview_back">Voltar</string>
     <string name="action_webview_forward">Frente</string>
     <string name="action_webview_refresh">Atualizar</string>
@@ -1084,4 +1081,5 @@
     <string name="untrusted_extension_message">Extensões maliciosas podem ler qualquer credencial de login armazenada ou executar código arbitrário.\n\nAo confiar nesta extensão, aceita esses riscos.</string>
     <string name="pref_hardware_bitmap_threshold">Limiar personalizado de bitmap em hardware</string>
     <string name="pref_hardware_bitmap_threshold_summary">Se o leitor carregar uma imagem em branco reduzir incrementalmente o limiar.\nEscolhido: %s</string>
+    <string name="upcoming_guide_message">O calendário estima os próximos lançamentos pelo histórico de capítulos da biblioteca. Ative a previsão inteligente de lançamentos em Definições → Biblioteca. Os títulos com pouco histórico podem não aparecer.</string>
 </resources>

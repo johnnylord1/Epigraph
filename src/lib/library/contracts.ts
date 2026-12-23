@@ -39,6 +39,7 @@ export interface LibrarySortOptionVM {
 export interface LibraryFilterOptionVM {
   id: string;
   label: string;
+  count?: number;
 }
 
 export interface LibraryToolbarVM {
@@ -86,6 +87,12 @@ export interface LibrarySourceMetricBannerVM {
   hasFlag?: boolean;
 }
 
+export interface LibraryCardTimelineCaptionVM {
+  lead: string;
+  detail: string;
+  note: string;
+}
+
 export interface LibraryCardVM {
   id: string;
   title: string;
@@ -96,6 +103,10 @@ export interface LibraryCardVM {
   sourceMetricBanner?: LibrarySourceMetricBannerVM | null;
   metaChips: string[];
   progress?: LibraryCardProgressVM | null;
+  /** Grid caption mark in place of the unread count: "41%" while reading, "Read" when done, null for nothing. */
+  readingMark?: { label: string; done: boolean } | null;
+  /** In a recent (Updates/History) the caption's second line: accent lead ("3 new"), detail and note. */
+  timelineCaption?: LibraryCardTimelineCaptionVM | null;
   selectable: boolean;
   selected: boolean;
   disabled?: boolean;

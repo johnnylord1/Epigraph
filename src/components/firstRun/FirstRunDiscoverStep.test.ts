@@ -19,7 +19,7 @@ it("blocks search and navigation while a novel is being saved", async () => {
   });
   render(FirstRunDiscoverStep, { props: { workflow } });
   await fireEvent.click(await screen.findByRole("button", { name: "Add Pending novel" }));
-  for (const name of ["Back", "Finish setup", "Search"]) expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
+  for (const name of ["Back", "Finish setup"]) expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
   release();
   await waitFor(() => expect(screen.getByRole("button", { name: "Finish setup" }).hasAttribute("disabled")).toBe(false));
 });
@@ -57,7 +57,7 @@ it("uses the compact discovery surface and lets setup finish with or without a L
     props: { workflow, onLibraryChange, onContinue },
   });
 
-  expect(screen.getByRole("heading", { name: "Add titles to your library" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Add a few to start" })).toBeTruthy();
   expect(container.querySelector(".browse-topbar, .root--embedded, .rail, .n-topbar")).toBeNull();
   expect(await screen.findByText("Popular title")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Finish setup" }).hasAttribute("disabled")).toBe(false);
@@ -88,4 +88,80 @@ it("shows a retryable empty/error state without blocking setup", async () => {
   expect((await screen.findByRole("alert")).textContent).toContain(translate("firstRun.discover.sourcesFailed", { sources: "Broken" }));
   expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Finish setup" }).hasAttribute("disabled")).toBe(false);
+});
+
+it("switches between comic and book recommendations without reloading their sources", async () => {
+  const findManga = vi.fn(async () => [{ id: 1, title: "Comic title", coverUrl: null, inLibrary: false }]);
+  const findNovels = vi.fn(async () => [{ id: "novel", title: "Novel title", coverUrl: null, inLibrary: false }]);
+  const workflow = createFirstRunDiscoveryWorkflow({
+    loadMangaSources: async () => [{ id: "comics", name: "Comic source" }],
+    loadNovelSources: async () => [{ id: "novels", name: "Novel source" }],
+    findManga, findNovels, addManga: async () => {}, addNovel: async () => {},
+  });
+  render(FirstRunDiscoverStep, { props: { workflow } });
+
+  expect(await screen.findByText("Comic title")).toBeTruthy();
+  expect(screen.queryByText("Novel title")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Books" }));
+  expect(screen.getByText("Novel title")).toBeTruthy();
+  expect(screen.queryByText("Comic title")).toBeNull();
+  expect(findManga).toHaveBeenCalledOnce();
+  expect(findNovels).toHaveBeenCalledOnce();
+});
+
+it("takes a title picked here back off the shelf on a second click, never one that was already in the library", async () => {
+  const removeManga = vi.fn(async (_source: unknown, _result: { id: string | number }) => {});
+  const workflow = createFirstRunDiscoveryWorkflow({
+    loadMangaSources: async () => [{ id: "source", name: "MangaDex" }],
+    loadNovelSources: async () => [],
+    findManga: async () => [
+      { id: 1, title: "Picked now", coverUrl: null, inLibrary: false },
+      { id: 2, title: "Already kept", coverUrl: null, inLibrary: true },
+    ],
+    findNovels: async () => [],
+    addManga: async () => {},
+    addNovel: async () => {},
+    removeManga,
+  });
+  const onLibraryChange = vi.fn();
+  const { container } = render(FirstRunDiscoverStep, { props: { workflow, onLibraryChange } });
+
+  expect((await screen.findByRole("button", { name: "Already kept is in the library" })).hasAttribute("disabled")).toBe(true);
+  await fireEvent.click(screen.getByRole("button", { name: "Add Picked now" }));
+  const takeBack = await screen.findByRole("button", { name: "Take Picked now off your shelf" });
+  expect(takeBack.getAttribute("aria-pressed")).toBe("true");
+  expect(container.querySelector(".counter-number")?.textContent).toBe("2");
+
+  await fireEvent.click(takeBack);
+  await waitFor(() => expect(removeManga).toHaveBeenCalledOnce());
+  expect(removeManga.mock.calls[0][1]).toMatchObject({ id: 1 });
+  expect(await screen.findByRole("button", { name: "Add Picked now" })).toBeTruthy();
+  expect(container.querySelector(".counter-number")?.textContent).toBe("1");
+  expect(onLibraryChange).toHaveBeenLastCalledWith(true);
+});
+
+it("explains when no extensions are installed instead of claiming installed ones returned nothing", async () => {
+  const workflow = createFirstRunDiscoveryWorkflow({
+    loadMangaSources: async () => [],
+    loadNovelSources: async () => [],
+    findManga: async () => [],
+    findNovels: async () => [],
+    addManga: async () => {},
+    addNovel: async () => {},
+  });
+  render(FirstRunDiscoverStep, { props: { workflow } });
+  expect(await screen.findByText(translate("firstRun.discover.noExtensions"))).toBeTruthy();
+});
+
+it("keeps the installed-extensions empty copy when sources exist but return no titles", async () => {
+  const workflow = createFirstRunDiscoveryWorkflow({
+    loadMangaSources: async () => [{ id: "source", name: "MangaDex" }],
+    loadNovelSources: async () => [],
+    findManga: async () => [],
+    findNovels: async () => [],
+    addManga: async () => {},
+    addNovel: async () => {},
+  });
+  render(FirstRunDiscoverStep, { props: { workflow } });
+  expect(await screen.findByText(translate("firstRun.discover.empty"))).toBeTruthy();
 });

@@ -6,18 +6,18 @@
 <script lang="ts">
   import { _, translate } from "../../lib/i18n/runtime";
   import { onMount, type ComponentProps } from "svelte";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { getCurrentWindow, openDialog as openFileDialog } from "../../lib/bridge";
   import { Books, CheckSquare, Folder, FolderSimplePlus, ShareNetwork, Trash, UploadSimple, X } from "phosphor-svelte";
-  import { addToast, removeBook, setActiveBookId, setLibraryScrollTop, store, updateSettings, upsertBook } from "../../store/state.svelte";
-  import { hasBookLocalAsset, MISSING_BOOK_ASSET_MESSAGE } from "../../lib/books/availability";
+  import { addToast, openBookReader, removeBook, setActiveBookId, setLibraryScrollTop, store, updateSettings, upsertBook } from "../../store/state.svelte";
+  import { hasBookLocalAsset } from "../../lib/books/availability";
   import { BookAssetResolver } from "../../lib/books/assets";
-  import { removeBookAssets } from "../../lib/books/storage";
-  import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
+  import { removeUnusedBookAssets } from "../../lib/books/storage";
   import { BOOK_IMPORT_EXTENSIONS, importLocalBookFile, isSupportedBookImportPath } from "../../lib/books/importFile";
   import type { BookEntry, BookProgress } from "../../lib/books/types";
   import { isBookFinished } from "../../lib/books/progress";
   import { presentBookWithCoverSrc } from "../../lib/books/presentation";
   import { getBookSectionCount } from "../../lib/books/summary";
+  import { buildBookReadingMark } from "../../lib/library/booksSection";
   import { createBookLibraryCardId } from "../../lib/library/cardIdentity";
   import {
     createBooksCategory,
@@ -27,6 +27,7 @@
   } from "../../lib/library/domainCategories";
   import { computeLibraryLayout, measureListViewportHeight, type LibraryPreferredGridColumns, type LibraryViewMode } from "../../lib/libraryDisplay";
   import type { BooksSectionVM, LibraryCardVM } from "../../lib/library/contracts";
+  import { libraryRecentEmptyCopy, libraryTimelineDayLabels, type LibraryTimeline } from "../../lib/library/recents";
   import {
     buildNovelShelfCard,
     type NovelShelfCard,
@@ -35,6 +36,7 @@
   import type { PersistedNovelLibraryEntry } from "../../lib/novels/domain";
   import type { Manga } from "../../lib/types";
   import ContextMenu from "../shared/ContextMenu.svelte";
+  import LibraryConfirmRemovalModal from "./LibraryConfirmRemovalModal.svelte";
   import LibraryShareModal from "./LibraryShareModal.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import VirtualLibraryCardGrid from "./VirtualLibraryCardGrid.svelte";
@@ -55,9 +57,13 @@
     novelEntries?: PersistedNovelLibraryEntry[];
     novelCardContext?: NovelShelfCardContext;
     onOpenNovel?: (novelId: string) => void;
+    /** Takes novels out of the library with their place, bookmarks and chapter list. */
+    onRemoveNovels?: (novelIds: string[]) => Promise<void>;
     /** True when search, status, genre or shelf filters hide titles that exist. */
     filtersActive?: boolean;
     onClearFilters?: () => void;
+    /** An open recent: shows its books and novels in its order, with day rails and captions. */
+    timeline?: LibraryTimeline | null;
   };
 
   let {
@@ -78,12 +84,16 @@
       hardcoverRecordByNovelId: new Map(),
     },
     onOpenNovel = () => {},
+    onRemoveNovels = async () => {},
     filtersActive = false,
     onClearFilters,
+    timeline = null,
   }: Props = $props();
 
   const win = getCurrentWindow();
   let contentEl: HTMLDivElement | null = $state(null);
+  // The list's real position, kept from its scroll events.
+  let contentScrollTop = 0;
   let dropActive = $state(false);
   let importingDrop = $state(false);
   let brokenCoverKeys = $state(new Set<string>());
@@ -99,6 +109,7 @@
   let bulkWorking = $state(false);
   let bulkMoveOpen = $state(false);
   let shareMangas = $state<Manga[] | null>(null);
+  let pendingRemoval = $state.raw<{ books: BookEntry[]; novels: PersistedNovelLibraryEntry[] } | null>(null);
   let longPressTimer: ReturnType<typeof setTimeout> | null = null;
   let longPressedCardId: string | null = null;
   let scrollReady = false;
@@ -153,7 +164,18 @@
     return hasStarted ? "In progress" : "Not started";
   }
 
-  const totalCardCount = $derived(books.length + novelEntries.length);
+  // In a recent the cards follow its order instead of books first, then novels.
+  const timelineCardIds = $derived(
+    timeline
+      ? timeline.entries.map((entry) => entry.cardId).filter((cardId) => bookByCardId.has(cardId) || novelByCardId.has(cardId))
+      : null,
+  );
+  const timelineEntryByCardId = $derived(
+    timeline ? new Map(timeline.entries.map((entry) => [entry.cardId, entry])) : null,
+  );
+  const timelineDayLabels = $derived(timeline && timelineCardIds ? libraryTimelineDayLabels(timelineCardIds, timeline) : null);
+  const timelineEmptyCopy = $derived(timeline ? libraryRecentEmptyCopy(timeline.recent, store.settings) : null);
+  const totalCardCount = $derived(timelineCardIds ? timelineCardIds.length : books.length + novelEntries.length);
   const layout = $derived(
     computeLibraryLayout({
       availableWidth: contentWidth,
@@ -199,7 +221,9 @@
     return {
       id: cardId,
       title: presented.title,
-      subtitle: formatBookFileSource(book),
+      readingMark: buildBookReadingMark(progress),
+      // Caption "Mirela Duarte · EPUB": the author, then the file type as the quiet source part.
+      subtitle: book.author?.trim() || formatBookFileSource(book),
       coverSrc: presented.coverSrc,
       coverFit: "cover",
       badges,
@@ -208,7 +232,7 @@
         ? {
             primaryLabel: String(readCount),
             secondaryLabel: chapterCount > 0 ? translate("library.card.ofChapters", { count: chapterCount }) : undefined,
-            percent: chapterCount > 0 ? Math.max(0, Math.min(1, readCount / chapterCount)) : presented.readPercent,
+            percent: presented.readPercent,
           }
         : null,
       selectable: selectMode,
@@ -218,21 +242,32 @@
         flagLabel: "",
         downloadedCount: 0,
         newCount: unreadCount,
-        sourceName: null,
+        sourceName: book.author?.trim() ? formatBookFileSource(book) : null,
       },
     };
   }
 
   function buildRawNovelCard(entry: PersistedNovelLibraryEntry): NovelShelfCard {
     const raw = buildNovelShelfCard(entry, novelCardContext);
+    const author = entry.author?.trim();
     return {
       ...raw,
+      // Same caption as file books, "Clara Noor · Royal Road"; the list row keeps the source.
+      subtitle: viewMode !== "list" && author ? author : raw.subtitle,
       selectable: selectMode,
       selected: selectedCardIds.has(raw.id),
     };
   }
 
   function getRawCardAt(index: number): LibraryCardVM | null {
+    if (timelineCardIds) {
+      const cardId = timelineCardIds[index];
+      const timedBook = cardId ? bookByCardId.get(cardId) : undefined;
+      const timedNovel = cardId && !timedBook ? novelByCardId.get(cardId) : undefined;
+      const card = timedBook ? buildRawBookCard(timedBook) : timedNovel ? buildRawNovelCard(timedNovel) : null;
+      const entry = card ? timelineEntryByCardId?.get(card.id) : undefined;
+      return card && entry ? { ...card, timelineCaption: { lead: entry.lead, detail: entry.detail, note: entry.note } } : card;
+    }
     const book = books[index];
     if (book) return buildRawBookCard(book);
     const novel = novelEntries[index - books.length];
@@ -251,6 +286,7 @@
   }
 
   function getCardIdAt(index: number): string {
+    if (timelineCardIds) return timelineCardIds[index] ?? String(index);
     const book = books[index];
     if (book) return createBookLibraryCardId(book.id);
     const novel = novelEntries[index - books.length];
@@ -301,7 +337,8 @@
 
     if (active) {
       setLibraryScrollTop(0);
-      if (contentEl) contentEl.scrollTo({ top: 0 });
+      // Scrolling lays out the whole new list on the spot, so skip it when already at the top.
+      if (contentScrollTop !== 0 && contentEl) contentEl.scrollTo({ top: 0 });
     }
   });
 
@@ -352,18 +389,28 @@
         try {
           await importBookFile(path);
         } catch (error) {
-          const message =
-            error instanceof Error ? error.message : translate("library.import.failedBody", { file: fileBasename(path) });
+          console.error("Book import failed:", error);
           addToast({
             kind: "error",
             title: translate("library.import.failedTitle", { file: fileBasename(path) }),
-            body: message,
+            body: translate("library.import.failedBody"),
           });
         }
       }
     } finally {
       importingDrop = false;
     }
+  }
+
+  /** Opens the Share dialog for one card, for the featured work's menu above the grid. */
+  export function shareWork(cardId: string) {
+    const works = buildShareWorksForSelection(new Set([cardId]));
+    if (works.length) shareMangas = works;
+  }
+
+  /** Asks before removing, for the featured work's menu above the grid. */
+  export function askRemoval(removal: { books: BookEntry[]; novels: PersistedNovelLibraryEntry[] }) {
+    pendingRemoval = removal;
   }
 
   /** Imports books chosen in the system file picker, for people who do not drag files in. */
@@ -450,11 +497,23 @@
       addToast({
         kind: "info",
         title: translate("bookDetail_fileMissing"),
-        body: MISSING_BOOK_ASSET_MESSAGE,
+        body: translate("bookDetail_fileMissingBody"),
       });
       return;
     }
     setActiveBookId(book.id);
+  }
+
+  function resumeBook(cardId: string) {
+    const novel = novelByCardId.get(cardId);
+    if (novel) {
+      onOpenNovel(novel.id);
+      return;
+    }
+    const book = bookByCardId.get(cardId);
+    if (!book || !hasBookLocalAsset(book)) return;
+    setActiveBookId(book.id);
+    openBookReader(book.id);
   }
 
   function openBookContext(cardId: string, event: MouseEvent) {
@@ -502,7 +561,7 @@
   async function removeSingleLocalBook(book: BookEntry) {
     removeBook(book.id);
     try {
-      await removeBookAssets(book.assetPath, book.coverPath);
+      await removeUnusedBookAssets(book, store.books);
     } catch {
       // Asset cleanup is best-effort.
     }
@@ -525,15 +584,22 @@
     }
   }
 
-  async function bulkRemoveFromLibrary() {
+  function askBulkRemoval() {
+    const books = [...selectedCardIds].flatMap((cardId) => bookByCardId.get(cardId) ?? []);
+    const novels = [...selectedCardIds].flatMap((cardId) => novelByCardId.get(cardId) ?? []);
+    if (books.length || novels.length) pendingRemoval = { books, novels };
+  }
+
+  async function removePending() {
+    const removal = pendingRemoval;
+    pendingRemoval = null;
+    if (!removal) return;
     bulkWorking = true;
     try {
-      for (const cardId of selectedCardIds) {
-        const book = bookByCardId.get(cardId);
-        if (book) {
-          await removeSingleLocalBook(book);
-        }
-      }
+      for (const book of removal.books) await removeSingleLocalBook(book);
+      if (removal.novels.length) await onRemoveNovels(removal.novels.map((novel) => novel.id));
+    } catch (error) {
+      addToast({ kind: "error", title: translate("ui_couldNotRemoveEveryTitle"), body: error instanceof Error ? error.message : String(error) });
     } finally {
       bulkWorking = false;
       exitSelectMode();
@@ -602,6 +668,7 @@
     const entityId = entityIdForCard(cardId);
     if (!entityId) return [];
     const book = bookByCardId.get(cardId);
+    const novel = book ? undefined : novelByCardId.get(cardId);
 
     const categoryItems: MenuEntry[] = store.settings.booksCategories.map((category) => {
       const assigned = isBookAssignedToCategory(
@@ -619,18 +686,8 @@
       };
     });
 
+    // Remove from library closes the menu, as in every other menu.
     return [
-      ...(book
-        ? [
-            {
-              label: translate("ui_removeFromLibrary"),
-              icon: Books,
-              danger: true,
-              onClick: () => void removeSingleLocalBook(book),
-            } as MenuEntry,
-            { separator: true } as MenuEntry,
-          ]
-        : []),
       {
         label: translate("ui_selectThisWork"),
         icon: CheckSquare,
@@ -644,10 +701,21 @@
       ...(categoryItems.length ? ([{ separator: true } as MenuEntry, ...categoryItems]) : []),
       { separator: true },
       {
-        label: translate("ui_newCategory"),
+        label: translate("ui_newFolder"),
         icon: FolderSimplePlus,
         onClick: () => createCategoryAndAssignEntity(entityId),
       },
+      ...(book || novel
+        ? [
+            { separator: true } as MenuEntry,
+            {
+              label: translate("ui_removeFromLibrary"),
+              icon: Books,
+              danger: true,
+              onClick: () => (pendingRemoval = { books: book ? [book] : [], novels: novel ? [novel] : [] }),
+            } as MenuEntry,
+          ]
+        : []),
     ];
   }
 
@@ -819,9 +887,11 @@
   }
 
   function handleContentScroll() {
-    if (!active || !contentEl) return;
+    if (!contentEl) return;
+    contentScrollTop = contentEl.scrollTop;
+    if (!active) return;
     isScrolling = true;
-    pendingScrollTop = contentEl.scrollTop;
+    pendingScrollTop = contentScrollTop;
 
     if (scrollIdleTimer !== null) clearTimeout(scrollIdleTimer);
     scrollIdleTimer = setTimeout(() => {
@@ -836,12 +906,6 @@
       setLibraryScrollTop(pendingScrollTop);
     }, 180);
   }
-
-  $effect(() => {
-    if (!active || !contentEl) return;
-    contentWidth = contentEl.clientWidth;
-    contentHeight = measureListViewportHeight(contentEl);
-  });
 
   $effect(() => {
     if (!active) {
@@ -872,14 +936,16 @@
     const el = contentEl;
     if (!active || !el) return;
 
+    // The observer reports once on start, after layout and before paint, so nothing is read here.
+    if (typeof ResizeObserver !== "undefined") {
+      const resizeObserver = new ResizeObserver(syncContentWidth);
+      resizeObserver.observe(el);
+      return () => resizeObserver.disconnect();
+    }
+
     let firstFrame: number | null = null;
     let secondFrame: number | null = null;
-    const resizeObserver = typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(syncContentWidth);
-
     syncContentWidth();
-    resizeObserver?.observe(el);
     window.addEventListener("resize", syncContentWidth, { passive: true });
     window.visualViewport?.addEventListener("resize", syncContentWidth, { passive: true });
     firstFrame = requestAnimationFrame(() => {
@@ -892,7 +958,6 @@
     });
 
     return () => {
-      resizeObserver?.disconnect();
       window.removeEventListener("resize", syncContentWidth);
       window.visualViewport?.removeEventListener("resize", syncContentWidth);
       if (firstFrame !== null) cancelAnimationFrame(firstFrame);
@@ -905,7 +970,7 @@
 
     function onKeyDown(event: KeyboardEvent) {
       if (!active || shareMangas) return;
-      if (event.key === "Escape" && selectMode) exitSelectMode();
+      if (event.key === "Escape" && selectMode && !pendingRemoval && !shareMangas) exitSelectMode();
       if (event.key === "a" && (event.metaKey || event.ctrlKey) && selectMode) {
         event.preventDefault();
         selectAll();
@@ -932,13 +997,6 @@
         }
       });
     })();
-
-    syncContentWidth();
-    queueMicrotask(() => {
-      if (contentEl) {
-        syncContentWidth();
-      }
-    });
 
     return () => {
       clearLongPress();
@@ -1011,12 +1069,12 @@
           {/if}
         </div>
       {/if}
-      {#if [...selectedCardIds].some((id) => bookByCardId.has(id))}
+      {#if [...selectedCardIds].some((id) => bookByCardId.has(id) || novelByCardId.has(id))}
         <button
           type="button"
           class="sel-btn sel-remove"
           disabled={selectedCardIds.size === 0 || bulkWorking}
-          onclick={bulkRemoveFromLibrary}
+          onclick={askBulkRemoval}
         >
           <Trash size={13} weight="bold" />
           {$_("ui_remove")}
@@ -1027,29 +1085,37 @@
 {/if}
 
 <div class="content" class:library-scroll-active={isScrolling} bind:this={contentEl} onscroll={handleContentScroll}>
-  {#if totalCardCount === 0 && filtersActive && onClearFilters}
-    <div class="center books-empty" data-library-empty="filtered">
+  {#if totalCardCount === 0 && timelineEmptyCopy}
+    <div class="library-state" data-library-empty="recent">
       <NocturneState
-        layout="open"
+        tone="info"
+        icon="books"
+        eyebrow=""
+        title={timelineEmptyCopy.title}
+        body={timelineEmptyCopy.body}
+      />
+    </div>
+  {:else if totalCardCount === 0 && filtersActive && onClearFilters}
+    <div class="library-state" data-library-empty="filtered">
+      <NocturneState
         tone="info"
         icon="search"
         eyebrow={$_("library.eyebrow")}
         title={$_("library_empty_noMatchesTitle")}
         body={vm.emptyMessage}
-        actions={[{ label: $_("library_empty_clear"), kind: "primary", onClick: onClearFilters }]}
+        actions={[{ label: $_("library_empty_clear"), kind: "link", onClick: onClearFilters }]}
       />
     </div>
   {:else if totalCardCount === 0}
-    <div class="center books-empty" data-library-empty="shelf">
+    <div class="library-state" data-library-empty="shelf">
       <NocturneState
-        layout="open"
         tone="info"
         icon="books"
         eyebrow={$_("library.eyebrow")}
         title={$_("ui_noBooksHereYet")}
         body={vm.emptyMessage}
         actions={vm.dragDropEnabled
-          ? [{ label: $_("library.import.pick"), kind: "primary", icon: "books", disabled: importingDrop, onClick: () => void pickBooksToImport() }]
+          ? [{ label: $_("library.import.pick"), kind: "primary", disabled: importingDrop, onClick: () => void pickBooksToImport() }]
           : []}
       />
     </div>
@@ -1066,6 +1132,7 @@
       {showOutline}
       showSelectableState={selectMode}
       onOpen={(cardId, event) => openBook(cardId, event)}
+      onResume={resumeBook}
       onContextMenu={openBookContext}
       onPointerDown={onCardPointerDown}
       onPointerUp={() => clearLongPress()}
@@ -1076,6 +1143,7 @@
       virtualizeAfter={lazyVirtualizeAfter}
       {active}
       panelMotionEnabled={!isScrolling}
+      dayLabels={timelineDayLabels}
     />
   {/if}
 
@@ -1107,12 +1175,30 @@
     onClose={() => (shareMangas = null)}
   />
 {/if}
+{#if pendingRemoval}
+  <LibraryConfirmRemovalModal
+    kind={pendingRemoval.books.length ? "books" : "novels"}
+    works={[
+      ...pendingRemoval.books.map((book) => ({
+        title: book.title,
+        coverSrc: brokenCoverKeys.has(bookCoverKey(book)) ? null : BookAssetResolver.resolveCoverSrc(book),
+      })),
+      ...pendingRemoval.novels.map((novel) => ({
+        title: novel.title,
+        coverSrc: brokenCoverKeys.has(novelCoverKey(novel)) ? null : (novel.coverUrl ?? null),
+      })),
+    ]}
+    onConfirm={() => void removePending()}
+    onClose={() => (pendingRemoval = null)}
+  />
+{/if}
 
 <style>
   .content {
     position: relative;
     flex: 1;
     overflow-y: auto;
+    scrollbar-width: none;
     padding:
       var(--library-content-padding-top, var(--sp-5))
       var(--library-shell-padding-x, var(--sp-6))
@@ -1121,23 +1207,10 @@
     will-change: scroll-position;
     -webkit-overflow-scrolling: touch;
   }
+  .content::-webkit-scrollbar { display: none; }
 
-  .center {
-    position: relative;
-    z-index: var(--component-library-panel-z-index);
-    min-height: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--sp-3);
-    text-align: center;
-    color: var(--text-muted);
-  }
-
-  .books-empty {
-    font-size: var(--text-sm);
-    line-height: var(--leading-base);
+  .library-state {
+    padding-top: 24px;
   }
 
   .book-drop-overlay {
@@ -1186,97 +1259,62 @@
     position: relative;
     z-index: var(--component-library-header-z-index);
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--sp-3);
     padding: var(--sp-2) var(--sp-6);
     background: var(--component-library-select-bar-bg);
-    border-bottom: 1px solid var(--component-library-accent-border);
+    border-bottom: 1px solid var(--component-library-border-dim);
     flex-shrink: 0;
     animation: fadeIn 0.1s ease both;
   }
 
+  .select-bar:focus-within { border-bottom-color: var(--component-library-border-strong); }
+
   .select-bar-left {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--sp-3);
   }
 
   .select-bar-right {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--sp-2);
     position: relative;
   }
 
   .sel-count {
-    font-family: var(--font-ui);
-    font-size: var(--text-xs);
-    color: var(--component-library-accent-fg);
-    letter-spacing: var(--tracking-wide);
+    font: 600 13px/18px var(--ep-font-ui);
+    color: var(--ep-ink-1);
   }
 
   .sel-btn {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 5px;
-    font-family: var(--font-ui);
-    font-size: var(--text-2xs);
-    letter-spacing: 0;
-    text-transform: none;
-    padding: 4px 10px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-dim);
-    background: var(--component-button-bg);
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: color var(--t-base), border-color var(--t-base), background var(--t-base);
-    white-space: nowrap;
-  }
-
-  .sel-btn:hover:not(:disabled) {
-    color: var(--text-primary);
-    border-color: var(--component-library-border-strong);
-  }
-
-  .sel-btn:disabled {
-    opacity: var(--component-library-disabled-opacity);
-    cursor: not-allowed;
-  }
-
-  .sel-cancel {
-    border-color: transparent;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--ep-radius-sm);
     background: transparent;
+    color: var(--ep-ink-2);
+    font: 500 13px/18px var(--ep-font-ui);
+    cursor: default;
+    transition: background-color var(--t-base);
   }
 
-  .sel-cancel:hover {
-    background: var(--component-button-bg-hover);
-    border-color: var(--component-library-border-dim);
-  }
-
-  .sel-move {
-    color: var(--component-library-accent-fg);
-    border-color: var(--component-library-accent-border);
-    background: var(--component-library-accent-muted-bg);
-  }
-
-  .sel-move:hover:not(:disabled) {
-    background: var(--component-library-accent-border);
-  }
-
-  .sel-remove {
-    color: var(--component-library-danger-fg);
-    border-color: var(--component-library-danger-border);
-  }
-
-  .sel-remove:hover:not(:disabled) {
-    background: var(--component-library-danger-bg-hover);
-  }
-
-  .sel-all {
-    border-color: transparent;
-    background: transparent;
-  }
+  .sel-btn:hover:not(:disabled) { background: var(--component-button-bg); }
+  .sel-btn:active:not(:disabled) { background: var(--component-button-bg-hover); }
+  .sel-btn:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
+  .sel-btn:disabled { opacity: var(--component-library-disabled-opacity); }
+  .sel-move { color: var(--ep-accent); }
+  .sel-remove { color: var(--component-library-danger-fg); }
+  .sel-remove:hover:not(:disabled) { background: var(--component-library-danger-bg-hover); }
+  .sel-remove:focus-visible { outline-color: var(--component-library-danger-fg); box-shadow: inset 0 0 0 1px var(--component-library-danger-border); }
 
   .bulk-move-wrap {
     position: relative;

@@ -11,7 +11,7 @@
 </script>
 
 <script lang="ts">
-  import { ArrowRight, BookOpen, CircleNotch, DotsThreeVertical, MagnifyingGlass, Plugs } from "phosphor-svelte";
+  import { ArrowRight, ArrowsLeftRight, BookOpen, CircleNotch, DotsThreeVertical, MagnifyingGlass, Plugs, Plus, X } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { formatAppList } from "../../lib/i18n/format";
   import { applyServiceIconFallback } from "../../lib/assets/serviceIconResolver";
@@ -33,9 +33,10 @@
     onSearchManually: (groupId: string) => void;
     onDismiss: (groupId: string) => void;
     onApplyNow: (groupId: string, mode: "migrate" | "copy") => void;
+    onPeek?: (groupId: string, resultId: string) => void;
   }
 
-  let { query = $bindable(), groups, pendingId = null, error = null, placeholder, onSearch, onPick, onSearchManually, onDismiss, onApplyNow }: Props = $props();
+  let { query = $bindable(), groups, pendingId = null, error = null, placeholder, onSearch, onPick, onSearchManually, onDismiss, onApplyNow, onPeek }: Props = $props();
 
   let openMenuId: string | null = $state(null);
 
@@ -63,13 +64,26 @@
     action();
   }
 
-  function closeMenuOnEscape(event: KeyboardEvent) {
-    if (event.key !== "Escape" || openMenuId === null) return;
-    // Escape closes the menu first; the dialog only closes on the next one.
-    event.stopPropagation();
-    const wrap = event.currentTarget as HTMLElement;
-    openMenuId = null;
-    wrap.querySelector<HTMLElement>(".mg-icon-btn")?.focus();
+  function menuKey(event: KeyboardEvent, group: MigrationSourceGroup) {
+    if (openMenuId !== group.id) return;
+    if (event.key === "Escape") {
+      // Escape closes the menu first; the dialog only closes on the next one.
+      event.stopPropagation();
+      const wrap = event.currentTarget as HTMLElement;
+      openMenuId = null;
+      wrap.querySelector<HTMLElement>(".mg-icon-btn")?.focus();
+      return;
+    }
+    // The open menu answers its letters: O opens the closest title's page, S searches by hand.
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (key === "o" && onPeek && group.results[0]) {
+      event.preventDefault();
+      runFromMenu(() => onPeek(group.id, group.results[0].id));
+    } else if (key === "s") {
+      event.preventDefault();
+      runFromMenu(() => onSearchManually(group.id));
+    }
   }
 </script>
 
@@ -122,7 +136,7 @@
         </span>
       </button>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="mg-menu-wrap" onkeydown={closeMenuOnEscape}>
+      <div class="mg-menu-wrap" onkeydown={(event) => menuKey(event, group)}>
         <button
           class="mg-icon-btn"
           type="button"
@@ -135,11 +149,17 @@
           <DotsThreeVertical size={18} weight="bold" />
         </button>
         {#if openMenuId === group.id}
+          <!-- Grouped as the mockup has it: look, act, drop. -->
           <div class="mg-menu" role="menu" use:floatMenu={closeMenu} in:popIn out:popOut>
-            <button type="button" role="menuitem" onclick={() => runFromMenu(() => onSearchManually(group.id))}>{$_("migrate.searchManually")}</button>
-            <button type="button" role="menuitem" onclick={() => runFromMenu(() => onDismiss(group.id))}>{$_("migrate.dontMigrate")}</button>
-            <button type="button" role="menuitem" onclick={() => runFromMenu(() => onApplyNow(group.id, "migrate"))}>{$_("massMigration.migrateNow")}</button>
-            <button type="button" role="menuitem" onclick={() => runFromMenu(() => onApplyNow(group.id, "copy"))}>{$_("massMigration.copyNow")}</button>
+            {#if onPeek && group.results[0]}
+              <button type="button" role="menuitem" aria-keyshortcuts="O" onclick={() => runFromMenu(() => onPeek(group.id, group.results[0].id))}><BookOpen size={16} weight="light" />{$_("migrate.openDetails")}<kbd class="mg-menu-key" aria-hidden="true">O</kbd></button>
+            {/if}
+            <button type="button" role="menuitem" aria-keyshortcuts="S" onclick={() => runFromMenu(() => onSearchManually(group.id))}><MagnifyingGlass size={16} weight="light" />{$_("migrate.searchManually")}<kbd class="mg-menu-key" aria-hidden="true">S</kbd></button>
+            <div class="mg-menu-sep" role="separator"></div>
+            <button type="button" role="menuitem" onclick={() => runFromMenu(() => onApplyNow(group.id, "migrate"))}><ArrowsLeftRight size={16} weight="light" />{$_("massMigration.migrateNow")}</button>
+            <button type="button" role="menuitem" onclick={() => runFromMenu(() => onApplyNow(group.id, "copy"))}><Plus size={16} weight="light" />{$_("massMigration.copyNow")}</button>
+            <div class="mg-menu-sep" role="separator"></div>
+            <button class="is-danger" type="button" role="menuitem" onclick={() => runFromMenu(() => onDismiss(group.id))}><X size={16} weight="light" />{$_("migrate.dontMigrate")}</button>
           </div>
         {/if}
       </div>

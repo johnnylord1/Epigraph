@@ -14,6 +14,7 @@
   import { createComicLibraryCardId } from "../../lib/library/cardIdentity";
   import {
     cacheLibraryCoverFromServer,
+    findUncachedLibraryCovers,
     cacheSyncedComicCover,
     clearSessionLibraryCoverUrl,
     getCachedLibraryCoverUrl,
@@ -29,7 +30,13 @@
     markLibraryCoverFailed,
   } from "../../lib/library/coverFailure";
   import { computeLibraryLayout, measureListViewportHeight, type LibraryPreferredGridColumns, type LibraryViewMode } from "../../lib/libraryDisplay";
-  import type { ComicsSectionVM } from "../../lib/library/contracts";
+  import type { ComicsSectionVM, LibraryCardVM } from "../../lib/library/contracts";
+  import {
+    libraryRecentEmptyCopy,
+    libraryTimelineDayLabels,
+    type LibraryTimeline,
+    type LibraryTimelineEntry,
+  } from "../../lib/library/recents";
   import { getCategoryDisplayName } from "../../lib/library/categories";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import type { Category, Manga, Source } from "../../lib/types";
@@ -41,6 +48,7 @@
   } from "../../store/state.svelte";
   import ContextMenu from "../shared/ContextMenu.svelte";
   import LibraryShareModal from "./LibraryShareModal.svelte";
+  import LibraryConfirmRemovalModal from "./LibraryConfirmRemovalModal.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import VirtualLibraryCardGrid from "./VirtualLibraryCardGrid.svelte";
   import { estimateLibraryVirtualRowSize } from "../../lib/library/virtualGrid";
@@ -62,11 +70,12 @@
     preferredColumns?: LibraryPreferredGridColumns;
     showProgress?: boolean;
     showOutline?: boolean;
-    onRemoveFromLibrary?: (manga: Manga) => Promise<void> | void;
+    onRemoveFromLibrary?: (manga: Manga, options?: { deleteDownloads: boolean }) => Promise<void> | void;
+    onResume?: (manga: Manga) => void;
     onAddToLibrary?: (manga: Manga) => Promise<void> | void;
     onDeleteAllDownloads?: (manga: Manga) => Promise<void> | void;
     onToggleCategory?: (manga: Manga, category: Category) => Promise<void> | void;
-    onBulkRemoveFromLibrary?: (mangaIds: number[]) => Promise<void> | void;
+    onBulkRemoveFromLibrary?: (mangaIds: number[], options?: { deleteDownloads: boolean }) => Promise<void> | void;
     onBulkToggleCategory?: (mangaIds: number[], category: Category) => Promise<void> | void;
     onCreateAndAssign?: (manga: Manga) => Promise<void> | void;
     onCreateCategory?: () => Promise<void> | void;
@@ -76,6 +85,8 @@
     /** True when search, status or genre filters hide titles that exist. */
     filtersActive?: boolean;
     onClearFilters?: () => void;
+    /** An open recent: `mangas` already holds its works in its order; this adds day rails and captions. */
+    timeline?: LibraryTimeline | null;
   };
 
   let {
@@ -94,6 +105,7 @@
     showProgress = true,
     showOutline = true,
     onRemoveFromLibrary = async () => {},
+    onResume = () => {},
     onAddToLibrary = async () => {},
     onDeleteAllDownloads = async () => {},
     onToggleCategory = async () => {},
@@ -106,9 +118,12 @@
     coverCacheGeneration = 0,
     filtersActive = false,
     onClearFilters,
+    timeline = null,
   }: Props = $props();
 
   let contentEl: HTMLDivElement | null = $state(null);
+  // The list's real position, kept from its scroll events.
+  let contentScrollTop = 0;
   let contentWidth = $state(0);
   let contentHeight = $state(0);
   let ctx: { x: number; y: number; manga: Manga } | null = $state(null);
@@ -119,6 +134,13 @@
   let bulkMoveOpen = $state(false);
   /** The works the Share dialog shows, in library order; null while it is closed. */
   let shareMangas = $state<Manga[] | null>(null);
+  let pendingRemoval = $state.raw<Manga[] | null>(null);
+
+  /** Opens the Share dialog for one work, for the featured work's menu above the grid. */
+  export function shareWork(manga: Manga) {
+    shareMangas = [manga];
+  }
+
   let failedCoverKeys = $state(new Set<string>());
   let coverRetryCounts = $state(new Map<string, number>());
   let coverWakeAttemptedKeys = $state(new Set<string>());
@@ -142,6 +164,8 @@
   const pendingCheckedCoverKeys = new Set<string>();
   let coverCacheFlushTimer: ReturnType<typeof setTimeout> | null = null;
   let coverPrewarmQueue: Manga[] = [];
+  const coverLookupMissedKeys = new Set<string>();
+  let coverPrewarmRequest = 0;
   let coverPrewarmHandle: ReturnType<typeof setTimeout> | number | null = null;
   let coverPrewarmUsesIdleCallback = false;
   let lastCoverRecoveryVersions = new Map<number, number>();
@@ -199,7 +223,27 @@
 
   function getComicsCardAt(index: number) {
     const manga = mangas[index];
-    return manga ? getComicsCardVm(manga) : null;
+    return manga ? withTimelineCaption(getComicsCardVm(manga)) : null;
+  }
+
+  const timelineEntryByCardId = $derived(
+    timeline ? new Map(timeline.entries.map((entry) => [entry.cardId, entry])) : null,
+  );
+  const timelineDayLabels = $derived(
+    timeline ? libraryTimelineDayLabels(mangas.map((manga) => createComicLibraryCardId(manga.id)), timeline) : null,
+  );
+  const timelineEmptyCopy = $derived(timeline ? libraryRecentEmptyCopy(timeline.recent, store.settings) : null);
+  // The cached card stays the same object while its caption does, so visible cards don't rerender on scroll.
+  const timelineCards = new Map<string, { base: LibraryCardVM; entry: LibraryTimelineEntry; card: LibraryCardVM }>();
+
+  function withTimelineCaption(card: LibraryCardVM): LibraryCardVM {
+    const entry = timelineEntryByCardId?.get(card.id);
+    if (!entry) return card;
+    const cached = timelineCards.get(card.id);
+    if (cached && cached.base === card && cached.entry === entry) return cached.card;
+    const next = { ...card, timelineCaption: { lead: entry.lead, detail: entry.detail, note: entry.note } };
+    timelineCards.set(card.id, { base: card, entry, card: next });
+    return next;
   }
 
   function getComicsCardIdAt(index: number) {
@@ -296,6 +340,11 @@
     openMangaDetail(manga);
   }
 
+  function resumeComicCard(cardId: string) {
+    const manga = mangaByCardId.get(cardId);
+    if (manga) onResume(manga);
+  }
+
   async function bulkMoveToCategory(category: Category) {
     bulkWorking = true;
     bulkMoveOpen = false;
@@ -314,16 +363,25 @@
     }
   }
 
-  async function bulkRemoveFromLibrary() {
+  function askBulkRemoval() {
+    const selected = mangas.filter((manga) => selectedIds.has(manga.id));
+    if (selected.length) pendingRemoval = selected;
+  }
+
+  async function removePending(options: { deleteDownloads: boolean }) {
+    const removal = pendingRemoval;
+    pendingRemoval = null;
+    if (!removal) return;
+    if (!selectMode) {
+      await onRemoveFromLibrary(removal[0], options);
+      return;
+    }
     bulkWorking = true;
     try {
       if (onBulkRemoveFromLibrary) {
-        await onBulkRemoveFromLibrary([...selectedIds]);
+        await onBulkRemoveFromLibrary(removal.map((manga) => manga.id), options);
       } else {
-        for (const id of selectedIds) {
-          const manga = mangas.find((entry) => entry.id === id);
-          if (manga) await onRemoveFromLibrary(manga);
-        }
+        for (const manga of removal) await onRemoveFromLibrary(manga, options);
       }
     } finally {
       bulkWorking = false;
@@ -421,6 +479,8 @@
       persistence: "persistent",
       cacheGeneration: coverCacheGeneration,
     });
+    // Inline covers (data:/blob:) cannot carry query params; appending one corrupts the payload.
+    if (!direct || /^(data|blob):/i.test(direct)) return direct ?? "";
     const params = [
       `epigraph_cover_recovery=${coverRecoveryVersions.get(manga.id) ?? 0}`,
     ];
@@ -440,14 +500,14 @@
     return `${store.runtimeResolvedLocalProfileId ?? ""}::${store.runtimeServerUrl ?? ""}::${coverCacheGeneration}`;
   }
 
-  async function loadCachedCoverForManga(manga: Manga) {
+  async function loadCachedCoverForManga(manga: Manga, knownMissing = false) {
     const scope = coverCacheScope();
     const key = libraryCoverCacheKey(scope, manga);
     const coverKey = getCoverStateKey(manga);
     if (coverCacheInflight.has(key)) return;
     coverCacheInflight.add(key);
     try {
-      const cached = await getCachedLibraryCoverUrl(scope, manga)
+      const cached = (knownMissing ? null : await getCachedLibraryCoverUrl(scope, manga))
         ?? await cacheLibraryCoverFromServer(scope, manga);
       if (coverKey !== getCoverStateKey(manga)) return;
       if (cached) {
@@ -514,6 +574,7 @@
   }
 
   function clearCoverPrewarmSchedule() {
+    coverPrewarmRequest += 1;
     if (coverPrewarmHandle === null) return;
     if (
       coverPrewarmUsesIdleCallback
@@ -540,7 +601,7 @@
       }
       const batch = coverPrewarmQueue.splice(0, 4);
       for (const manga of batch) {
-        void loadCachedCoverForManga(manga);
+        void loadCachedCoverForManga(manga, coverLookupMissedKeys.has(getCoverStateKey(manga)));
       }
       scheduleNextCoverPrewarmBatch();
     };
@@ -559,14 +620,33 @@
   }
 
   function scheduleCoverPrewarm(mangasToPrewarm: Manga[]) {
-    coverPrewarmQueue = mangasToPrewarm;
     clearCoverPrewarmSchedule();
-    scheduleNextCoverPrewarmBatch();
+    coverPrewarmQueue = [];
+    if (!mangasToPrewarm.length) return;
+    const start = () => {
+      coverPrewarmQueue = mangasToPrewarm;
+      scheduleNextCoverPrewarmBatch();
+    };
+    // One native lookup answers for the whole window, once per cover; the covers it finds are then
+    // decoded in small idle batches, and only the missing ones go to the server.
+    const unasked = mangasToPrewarm.filter((manga) => !coverLookupMissedKeys.has(getCoverStateKey(manga)));
+    if (!unasked.length) {
+      start();
+      return;
+    }
+    const request = coverPrewarmRequest;
+    void findUncachedLibraryCovers(coverCacheScope(), unasked).then((missing) => {
+      if (request !== coverPrewarmRequest) return;
+      for (const manga of missing) coverLookupMissedKeys.add(getCoverStateKey(manga));
+      start();
+    });
   }
 
   function handleContentScroll() {
-    if (!active || !contentEl) return;
-    scheduleScrollTopPersistence(contentEl.scrollTop);
+    if (!contentEl) return;
+    contentScrollTop = contentEl.scrollTop;
+    if (!active) return;
+    scheduleScrollTopPersistence(contentScrollTop);
   }
 
   function scheduleScrollTopPersistence(scrollTop: number) {
@@ -671,12 +751,19 @@
       };
     });
 
+    // Destructive items close the menu, as in every other menu; Add to library stays first.
     return [
-      {
-        label: manga.inLibrary ? translate("ui_removeFromLibrary") : translate("ui_addToLibrary"),
-        icon: Books,
-        onClick: () => (manga.inLibrary ? onRemoveFromLibrary(manga) : onAddToLibrary(manga)),
-      },
+      ...(manga.inLibrary
+        ? []
+        : ([
+            { label: translate("ui_addToLibrary"), icon: Books, onClick: () => void onAddToLibrary(manga) },
+            { separator: true },
+          ] as MenuEntry[])),
+      { label: translate("ui_selectThisWork"), icon: CheckSquare, onClick: () => enterSelectMode(manga.id) },
+      ...(categoryEntries.length ? ([{ separator: true } as MenuEntry, ...categoryEntries]) : []),
+      { separator: true },
+      { label: translate("ui_newFolder"), icon: FolderSimplePlus, onClick: () => onCreateAndAssign(manga) },
+      { separator: true },
       {
         label: translate("ui_deleteAllDownloads"),
         icon: Trash,
@@ -684,11 +771,9 @@
         disabled: !(manga.downloadCount && manga.downloadCount > 0),
         onClick: () => onDeleteAllDownloads(manga),
       },
-      { separator: true },
-      { label: translate("ui_selectThisManga"), icon: CheckSquare, onClick: () => enterSelectMode(manga.id) },
-      ...(categoryEntries.length ? ([{ separator: true } as MenuEntry, ...categoryEntries]) : []),
-      { separator: true },
-      { label: translate("ui_newFolder"), icon: FolderSimplePlus, onClick: () => onCreateAndAssign(manga) },
+      ...(manga.inLibrary
+        ? ([{ label: translate("ui_removeFromLibrary"), icon: Books, danger: true, onClick: () => { pendingRemoval = [manga]; } }] as MenuEntry[])
+        : []),
     ];
   }
 
@@ -719,6 +804,7 @@
       coverRetryCounts = new Map();
       coverWakeAttemptedKeys = new Set();
       coverCacheInflight.clear();
+      coverLookupMissedKeys.clear();
       pendingCachedCoverUrls.clear();
       pendingCheckedCoverKeys.clear();
       if (coverCacheFlushTimer !== null) {
@@ -835,7 +921,8 @@
     sessionComicsScrollTop = 0;
     if (active) {
       setLibraryScrollTop(0);
-      if (typeof contentEl?.scrollTo === "function") contentEl.scrollTo({ top: 0 });
+      // Scrolling lays out the whole new list on the spot, so skip it when already at the top.
+      if (contentScrollTop !== 0 && typeof contentEl?.scrollTo === "function") contentEl.scrollTo({ top: 0 });
     }
   });
 
@@ -844,7 +931,8 @@
 
     if (active && activeMangaId !== null && contentEl) {
       clearLongPress();
-      setLibraryScrollTop(contentEl.scrollTop);
+      // The scroll handler already tracked this; asking the element would lay out the opening page twice.
+      setLibraryScrollTop(contentScrollTop);
       setLibraryReturnToMangaId(activeMangaId);
     }
 
@@ -891,7 +979,6 @@
       previousActive = false;
       return;
     }
-    syncContentWidth();
     if (previousActive) return;
     previousActive = true;
 
@@ -913,14 +1000,16 @@
     const el = contentEl;
     if (!active || !el) return;
 
+    // The observer reports once on start, after layout and before paint, so nothing is read here.
+    if (typeof ResizeObserver !== "undefined") {
+      const resizeObserver = new ResizeObserver(syncContentWidth);
+      resizeObserver.observe(el);
+      return () => resizeObserver.disconnect();
+    }
+
     let firstFrame: number | null = null;
     let secondFrame: number | null = null;
-    const resizeObserver = typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(syncContentWidth);
-
     syncContentWidth();
-    resizeObserver?.observe(el);
     window.addEventListener("resize", syncContentWidth, { passive: true });
     window.visualViewport?.addEventListener("resize", syncContentWidth, { passive: true });
     firstFrame = requestAnimationFrame(() => {
@@ -933,7 +1022,6 @@
     });
 
     return () => {
-      resizeObserver?.disconnect();
       window.removeEventListener("resize", syncContentWidth);
       window.visualViewport?.removeEventListener("resize", syncContentWidth);
       if (firstFrame !== null) cancelAnimationFrame(firstFrame);
@@ -947,19 +1035,15 @@
 
     function onKeyDown(event: KeyboardEvent) {
       // The Share dialog handles its own keys while it is open.
-      if (shareMangas) return;
-      if (event.key === "Escape" && selectMode) exitSelectMode();
+      if (!active || shareMangas) return;
+      if (event.key === "Escape" && selectMode && !pendingRemoval && !shareMangas) exitSelectMode();
       if ((event.key === "a" && (event.metaKey || event.ctrlKey)) && selectMode) {
         event.preventDefault();
         selectAll();
       }
     }
 
-    syncContentWidth();
     queueMicrotask(() => {
-      if (contentEl) {
-        syncContentWidth();
-      }
       if (store.libraryScrollTop > 0) {
         pendingScrollRestore = true;
       } else if (sessionComicsScrollTop > 0) {
@@ -1078,7 +1162,7 @@
         type="button"
         class="sel-btn sel-remove"
         disabled={selectedIds.size === 0 || bulkWorking}
-        onclick={bulkRemoveFromLibrary}
+        onclick={askBulkRemoval}
       >
         <Trash size={13} weight="bold" />
         {$_("sources_actions_remove")}
@@ -1108,26 +1192,34 @@
         </div>
       {/each}
     </div>
-  {:else if mangas.length === 0 && filtersActive && onClearFilters}
-    <div class="center comics-empty" data-library-empty="filtered">
+  {:else if mangas.length === 0 && timelineEmptyCopy}
+    <div class="library-state" data-library-empty="recent">
       <NocturneState
-        layout="open"
+        tone="info"
+        icon="books"
+        eyebrow=""
+        title={timelineEmptyCopy.title}
+        body={timelineEmptyCopy.body}
+      />
+    </div>
+  {:else if mangas.length === 0 && filtersActive && onClearFilters}
+    <div class="library-state" data-library-empty="filtered">
+      <NocturneState
         tone="info"
         icon="search"
         eyebrow={$_("library.eyebrow")}
         title={$_("library_empty_noMatchesTitle")}
         body={$_("library_empty_comicsFiltered")}
-        actions={[{ label: $_("library_empty_clear"), kind: "primary", onClick: onClearFilters }]}
+        actions={[{ label: $_("library_empty_clear"), kind: "link", onClick: onClearFilters }]}
       />
     </div>
   {:else if mangas.length === 0}
-    <div class="center comics-empty" data-library-empty="shelf">
+    <div class="library-state" data-library-empty="shelf">
       <NocturneState
-        layout="open"
         tone="info"
         icon="books"
         eyebrow={$_("library.eyebrow")}
-        title={$_("ui_nothingFoundForThisView")}
+        title={$_("ui_noComicsHereYet")}
         body={vm.emptyMessage}
       />
     </div>
@@ -1146,6 +1238,7 @@
       {showOutline}
       showSelectableState={selectMode}
       onOpen={onOpenCard}
+      onResume={resumeComicCard}
       onContextMenu={openCtx}
       onPointerDown={onCardPointerDown}
       onPointerUp={() => clearLongPress()}
@@ -1156,6 +1249,7 @@
       virtualizeAfter={lazyVirtualizeAfter}
       {active}
       panelMotionEnabled={!isScrolling}
+      dayLabels={timelineDayLabels}
     />
   {/if}
 </div>
@@ -1169,12 +1263,21 @@
 {#if shareMangas}
   <LibraryShareModal mangas={shareMangas} coverScope={coverCacheScope()} onClose={() => shareMangas = null} />
 {/if}
+{#if pendingRemoval}
+  <LibraryConfirmRemovalModal
+    works={pendingRemoval.map((manga) => ({ title: manga.title, coverSrc: hasUsableCover(manga) ? getCoverSrc(manga) : null }))}
+    downloadedChapters={pendingRemoval.reduce((total, manga) => total + (manga.downloadCount ?? 0), 0)}
+    onConfirm={(options) => void removePending(options)}
+    onClose={() => pendingRemoval = null}
+  />
+{/if}
 
 <style>
   .content {
     position: relative;
     flex: 1;
     overflow-y: auto;
+    scrollbar-width: none;
     padding:
       var(--library-content-padding-top, var(--sp-5))
       var(--library-shell-padding-x, var(--sp-6))
@@ -1182,6 +1285,7 @@
     min-height: 0;
     -webkit-overflow-scrolling: touch;
   }
+  .content::-webkit-scrollbar { display: none; }
 
   .grid-skeleton {
     display: grid;
@@ -1205,121 +1309,70 @@
     border-radius: var(--radius-sm);
   }
 
-  .center {
-    position: relative;
-    z-index: var(--component-library-panel-z-index);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    min-height: 100%;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-    gap: var(--sp-2);
-    text-align: center;
-    line-height: var(--leading-base);
-  }
-
-  .comics-empty {
-    font-size: var(--text-sm);
-    line-height: var(--leading-base);
+  .library-state {
+    padding-top: 24px;
   }
 
   .select-bar {
     position: relative;
     z-index: var(--component-library-header-z-index);
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--sp-3);
     padding: var(--sp-2) var(--sp-6);
     background: var(--component-library-select-bar-bg);
-    border-bottom: 1px solid var(--component-library-accent-border);
+    border-bottom: 1px solid var(--component-library-border-dim);
     flex-shrink: 0;
     animation: fadeIn 0.1s ease both;
   }
 
+  .select-bar:focus-within { border-bottom-color: var(--component-library-border-strong); }
+
   .select-bar-left {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--sp-3);
   }
 
   .select-bar-right {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--sp-2);
     position: relative;
   }
 
   .sel-count {
-    font-family: var(--font-ui);
-    font-size: var(--text-xs);
-    color: var(--component-library-accent-fg);
-    letter-spacing: var(--tracking-wide);
+    font: 600 13px/18px var(--ep-font-ui);
+    color: var(--ep-ink-1);
   }
 
   .sel-btn {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 5px;
-    font-family: var(--font-ui);
-    font-size: var(--text-2xs);
-    letter-spacing: 0;
-    text-transform: none;
-    padding: 4px 10px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-dim);
-    background: var(--component-button-bg);
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: color var(--t-base), border-color var(--t-base), background var(--t-base);
-    white-space: nowrap;
-  }
-
-  .sel-btn:hover:not(:disabled) {
-    color: var(--text-primary);
-    border-color: var(--component-library-border-strong);
-  }
-
-  .sel-btn:disabled {
-    opacity: var(--component-library-disabled-opacity);
-    cursor: not-allowed;
-  }
-
-  .sel-cancel {
-    border-color: transparent;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--ep-radius-sm);
     background: transparent;
+    color: var(--ep-ink-2);
+    font: 500 13px/18px var(--ep-font-ui);
+    cursor: default;
+    transition: background-color var(--t-base);
   }
 
-  .sel-cancel:hover {
-    background: var(--component-button-bg-hover);
-    border-color: var(--component-library-border-dim);
-  }
-
-  .sel-move {
-    color: var(--component-library-accent-fg);
-    border-color: var(--component-library-accent-border);
-    background: var(--component-library-accent-muted-bg);
-  }
-
-  .sel-move:hover:not(:disabled) {
-    background: var(--component-library-accent-border);
-  }
-
-  .sel-remove {
-    color: var(--component-library-danger-fg);
-    border-color: var(--component-library-danger-border);
-  }
-
-  .sel-remove:hover:not(:disabled) {
-    background: var(--component-library-danger-bg-hover);
-  }
-
-  .sel-all {
-    border-color: transparent;
-    background: transparent;
-  }
+  .sel-btn:hover:not(:disabled) { background: var(--component-button-bg); }
+  .sel-btn:active:not(:disabled) { background: var(--component-button-bg-hover); }
+  .sel-btn:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
+  .sel-btn:disabled { opacity: var(--component-library-disabled-opacity); }
+  .sel-move { color: var(--ep-accent); }
+  .sel-remove { color: var(--component-library-danger-fg); }
+  .sel-remove:hover:not(:disabled) { background: var(--component-library-danger-bg-hover); }
+  .sel-remove:focus-visible { outline-color: var(--component-library-danger-fg); box-shadow: inset 0 0 0 1px var(--component-library-danger-border); }
 
   .bulk-move-wrap {
     position: relative;

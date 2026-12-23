@@ -14,6 +14,9 @@
   backdrop-filter: var(--component-migration-overlay-blur);
   animation: mg-fade var(--component-migration-animation-fade) both;
 }
+.mg-overlay.is-peeking { display: none; }
+/* Holds a dialog's place in the page while its overlay lives in <body>. */
+.mg-anchor { display: contents; }
 
 .mg-modal {
   position: relative;
@@ -114,26 +117,21 @@
 .mg-toolbar { display: flex; align-items: center; gap: 8px; }
 .mg-toolbar > .mg-field { flex: 1; min-width: 0; }
 
-/* Filled field with the growing accent underline. */
+/* A line to write on, with the accent growing along it. */
 .mg-field {
   position: relative;
   min-height: 40px;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 6px 0 12px;
-  border-radius: var(--component-migration-field-radius);
   color: var(--component-migration-muted-fg);
-  background: var(--component-migration-surface);
-  transition: background var(--component-migration-transition-normal);
+  box-shadow: var(--ep-field-line);
 }
-.mg-field:hover { background: var(--component-migration-surface-strong); }
-.mg-field:focus-within { background: var(--component-migration-field-focus-bg); }
 .mg-field::after {
   content: "";
   position: absolute;
-  left: 10px;
-  right: 10px;
+  left: 0;
+  right: 0;
   bottom: 0;
   height: 2px;
   background: var(--component-migration-field-underline);
@@ -179,7 +177,7 @@
   cursor: pointer;
   transition: background var(--component-migration-transition-fast);
 }
-.mg-row:hover:not(:disabled) { background: var(--component-migration-surface); }
+.mg-row:hover:not(:disabled) .mg-row-copy strong { color: var(--component-migration-accent-fg); }
 .mg-row:disabled { cursor: default; }
 .mg-row.is-selected .mg-row-copy strong,
 .mg-row.is-best .mg-row-copy strong { color: var(--component-migration-accent-fg); }
@@ -311,6 +309,18 @@
 .mg-note { margin: 0; color: var(--component-migration-muted-fg); font-size: var(--text-xs); line-height: 1.5; }
 .mg-note svg { vertical-align: -2px; }
 .mg-note.is-warn { color: var(--component-migration-warn-fg); }
+.mg-peek-link {
+  align-self: flex-start;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  color: var(--component-migration-accent-fg);
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.mg-peek-link:hover { color: var(--component-migration-strong-fg); }
 
 /* Single / mass switch: text tabs with the accent underline of the fields. */
 .mg-segmented {
@@ -428,6 +438,29 @@
 .mg-queue-item .mg-cover { width: var(--component-migration-queue-cover-width); }
 .mg-queue-item.is-pending .mg-side--target { color: var(--component-migration-muted-fg); }
 .mg-side { min-width: 0; display: flex; align-items: center; gap: 10px; }
+/* A match opens its page: the cover lifts and the title brightens under the pointer. Back returns to this list. */
+.mg-peek-card {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mg-peek-card .mg-cover {
+  transition: transform var(--component-migration-transition-normal), box-shadow var(--component-migration-transition-normal);
+}
+.mg-peek-card:hover .mg-cover,
+.mg-peek-card:focus-visible .mg-cover { transform: translateY(-3px) scale(1.03); box-shadow: var(--component-migration-peek-cover-shadow); }
+.mg-peek-card:hover .mg-row-copy strong,
+.mg-peek-card:focus-visible .mg-row-copy strong { color: var(--component-migration-title-fg); }
+.mg-peek-card:focus-visible { outline: none; }
 .mg-queue-arrow { display: grid; place-items: center; color: var(--component-migration-muted-fg); }
 .mg-cover--pending { display: grid; place-items: center; color: var(--component-migration-muted-fg); background: var(--component-migration-surface); }
 .mg-row-copy strong.is-quiet { color: var(--component-migration-muted-fg); font-weight: 600; }
@@ -474,9 +507,9 @@
   /* Placed by floatMenu over the dialog, so it never takes room in the queue. */
   position: fixed;
   z-index: var(--component-migration-menu-z-index);
-  min-width: 160px;
+  min-width: 232px;
   display: grid;
-  padding: 5px;
+  padding: 6px;
   border: 1px solid var(--component-migration-menu-border);
   border-radius: var(--component-migration-menu-radius);
   background: var(--component-migration-menu-bg);
@@ -486,18 +519,38 @@
 .mg-menu[data-side="top"] { transform-origin: bottom right; }
 .mg-menu button {
   width: 100%;
-  padding: 8px 10px;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
   border: 0;
   border-radius: var(--component-migration-menu-item-radius);
   color: var(--component-migration-menu-item-fg);
   background: transparent;
   font: inherit;
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 500;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
 }
-.mg-menu button:hover { color: var(--component-migration-accent-fg); background: var(--component-migration-menu-item-hover-bg); }
+/* Hover is the fill alone; the ink stays, as in every menu of the redesign. */
+.mg-menu button:hover { background: var(--component-migration-menu-item-hover-bg); }
+.mg-menu button svg { flex: none; color: var(--component-migration-muted-fg); }
+.mg-menu button.is-danger,
+.mg-menu button.is-danger svg { color: var(--component-migration-bad-fg); }
+/* The item's letter sits at the right edge, quiet; the open menu answers it. */
+.mg-menu-key {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--component-migration-muted-fg);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+/* Groups: look, act, drop. */
+.mg-menu-sep { height: 1px; margin: 6px 10px; background: var(--component-migration-divider); }
 
 .mg-sr-only {
   position: absolute;
@@ -518,6 +571,7 @@
 .mg-icon-btn:focus-visible,
 .mg-menu button:focus-visible,
 .mg-segmented button:focus-visible { outline: 2px solid var(--component-migration-focus-border); outline-offset: 2px; }
+.mg-peek-link:focus-visible { outline: 2px solid var(--component-migration-focus-border); outline-offset: 2px; }
 
 /* Arrivals. Rows and queue lines cascade in by their --mg-i index (capped, so a long list never
    waits on its tail); icons that swap in (a check) pop; the confirm cards and
@@ -576,3 +630,516 @@ html[data-epigraph-reduced-motion="true"] .mg-check > svg { animation: none; }
 html[data-epigraph-reduced-motion="true"] .mg-modal *,
 html[data-epigraph-reduced-motion="true"] .mg-modal *::before,
 html[data-epigraph-reduced-motion="true"] .mg-modal *::after { transition-duration: 0.01ms; }
+
+/* ------------------------------------------------------------------------------------------------
+   The redesign's migration dialog (migrate.html, migrate-results.html): one 900px window on the
+   redesign surface. A title, the move as an old > new pair, then what to choose from, then the
+   footer with a note on the left and the actions on the right. No close button: Esc or a click
+   outside closes it.
+   ------------------------------------------------------------------------------------------------ */
+.mg-overlay:has(> .mgd) { background: var(--ep-scrim); }
+.mg-modal.mgd {
+  width: var(--component-migration-mass-width);
+  max-height: var(--component-migration-mass-height);
+  padding: 30px 32px 26px;
+  border: 0;
+  border-radius: var(--ep-radius-sheet);
+  color: var(--ep-ink-1);
+  font-family: var(--ep-font-ui);
+  font-size: 14px;
+}
+/* Wide windows: it grows a tenth, as every dialog does (ui/Dialog). */
+@media (min-width: 1600px) {
+  .mg-modal.mgd { zoom: 1.1; max-height: min(920px, calc(100vh / 1.1 - 72px)); }
+}
+.mgd-title {
+  flex: none;
+  margin: 0;
+  font: 600 20px/26px var(--ep-font-ui);
+  letter-spacing: -0.018em;
+  color: var(--ep-ink-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The move: the work where it is now, an arrow, and the match it moves to. */
+.mgd-pair {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 24px;
+  margin-top: 22px;
+}
+.mgd-ent {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.mgd-ent { cursor: pointer; }
+.mgd-ent-cover,
+.mgd-card-cover {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--ep-radius-md);
+  background: var(--ep-hover);
+  box-shadow: var(--ep-shadow-cover);
+  color: var(--ep-ink-3);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.mgd-ent-cover { width: 88px; height: 132px; }
+.mgd-card-cover { width: 72px; height: 108px; }
+.mgd-ent-cover > img,
+.mgd-card-cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mgd-ent-cover > img[data-broken],
+.mgd-card-cover > img[data-broken] { visibility: hidden; }
+.mgd-ent-cover::after,
+.mgd-card-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--ep-cover-ring);
+  pointer-events: none;
+}
+.mgd-ph { box-shadow: none; }
+.mgd-ph::after { display: none; }
+.mgd-ph.is-wait,
+.mgd-bar {
+  background: var(--component-migration-skeleton);
+  background-size: 300% 100%;
+  animation: mg-shimmer 1.3s linear infinite;
+}
+/* A press on a match's cover opens its page; hover only lifts the cover, never outlines it. */
+button.mgd-ent:hover .mgd-ent-cover,
+button.mgd-ent:focus-visible .mgd-ent-cover,
+.mgd-peek:hover .mgd-card-cover,
+.mgd-peek:focus-visible .mgd-card-cover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+}
+.mgd-ent-copy { display: flex; flex-direction: column; min-width: 0; }
+.mgd-ent-title {
+  font: 500 20px/26px var(--ep-font-display);
+  color: var(--ep-ink-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mgd-ent-title.is-quiet { font: 500 15px/20px var(--ep-font-ui); color: var(--ep-ink-3); }
+.mgd-ent-src {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--ep-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.mgd-ent-src > svg { flex: none; color: var(--ep-ink-3); }
+.mgd-ent-meta,
+.mgd-meta {
+  color: var(--ep-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.mgd-ent-meta { margin-top: 5px; font-size: 14px; }
+.mgd-meta { font-size: 13.5px; }
+.mgd-em { font-style: normal; font-weight: 500; }
+.mgd-em.is-good { color: var(--ep-ok); }
+.mgd-em.is-warn { color: var(--ep-warn); }
+.mgd-em.is-bad { color: var(--ep-danger); }
+.mgd-badge {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--ep-radius-control-thumb);
+  object-fit: cover;
+}
+.mgd-go {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  color: var(--ep-accent);
+}
+
+/* One field: what to search for, and on which sources. */
+.mgd-find {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  margin: 30px 0 0;
+  padding: 0;
+  box-shadow: var(--ep-field-line);
+  color: var(--ep-ink-3);
+  transition: box-shadow 140ms var(--ep-ease-out);
+}
+.mgd-find:has(input:focus-visible) { box-shadow: var(--ep-field-line-focus); }
+.mgd-field { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 10px; cursor: text; }
+.mgd-field > svg { flex: none; }
+.mgd-field > input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ep-ink-1);
+  font: 400 14px var(--ep-font-ui);
+}
+.mgd-field > input::placeholder { color: var(--ep-ink-3); }
+.mgd-field > input::-webkit-search-cancel-button { appearance: none; }
+.mgd-scope {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 45%;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ep-ink-2);
+  white-space: nowrap;
+}
+.mgd-scope:hover { color: var(--ep-ink-1); }
+.mgd-scope > svg { flex: none; color: var(--ep-ink-3); }
+.mgd-scope-label { overflow: hidden; text-overflow: ellipsis; }
+.mgd-scope > select {
+  position: absolute;
+  inset: -6px -8px;
+  width: calc(100% + 16px);
+  opacity: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.mgd-scope:has(select:focus-visible) {
+  outline: 1.5px solid var(--ep-accent);
+  outline-offset: 4px;
+  border-radius: var(--ep-radius-control-thumb);
+}
+
+/* Plain-word filters with their counts, and how far the search across sources has got. */
+.mgd-top {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 22px;
+  margin-top: 18px;
+  font-size: 13px;
+  color: var(--ep-ink-3);
+}
+.mgd-filters { display: flex; align-items: baseline; gap: 22px; }
+.mgd-filter {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ep-ink-3);
+  font: inherit;
+  cursor: pointer;
+  transition: color 140ms var(--ep-ease-out);
+}
+.mgd-filter:hover { color: var(--ep-ink-2); }
+.mgd-filter > b { margin-left: 6px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.mgd-filter[aria-pressed="true"] { color: var(--ep-ink-1); font-weight: 500; }
+.mgd-filter[aria-pressed="true"] > b { color: var(--ep-ink-3); }
+.mgd-prog {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mgd-line {
+  width: 96px;
+  height: 2px;
+  overflow: hidden;
+  border-radius: var(--component-migration-pill-radius);
+  background: var(--ep-track);
+}
+.mgd-line > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ep-accent);
+  transition: width 0.3s var(--ep-ease-out);
+}
+
+/* The matches, two to a row. The list fades out at its foot only while more is below. */
+.mgd-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-content: start;
+  column-gap: 40px;
+  row-gap: 8px;
+  margin: 12px -12px 0;
+  padding: 4px 0 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.mgd-list.is-clipped { mask-image: var(--component-migration-list-fade); }
+.mgd-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  padding: 8px 12px;
+}
+.mgd-peek {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mgd-tx { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.mgd-src {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ep-ink-1);
+  white-space: nowrap;
+}
+.mgd-src-name { overflow: hidden; text-overflow: ellipsis; }
+.mgd-alt {
+  font: italic 400 15px/19px var(--ep-font-display);
+  color: var(--ep-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The picked match carries a check and nothing else: no ring, no disc (user, 2026-12-13). The other
+   slots stay empty; the check shows faintly under the pointer or keyboard focus, saying a press picks it. */
+.mgd-radio {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-inline: -2px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ep-radius-sm);
+  background: transparent;
+  color: var(--ep-ink-3);
+  cursor: pointer;
+  transition: color 140ms var(--ep-ease-out);
+}
+.mgd-radio > svg { visibility: hidden; }
+button.mgd-radio:not(:disabled):is(:hover, :focus-visible) > svg,
+.mgd-card.is-on .mgd-radio > svg { visibility: visible; }
+.mgd-card.is-on .mgd-radio { color: var(--ep-accent); }
+.mgd-card.is-on .mgd-radio > svg { animation: mg-pop var(--component-migration-animation-scale) backwards; }
+.mgd-card.is-wait .mgd-radio { cursor: default; }
+.mgd-card.is-wait .mgd-tx { flex: 1; gap: 10px; }
+.mgd-bar { display: block; width: 62%; height: 11px; border-radius: var(--ep-radius-control-thumb); }
+.mgd-bar.is-short { width: 40%; }
+.mgd-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 28px 12px;
+  color: var(--ep-ink-3);
+  font-size: 14px;
+  text-align: center;
+}
+
+/* Footer: a note on the left, then the actions; the accent one is the Enter action. */
+.mgd-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 24px;
+  margin-top: 20px;
+}
+.mgd-note {
+  min-width: 0;
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--ep-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mgd-note.is-warn { color: var(--ep-warn); }
+.mgd-note.is-bad { color: var(--ep-danger); }
+.mgd-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ep-radius-sm);
+  background: transparent;
+  color: var(--ep-ink-2);
+  font: 500 14px var(--ep-font-ui);
+  white-space: nowrap;
+  cursor: default;
+  transition: color 140ms var(--ep-ease-out);
+}
+.mgd-btn:hover:not(:disabled) { color: var(--ep-ink-1); }
+.mgd-btn--primary { color: var(--ep-accent); font-weight: 600; }
+.mgd-btn--primary:hover:not(:disabled) { color: var(--ep-accent-hover); }
+.mgd-btn:disabled { cursor: default; opacity: var(--component-migration-disabled-opacity); }
+.mgd-key { margin-left: 4px; font: 500 11px/1 var(--ep-font-ui); opacity: var(--component-migration-item-muted-opacity); }
+
+.mgd :is(button, select, a):focus-visible { outline: 1.5px solid var(--ep-accent); outline-offset: 2px; }
+.mgd .mgd-peek:focus-visible,
+.mgd button.mgd-ent:focus-visible { outline: none; }
+
+.mgd-list > .mgd-card { animation: mg-item-in var(--component-migration-animation-scale) backwards; animation-delay: calc(min(var(--mg-i, 0), 8) * 28ms); }
+
+/* A mass migration's search by hand keeps this window's pair, field and checks (user, 2026-12-13).
+   Every result comes from the target, so a card leads with its title, and the target sits fixed at
+   the field's end. Without a page to open, the whole card is the pick. */
+.mgd-scope.is-fixed,
+.mgd-scope.is-fixed:hover { gap: 8px; color: var(--ep-ink-2); }
+.mgd-card-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font: 500 16px/21px var(--ep-font-display);
+  color: var(--ep-ink-1);
+}
+button.mgd-card {
+  width: 100%;
+  border: 0;
+  border-radius: var(--ep-radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.mgd-card:disabled { cursor: default; }
+button.mgd-card:not(:disabled):is(:hover, :focus-visible) .mgd-radio > svg { visibility: visible; }
+
+/* Mass migration (migrate-results.html): the same window, a row per work. The work where it is
+   now, an arrow, the match it moves to, then the row's own menu. Rows are separated by air. */
+.mgm-body,
+.mgm-step { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.mgm-lede { flex: none; margin: 8px 0 0; font-size: 14px; color: var(--ep-ink-2); }
+.mgm-pick { flex: 0 1 auto; min-height: 0; margin: 18px -18px 0; padding: 0 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* Rows reach 10px past the content edges so their mark and arrow line up with the title and the footer. */
+.mgm-pick > .mg-toolbar, .mgm-pick > .mg-field, .mgm-pick > .mg-empty { margin-inline: 10px; }
+.mgm-pick .mg-field { margin-bottom: 10px; color: var(--ep-ink-3); }
+.mgm-pick .mg-field > input { color: var(--ep-ink-1); font: 400 14px var(--ep-font-ui); }
+.mgm-pick .mg-row { padding: 8px 10px; border-radius: var(--ep-radius-md); color: var(--ep-ink-1); }
+.mgm-pick .mg-row:hover:not(:disabled) strong { color: var(--ep-accent); }
+.mgm-pick .mg-row-copy strong { color: var(--ep-ink-1); font: 500 15px/20px var(--ep-font-ui); }
+.mgm-pick .mg-row-copy small { color: var(--ep-ink-3); font-size: 13px; }
+.mgm-pick .mg-mark { width: 30px; height: 30px; border-radius: var(--ep-radius-sm); background: var(--ep-hover); color: var(--ep-ink-3); }
+.mgm-pick .mg-cover { width: 40px; border-radius: var(--ep-radius-sm); background: var(--ep-hover); color: var(--ep-ink-3); }
+.mgm-pick .mg-row-end { color: var(--ep-ink-3); }
+.mgm-pick .mg-row:hover:not(:disabled) .mg-row-end { color: var(--ep-accent); }
+.mgm-pick .mg-empty { color: var(--ep-ink-3); font-size: 14px; }
+.mgm-pick .mg-skeleton { height: 46px; border-radius: var(--ep-radius-md); }
+
+.mgm-rows {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 14px -16px 0;
+  padding: 0 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+/* Not while a row menu is open: the mask would cut the part of it that floats past the list. */
+.mgm-rows.is-clipped:not(:has(.mg-menu)) { mask-image: var(--component-migration-list-fade); }
+.mgm-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1fr) 30px;
+  align-items: center;
+  column-gap: 24px;
+  margin: 0 -16px 8px;
+  padding: 16px 10px 16px 16px;
+  border-radius: var(--ep-radius-sheet);
+}
+.mgm-row .mgd-ent-cover { width: 100px; height: 150px; }
+.mgm-row.is-skip > .mgd-ent { opacity: var(--component-migration-disabled-opacity); }
+.mgm-lone { margin-top: 0; white-space: normal; }
+.mgm-lone.is-bad { color: var(--ep-danger); }
+.mgm-spin { margin-right: 4px; vertical-align: -2px; }
+.mgm-err { grid-column: 3 / -1; margin-top: 6px; font-size: 13px; color: var(--ep-danger); }
+
+/* The row's menu: quiet until its row is under the pointer. */
+.mgm-row .mg-icon-btn { border-radius: var(--ep-radius-md); color: var(--ep-ink-3); background: transparent; }
+.mgm-row:hover .mg-icon-btn:not(:disabled),
+.mgm-row .mg-icon-btn[aria-expanded="true"] { color: var(--ep-ink-1); }
+.mgm-row .mg-icon-btn:disabled { cursor: default; opacity: var(--component-migration-disabled-opacity); }
+.mgm .mg-menu { min-width: 232px; }
+.mgm .mg-menu button { min-height: 36px; gap: 12px; padding: 0 12px; border-radius: var(--ep-radius-md); font-size: 14px; }
+.mgm .mg-menu button svg { color: var(--ep-ink-3); }
+.mgm .mg-menu button.is-danger,
+.mgm .mg-menu button.is-danger svg { color: var(--ep-danger); }
+
+.mgm .mgd-foot { margin-top: 18px; }
+
+/* Both mass migrations start on a short list of sources, so the dialog starts narrow, sized to that
+   list, and widens to the rows once a source is picked (user, 2026-12-13). */
+.mg-modal.mgd.mgm--fit-pick { transition: width 0.42s var(--ep-ease-out); }
+.mg-modal.mgd.mgm--fit-pick.is-picking { width: var(--component-migration-compact-width); }
+.mgm--fit-pick.is-picking .mgd-title { white-space: normal; }
+
+.mgm-rows > .mgm-row { animation: mg-item-in var(--component-migration-animation-scale) backwards; animation-delay: calc(min(var(--mg-i, 0), 8) * 28ms); }
+
+@media (max-width: 760px) {
+  .mgd-list { grid-template-columns: minmax(0, 1fr); }
+  .mgm-row { grid-template-columns: minmax(0, 1fr) 30px; row-gap: 14px; }
+  .mgm-row > * { grid-column: 1; }
+  .mgm-row > .mgd-go { display: none; }
+  .mgm-row > .mg-menu-wrap { grid-row: 1; grid-column: 2; }
+  .mgd-pair { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
+  .mgd-go { transform: rotate(90deg); }
+}
+
+html[data-epigraph-reduced-motion="true"] .mgd-list > .mgd-card,
+html[data-epigraph-reduced-motion="true"] .mgm-rows > .mgm-row,
+html[data-epigraph-reduced-motion="true"] .mgd-ph.is-wait,
+html[data-epigraph-reduced-motion="true"] .mgd-bar,
+html[data-epigraph-reduced-motion="true"] .mgd-card.is-on .mgd-radio > svg { animation: none; }
+html[data-epigraph-reduced-motion="true"] .mg-modal.mgm--fit-pick { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-epigraph-reduced-motion="false"]) .mgd-list > .mgd-card,
+  html:not([data-epigraph-reduced-motion="false"]) .mgm-rows > .mgm-row,
+  html:not([data-epigraph-reduced-motion="false"]) .mgd-ph.is-wait,
+  html:not([data-epigraph-reduced-motion="false"]) .mgd-bar,
+  html:not([data-epigraph-reduced-motion="false"]) .mgd-card.is-on .mgd-radio > svg { animation: none; }
+  html:not([data-epigraph-reduced-motion="false"]) .mg-modal.mgm--fit-pick { transition: none; }
+}

@@ -2,6 +2,8 @@
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { page } from "@vitest/browser/context";
+import { syncdGetActiveHostPairing } from "../../lib/syncdDesktop";
 import { applyAppLanguage } from "../../lib/i18n/runtime";
 
 vi.mock("../../store/state.svelte", async (importOriginal) => ({
@@ -9,8 +11,8 @@ vi.mock("../../store/state.svelte", async (importOriginal) => ({
   addToast: vi.fn(),
 }));
 
-vi.mock("../../lib/syncdQr", () => ({
-  buildSyncdQrDataUrl: vi.fn(async () => "data:image/png;base64,qr"),
+vi.mock("../../lib/syncdQr", async (importOriginal) => ({
+  buildSyncdQrDataUrl: (await importOriginal<typeof import("../../lib/syncdQr")>()).buildSyncdQrDataUrl,
   decodeSyncdQrDataUrl: vi.fn(async () => "{}"),
   decodeSyncdQrFile: vi.fn(async () => "{}"),
 }));
@@ -21,6 +23,7 @@ vi.mock("../../lib/syncdDesktop", () => ({
   listenSyncdReconnectStatus: vi.fn(async () => () => {}),
   listenSyncdReplicationState: vi.fn(async () => () => {}),
   syncdConnectWithBootstrap: vi.fn(),
+  syncdResolvePairingPin: vi.fn(),
   syncdDisconnectPersistedSession: vi.fn(),
   syncdForceReplicationReconnect: vi.fn(),
   syncdGetActiveHostPairing: vi.fn(async () => null),
@@ -61,6 +64,19 @@ vi.mock("../../lib/syncdDesktop", () => ({
 
 import SyncdConnectionPanel from "./SyncdConnectionPanel.svelte";
 
+// The pairing countdown reads the clock; a fixed clock keeps the screenshots stable.
+const FIXED_NOW = Date.UTC(2026, 11, 1, 12, 0, 0);
+
+function mockHostPairing() {
+  vi.mocked(syncdGetActiveHostPairing).mockResolvedValue({
+    profileId: "main", sessionId: "preview", pairingCode: "EPIGRAPH42", pairingPin: "482913",
+    syncdBaseUrl: "https://127.0.0.1:4877", localControlUrl: "http://127.0.0.1:4878",
+    advertisedBaseUrl: "https://192.168.1.20:4877", tlsCertSha256: "sha256-test",
+    expiresAtMs: FIXED_NOW + 300_000, status: "pending", requestedScopes: [],
+    bootstrapBundle: "{}", hostReady: true,
+  });
+}
+
 async function expectDialogScreenshot(name: string) {
   const dialog = await screen.findByRole("dialog");
   await waitFor(() => {
@@ -68,8 +84,7 @@ async function expectDialogScreenshot(name: string) {
   });
   await waitFor(() => {
     const style = getComputedStyle(dialog);
-    expect(style.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
-    expect(style.borderTopWidth).toBe("1px");
+    expect(style.backgroundColor !== "rgba(0, 0, 0, 0)" || style.backgroundImage !== "none").toBe(true);
   });
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   await new Promise((resolve) => setTimeout(resolve, 150));
@@ -98,32 +113,72 @@ describe("Syncd localization (browser)", () => {
     delete document.documentElement.dataset.epigraphReducedMotion;
   });
 
+  // The dialog the app opens from Settings › Sync › Pair a device: QR, PIN and countdown.
   test.each([
-    ["pt-BR", "Pareamento de dispositivos"],
-    ["es", "Emparejamiento de dispositivos"],
-    ["ja", "デバイスのペアリング"],
-    ["zh-CN", "设备配对"],
-  ] as const)("renders the main modal in %s without clipping", async (locale, heading) => {
-    applyAppLanguage(locale);
-    render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "MAIN" } });
-    expect(await screen.findByText(heading)).toBeTruthy();
-    await expectDialogScreenshot(`syncd-${locale}-pairing`);
+    ["pt-BR", "Parear um dispositivo"],
+    ["es", "Emparejar un dispositivo"],
+    ["ja", "デバイスをペアリング"],
+    ["zh-CN", "配对设备"],
+  ] as const)("renders the pairing dialog in %s without clipping", async (locale, heading) => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(FIXED_NOW);
+    mockHostPairing();
+    try {
+      applyAppLanguage(locale);
+      render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "MAIN", autoStartHost: true } });
+      expect(await screen.findByText(heading)).toBeTruthy();
+      expect((await screen.findByTestId("syncd-host-pin")).textContent).toBe("482 913");
+      await expectDialogScreenshot(`syncd-${locale}-pairing`);
+    } finally {
+      clock.mockRestore();
+      vi.mocked(syncdGetActiveHostPairing).mockResolvedValue(null);
+    }
   });
 
-  test("keeps Details and Options within the viewport", async () => {
-    applyAppLanguage("es");
-    render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "MAIN" } });
-    const dialog = await screen.findByRole("dialog");
+  test("keeps the pairing PIN centered below the QR code at minimum window size", async () => {
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(800, 600);
+    try {
+      vi.mocked(syncdGetActiveHostPairing).mockResolvedValueOnce({
+        profileId: "main", sessionId: "preview", pairingCode: "EPIGRAPH42", pairingPin: "482913",
+        syncdBaseUrl: "https://127.0.0.1:4877", localControlUrl: "http://127.0.0.1:4878",
+        advertisedBaseUrl: "https://192.168.1.20:4877", tlsCertSha256: "sha256-test",
+        expiresAtMs: Date.now() + 60_000, status: "pending", requestedScopes: [],
+        bootstrapBundle: "{}", hostReady: true,
+      });
+      render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "MAIN", autoStartHost: true } });
+      const code = await screen.findByTestId("syncd-host-pin");
+      expect(code.textContent).toBe("482 913");
+      const qr = screen.getByTestId("syncd-host-qr-surface").getBoundingClientRect();
+      const pin = code.getBoundingClientRect();
+      const body = document.querySelector(".pair")!.getBoundingClientRect();
+      expect(Math.abs(qr.left + qr.width / 2 - pin.left - pin.width / 2)).toBeLessThanOrEqual(1);
+      expect(qr.top).toBeGreaterThanOrEqual(body.top);
+      expect(qr.bottom).toBeLessThan(pin.top);
+      expect(pin.bottom).toBeLessThanOrEqual(body.bottom);
+    } finally {
+      await page.viewport(innerWidth, innerHeight);
+    }
+  });
 
-    await fireEvent.click(within(dialog).getByTestId("syncd-modal-details"));
+  test("keeps pairing options and connection details within the viewport", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(FIXED_NOW);
+    mockHostPairing();
+    try {
+      applyAppLanguage("es");
+      const pairing = render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "MAIN", autoStartHost: true } });
+      await screen.findByTestId("syncd-host-pin");
+      await fireEvent.click(screen.getByRole("button", { name: "Opciones de emparejamiento" }));
+      await expectDialogScreenshot("syncd-es-options");
+      pairing.unmount();
+    } finally {
+      clock.mockRestore();
+      vi.mocked(syncdGetActiveHostPairing).mockResolvedValue(null);
+    }
+
+    // Settings › Sync › Diagnostics › Open.
+    render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "MAIN", initialView: "details" } });
+    const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByTestId("syncd-details-view").hidden).toBe(false);
     await expectDialogScreenshot("syncd-es-details");
-
-    await fireEvent.click(within(dialog).getByTestId("syncd-modal-pairing"));
-    const pairingView = within(dialog).getByTestId("syncd-pairing-view");
-    await fireEvent.click(within(pairingView).getByRole("button", { name: "Cargar imagen QR" }));
-    await fireEvent.click(within(dialog).getByTestId("syncd-modal-options"));
-    expect(within(dialog).getByTestId("syncd-options-view")).toBeTruthy();
-    await expectDialogScreenshot("syncd-es-options");
   });
 });

@@ -72,8 +72,9 @@ describe("reader runtime integration", () => {
     const mangaReader = source("src/components/reader/Reader.svelte");
     expect(mangaReader).toContain("scrollTrackingRafId = requestAnimationFrame(processScroll)");
     expect(mangaReader).toContain("if (pct >= 0.80) preloadNextChapter()");
-    expect(mangaReader).toContain("if (autoNext) appendNextChapter()");
-    expect(mangaReader).toContain("autoAppendedChapterIds.has(next.id)");
+    expect(mangaReader).toContain("if (autoNext && (nearEnd || atEnd)) appendNextChapter()");
+    expect(mangaReader).toContain("if (appending || !stripChapters.length) return");
+    expect(mangaReader).toContain("stripChapters.some(c => c.chapterId === next.id)) return");
   });
 
   it("bounds resume work and leaves overlayBars unchanged", () => {

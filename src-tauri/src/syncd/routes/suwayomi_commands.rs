@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
 use crate::syncd::db;
+use crate::syncd::landed_works;
 use crate::syncd::middleware::validate_scope;
 use crate::syncd::models::{AppError, AuthenticatedSession, SharedAppState};
 use crate::syncd::routes::{suwayomi_catalog, suwayomi_import};
@@ -49,7 +50,7 @@ const UPDATE_CHAPTERS_PROGRESS_QUERY: &str = r#"
         lastPageRead: $lastPageRead
       }
     }) {
-      chapters { id isRead isBookmarked lastPageRead }
+      chapters { id mangaId isRead isBookmarked lastPageRead }
     }
   }
 "#;
@@ -323,6 +324,7 @@ struct UpdateCategoryOrderVariables {
 pub async fn post_command(
     State(state): State<SharedAppState>,
     Extension(session): Extension<AuthenticatedSession>,
+    v4_runtime: Option<Extension<std::sync::Arc<crate::syncd::v4::V4Runtime>>>,
     Query(query): Query<CommandQuery>,
     Json(request): Json<CommandRequest>,
 ) -> Result<Json<CommandResponse>, AppError> {
@@ -339,6 +341,7 @@ pub async fn post_command(
     }
 
     let (document, variables) = normalized_command(&request.operation, request.variables)?;
+    let landed_variables = variables.clone();
     let data = if request.operation == CommandOperation::CreateCategory {
         create_category_confirmed(&state, &session, document, variables).await?
     } else if request.operation == CommandOperation::AddExtensionRepos {
@@ -366,6 +369,48 @@ pub async fn post_command(
             | CommandOperation::UninstallExtension
     ) {
         crate::syncd::v4::wake_comic_extension_capture(&session.profile_id);
+    }
+    // The command came from another device, so this computer's window has not seen the change.
+    let chapter_works = updated_chapter_works(&data);
+    let imported = if request.operation == CommandOperation::ImportWorks {
+        imported_work_ids(&state, &session, &landed_variables).await
+    } else {
+        Vec::new()
+    };
+    if !chapter_works.is_empty() {
+        for manga_id in chapter_works {
+            landed_works::record_work(&session.profile_id, manga_id);
+        }
+    } else if !imported.is_empty() {
+        for manga_id in &imported {
+            landed_works::record_projection(
+                &session.profile_id,
+                "UpdateManga",
+                &json!({ "id": manga_id }),
+            );
+        }
+    } else if let Some(operation) = library_change(request.operation) {
+        landed_works::record_projection(&session.profile_id, operation, &landed_variables);
+    }
+    // Nor has Core: without this a phone paired here keeps the state from before a joined computer
+    // changed it.
+    if let Some(Extension(v4_runtime)) = v4_runtime {
+        if request.operation == CommandOperation::ImportWorks {
+            // The baseline finds the chapters Core lacks. It never brings back a work Core knows as
+            // removed, so the works themselves are named below.
+            v4_runtime.rearm_comic_baseline(&session.profile_id);
+        }
+        let (mut manga_ids, chapter_ids, catalog) =
+            mirrored_edit(request.operation, &landed_variables);
+        manga_ids.extend(imported);
+        super::local::mirror_comic_edits(
+            &state,
+            &v4_runtime,
+            session.profile_id.clone(),
+            manga_ids,
+            chapter_ids,
+            catalog,
+        );
     }
 
     Ok(Json(CommandResponse {
@@ -503,6 +548,126 @@ async fn remove_extension_repos_confirmed(
         ));
     }
     Ok(json!({"extensionRepos":configured,"changed":true}))
+}
+
+/// The name under which `landed_works` knows a command that changes what the library shows.
+fn library_change(operation: CommandOperation) -> Option<&'static str> {
+    match operation {
+        CommandOperation::UpdateManga => Some("UpdateManga"),
+        CommandOperation::UpdateMangaCategories => Some("UpdateMangaCategories"),
+        CommandOperation::UpdateChaptersProgress => Some("UpdateChaptersProgress"),
+        CommandOperation::CreateCategory
+        | CommandOperation::UpdateCategory
+        | CommandOperation::DeleteCategory
+        | CommandOperation::UpdateCategoryOrder => Some("UpdateCategory"),
+        CommandOperation::FetchChapters => Some("FetchChapters"),
+        CommandOperation::ImportWorks => Some("ImportWorks"),
+        // A work found at its source joins the library with its own UpdateManga.
+        CommandOperation::ResolveManga
+        | CommandOperation::AddExtensionRepos
+        | CommandOperation::RemoveExtensionRepos
+        | CommandOperation::InstallExtension
+        | CommandOperation::UninstallExtension => None,
+    }
+}
+
+/// The works whose chapters an `UpdateChaptersProgress` answer lists. The command names only
+/// chapters, and a change without its work makes the window read the whole library.
+fn updated_chapter_works(data: &Value) -> BTreeSet<i64> {
+    data["updateChapters"]["chapters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|chapter| chapter["mangaId"].as_i64())
+        .filter(|id| *id > 0)
+        .collect()
+}
+
+const IMPORTED_WORKS_QUERY: &str = r#"
+  query EpigraphCoreImportedWorks($urls: [String!]) {
+    mangas(filter: { url: { in: $urls }, inLibrary: { equalTo: true } }) {
+      nodes { id sourceId url }
+    }
+  }
+"#;
+
+/// The ids of the works an import just brought into the library. Empty when they cannot be read:
+/// the window then reads the whole library, as for any change without its works.
+async fn imported_work_ids(
+    state: &SharedAppState,
+    session: &AuthenticatedSession,
+    variables: &Value,
+) -> Vec<i64> {
+    let urls: Vec<&str> = variables["works"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|work| work["url"].as_str())
+        .collect();
+    match suwayomi_catalog::execute_graphql_document(
+        state,
+        session,
+        IMPORTED_WORKS_QUERY,
+        json!({ "urls": urls }),
+        false,
+    )
+    .await
+    {
+        Ok(answer) => match_imported_works(variables, &answer),
+        Err(error) => {
+            tracing::debug!(?error, "imported works could not be read back");
+            Vec::new()
+        }
+    }
+}
+
+/// Two sources can use the same url, so a work counts only with its own source.
+fn match_imported_works(variables: &Value, answer: &Value) -> Vec<i64> {
+    let imported: BTreeSet<(&str, &str)> = variables["works"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|work| Some((work["sourceId"].as_str()?, work["url"].as_str()?)))
+        .collect();
+    answer["mangas"]["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|node| {
+            node["sourceId"]
+                .as_str()
+                .zip(node["url"].as_str())
+                .is_some_and(|work| imported.contains(&work))
+        })
+        .filter_map(|node| node["id"].as_i64())
+        .collect()
+}
+
+/// The works, chapters and catalog a command changed, for Core to read back from Suwayomi.
+fn mirrored_edit(operation: CommandOperation, variables: &Value) -> (Vec<i64>, Vec<i64>, bool) {
+    match operation {
+        CommandOperation::UpdateManga => (
+            variables["id"].as_i64().into_iter().collect(),
+            Vec::new(),
+            false,
+        ),
+        CommandOperation::UpdateChaptersProgress => (
+            Vec::new(),
+            variables["ids"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_i64)
+                .collect(),
+            false,
+        ),
+        CommandOperation::UpdateMangaCategories
+        | CommandOperation::CreateCategory
+        | CommandOperation::UpdateCategory
+        | CommandOperation::DeleteCategory
+        | CommandOperation::UpdateCategoryOrder => (Vec::new(), Vec::new(), true),
+        _ => (Vec::new(), Vec::new(), false),
+    }
 }
 
 pub(crate) async fn execute_internal_command(
@@ -833,7 +998,7 @@ fn normalize_extension_jar_filename(raw_name: &str) -> Option<String> {
     }
 }
 
-fn remove_stale_extension_jar_if_uninstalled(
+pub(crate) fn remove_stale_extension_jar_if_uninstalled(
     suwayomi_root: &std::path::Path,
     is_installed: bool,
     apk_name: Option<&str>,
@@ -1015,8 +1180,30 @@ async fn uninstall_extension_confirmed(
         return Ok(json!({"pkgName":pkg_name,"available":true,"isInstalled":false}));
     }
     let result =
-        suwayomi_catalog::execute_graphql_document(state, session, document, variables, true)
-            .await?;
+        match suwayomi_catalog::execute_graphql_document(state, session, document, variables, true)
+            .await
+        {
+            Ok(result) => result,
+            Err(error) => {
+                // On Windows Suwayomi cannot delete the file of an extension it has used, and reports
+                // that after it has already removed the extension.
+                let after = suwayomi_catalog::execute_graphql_document(
+                    state,
+                    session,
+                    LIST_EXTENSIONS_QUERY,
+                    json!({}),
+                    false,
+                )
+                .await?;
+                let installed = listed_extension(after.pointer("/extensions/nodes"), &pkg_name)
+                    .and_then(|extension| extension.get("isInstalled"))
+                    .and_then(Value::as_bool);
+                if installed != Some(false) {
+                    return Err(error);
+                }
+                return Ok(json!({"pkgName":pkg_name,"available":true,"isInstalled":false}));
+            }
+        };
     if result
         .pointer("/updateExtension/extension/isInstalled")
         .and_then(Value::as_bool)
@@ -1433,6 +1620,48 @@ fn ensure_int(value: i64, name: &str) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_joined_computers_edit_names_what_core_reads_back() {
+        assert_eq!(
+            mirrored_edit(
+                CommandOperation::UpdateChaptersProgress,
+                &json!({"ids":[4, 9],"isRead":false})
+            ),
+            (vec![], vec![4, 9], false)
+        );
+        assert_eq!(
+            mirrored_edit(CommandOperation::UpdateManga, &json!({"id":7,"inLibrary":false})),
+            (vec![7], vec![], false)
+        );
+        assert_eq!(
+            mirrored_edit(CommandOperation::DeleteCategory, &json!({"id":2})),
+            (vec![], vec![], true)
+        );
+        assert_eq!(
+            mirrored_edit(CommandOperation::FetchChapters, &json!({"mangaId":7})),
+            (vec![], vec![], false)
+        );
+    }
+
+    #[test]
+    fn a_chapter_update_names_the_works_it_changed() {
+        let answer = json!({"updateChapters":{"chapters":[
+            {"id":4,"mangaId":7}, {"id":9,"mangaId":7}, {"id":12,"mangaId":8}
+        ]}});
+        assert_eq!(updated_chapter_works(&answer), BTreeSet::from([7, 8]));
+        assert!(updated_chapter_works(&json!({"updateManga":{"manga":{"id":7}}})).is_empty());
+    }
+
+    #[test]
+    fn an_import_names_only_the_works_it_brought_in() {
+        let variables = json!({"works":[{"sourceId":"5","url":"/a"},{"sourceId":"5","url":"/b"}]});
+        let answer = json!({"mangas":{"nodes":[
+            {"id":7,"sourceId":"5","url":"/a"}, {"id":8,"sourceId":"6","url":"/b"}
+        ]}});
+        assert_eq!(match_imported_works(&variables, &answer), vec![7]);
+        assert!(match_imported_works(&variables, &json!({})).is_empty());
+    }
 
     #[test]
     fn normalizes_only_allowlisted_manga_commands() {

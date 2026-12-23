@@ -22,10 +22,10 @@ const surfaceTokens = [
   "--component-downloads-summary-bg",
   "--component-library-card-list-bg",
   "--component-browse-searchbar-background",
-  "--component-sources-root-bg",
+  "--component-sources-window-bg",
   "--component-reader-bg",
   "--component-migration-modal-bg",
-  "--component-updater-status-bg",
+  "--component-updater-pill-bg",
 ] as const;
 
 const nocturnePortTokens = [
@@ -73,6 +73,62 @@ function computedShadow(token: string) {
 }
 
 const transparentBackground = "rgba(0, 0, 0, 0)|none";
+
+test.each([
+  ["nocturne", "0.88 0.045"],
+  ["light", "0.42 0.07"],
+] as const)("uses the featured cover hue in the %s title gradient", (theme, channels) => {
+  const root = document.documentElement;
+  const originalTheme = root.getAttribute("data-theme");
+  const surface = document.createElement("div");
+  surface.className = "ep-cover-lit";
+  const title = document.createElement("h1");
+  title.style.backgroundImage = "var(--ep-lit-title)";
+  surface.append(title);
+  document.body.append(surface);
+
+  try {
+    root.setAttribute("data-theme", theme);
+    surface.style.setProperty("--ep-lit-hue", "37");
+    expect(getComputedStyle(title).backgroundImage).toContain(`oklch(${channels} 37)`);
+    surface.style.setProperty("--ep-lit-hue", "215");
+    expect(getComputedStyle(title).backgroundImage).toContain(`oklch(${channels} 215)`);
+  } finally {
+    surface.remove();
+    if (originalTheme === null) root.removeAttribute("data-theme");
+    else root.setAttribute("data-theme", originalTheme);
+  }
+});
+
+// A custom property resolves its var()s where it is declared: the :root copies of the halo and dialog glow keep the
+// theme's hue, so .ep-cover-lit must declare them again for the work's sampled hue to reach them.
+test.each([
+  ["nocturne", "0.6 0.12", "0.42", "0.62 0.09", "0.13"],
+  ["light", "0.52 0.11", "0.28", "0.55 0.1", "0.11"],
+] as const)("uses the featured cover hue in the %s cover halo and dialog glow", (theme, halo, haloAlpha, glow, glowAlpha) => {
+  const root = document.documentElement;
+  const originalTheme = root.getAttribute("data-theme");
+  const surface = document.createElement("div");
+  surface.className = "ep-cover-lit";
+  const cover = document.createElement("div");
+  cover.style.boxShadow = "var(--ep-lit-shadow)";
+  cover.style.backgroundImage = "var(--ep-lit-dlg-glow)";
+  surface.append(cover);
+  document.body.append(surface);
+
+  try {
+    root.setAttribute("data-theme", theme);
+    for (const hue of ["37", "215"]) {
+      surface.style.setProperty("--ep-lit-hue", hue);
+      expect(getComputedStyle(cover).boxShadow).toContain(`oklch(${halo} ${hue} / ${haloAlpha})`);
+      expect(getComputedStyle(cover).backgroundImage).toContain(`oklch(${glow} ${hue} / ${glowAlpha})`);
+    }
+  } finally {
+    surface.remove();
+    if (originalTheme === null) root.removeAttribute("data-theme");
+    else root.setAttribute("data-theme", originalTheme);
+  }
+});
 
 function computedToken(token: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(token).trim();
@@ -164,7 +220,7 @@ describe("test-only theme probe", () => {
       const builtinShadow = computedShadow("--component-card-shadow");
       const builtinRadius = computedToken("--component-toast-radius");
 
-      expect(exactProperties).toHaveLength(250);
+      expect(exactProperties).toHaveLength(202);
       expect(applyCustomTheme(root, {
         version: 5,
         id: "custom:empty-nocturne-browser",
@@ -376,7 +432,7 @@ describe("test-only theme probe", () => {
       const sourceNames = builtinExactSourceNames();
       const builtin = new Map(sourceNames.map((token) => [token, computedToken(token)]));
 
-      expect(sourceNames).toHaveLength(196);
+      expect(sourceNames).toHaveLength(161);
       applyProbeContract(true);
       await new Promise(requestAnimationFrame);
       const custom = new Map(sourceNames.map((token) => [token, computedToken(token)]));
@@ -396,7 +452,7 @@ describe("test-only theme probe", () => {
       expect(
         sourceNames.filter((token) => custom.get(token) !== builtin.get(token)).length,
         "the custom V5 contract must materially change the exact Nocturne source palette",
-      ).toBeGreaterThanOrEqual(196);
+      ).toBeGreaterThanOrEqual(161);
     } finally {
       restoreRootState(original);
       await new Promise(requestAnimationFrame);
@@ -415,7 +471,7 @@ describe("test-only theme probe", () => {
       const roleNames = builtinExactDerivedColorNames();
       const builtin = new Map(roleNames.map((token) => [token, computedToken(token)]));
 
-      expect(roleNames).toHaveLength(54);
+      expect(roleNames).toHaveLength(41);
       applyProbeContract(true);
       await new Promise(requestAnimationFrame);
       const custom = new Map(roleNames.map((token) => [token, computedToken(token)]));
@@ -431,7 +487,7 @@ describe("test-only theme probe", () => {
       expect(
         roleNames.filter((token) => custom.get(token) !== builtin.get(token)).length,
         "the custom V5 contract must materially change the exact Nocturne semantic palette",
-      ).toBeGreaterThanOrEqual(50);
+      ).toBeGreaterThanOrEqual(39);
     } finally {
       restoreRootState(original);
       await new Promise(requestAnimationFrame);

@@ -15,6 +15,11 @@ const CUSTOM_PROPERTY_DEFINITION_PATTERN = /--[A-Za-z0-9_-]+(?=\s*:)/g;
 const CUSTOM_PROPERTY_REFERENCE_PATTERN = /var\((--[A-Za-z0-9_-]+)(\s*,[^)]+)?\)/g;
 const READER_TOKEN_DECLARATION_PATTERN = /--component-reader-core-[A-Za-z0-9_-]+\s*:\s*[^;]+;/g;
 const STYLE_BLOCK_PATTERN = /<style[^>]*>([\s\S]*?)<\/style>/g;
+const UNUSED_LEGACY_READER_TOKENS = [
+  "--component-reader-core-prose-tts-bg",
+  "--component-reader-core-prose-tts-radius",
+  "--component-reader-core-prose-tts-shadow",
+].sort();
 
 const DIRECT_VISUAL_VALUE_PATTERN =
   /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|oklch\(|color-mix\(|(?:radial|linear)-gradient\(|--n-|box-shadow\s*:\s*(?!\s*var\()|backdrop-filter\s*:\s*(?!\s*var\()|border-radius\s*:\s*(?!\s*var\()|z-index\s*:\s*(?!\s*var\()|opacity\s*:\s*(?!\s*var\()/;
@@ -39,7 +44,7 @@ function selectorBlock(source: string, selector: string) {
 }
 
 describe("Reader core theme tokens", () => {
-  it("defines every Reader core component token in defaults and Nocturne and consumes each token", () => {
+  it("defines every consumed Reader core token and accounts for retired TTS highlight tokens", () => {
     const componentSources = READER_FILES.map(readProjectFile).join("\n");
     const defaultTokens = readProjectFile("src/styles/tokens.css");
     const nocturneTokens = readProjectFile("src/styles/nocturne-theme.css");
@@ -48,9 +53,11 @@ describe("Reader core theme tokens", () => {
     const defaultDefined = uniqueMatches(defaultTokens, TOKEN_DEFINITION_PATTERN);
     const nocturneDefined = uniqueMatches(nocturneTokens, TOKEN_DEFINITION_PATTERN);
 
-    expect(consumed).toHaveLength(116);
-    expect(defaultDefined).toEqual(consumed);
-    expect(nocturneDefined).toEqual(consumed);
+    expect(consumed).toHaveLength(112 - UNUSED_LEGACY_READER_TOKENS.length);
+    expect(consumed.filter((token) => !defaultDefined.includes(token))).toEqual([]);
+    expect(consumed.filter((token) => !nocturneDefined.includes(token))).toEqual([]);
+    expect(defaultDefined.filter((token) => !consumed.includes(token))).toEqual(UNUSED_LEGACY_READER_TOKENS);
+    expect(nocturneDefined).toEqual(defaultDefined);
   });
 
   it("keeps Reader core style blocks free of direct visual values", () => {
@@ -65,6 +72,15 @@ describe("Reader core theme tokens", () => {
         ).toBeNull();
       }
     }
+  });
+
+  it("wires the HUD chapter controls to adjacent chapters independently of page turns", () => {
+    const reader = readProjectFile("src/components/reader/Reader.svelte");
+
+    expect(reader).toContain("onprevchapter={goToPreviousChapter}");
+    expect(reader).toContain("onnextchapter={goToNextChapter}");
+    expect(reader).toContain("function goToPreviousChapter()");
+    expect(reader).toContain("function goToNextChapter()");
   });
 
   it("keeps Nocturne Reader core aliases resolvable", () => {
@@ -96,10 +112,8 @@ describe("Reader core theme tokens", () => {
 
   it("resolves prose palette dependent tokens in the viewer context", () => {
     const dynamicTokens = [
-      "--component-reader-core-prose-viewer-bg",
       "--component-reader-core-prose-viewer-fg",
       "--component-reader-core-prose-panel-bg",
-      "--component-reader-core-epub-bg",
       "--component-reader-core-epub-fg",
       "--component-reader-core-pdf-reflow-fg",
       "--component-reader-core-pdf-placeholder-fg",
@@ -121,10 +135,14 @@ describe("Reader core theme tokens", () => {
     expect(book).toContain("resolveProseReaderPalette(");
     expect(book).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(book).toContain('.getPropertyValue("--component-reader-core-epub-link-fg")');
-    expect(book).toContain('style:background={proseReaderThemeSwatch("sepia")}');
+    const panel = readProjectFile("src/components/reader/ProsePanel.svelte");
+    expect(book).toContain('<ProsePanel kind="book"');
+    expect(panel).toContain("Object.keys(PROSE_READER_PALETTES)");
+    expect(panel).toContain("style:background={sample.bg}");
+    expect(panel).not.toMatch(/#[0-9a-f]{3,8}\b/i);
 
     expect(novel).toContain("resolveProseReaderPalette(");
     expect(novel).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-    expect(novel).toContain('style:background={proseReaderThemeSwatch("sepia")}');
+    expect(novel).toContain('<ProsePanel kind="novel"');
   });
 });

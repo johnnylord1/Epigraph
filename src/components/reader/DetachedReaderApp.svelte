@@ -2,7 +2,7 @@
   // Root of a detached reader window. It hosts one manga, book or novel reader and relays every change the reader
   // makes to the main window, which stays the only writer of persisted state.
   import { onMount } from "svelte";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { getCurrentWindow } from "../../lib/bridge";
   import {
     store,
     closeBookReader,
@@ -39,7 +39,7 @@
   let MangaReaderComponent = $state<any>(null);
   let BookReaderComponent = $state<any>(null);
   let NovelReaderComponent = $state<any>(null);
-  let novelReaderView = $state<{ requestNovelReaderClose(): Promise<unknown> } | null>(null);
+  let novelReaderView = $state<{ requestNovelReaderClose(): Promise<{ ok?: boolean } | void> } | null>(null);
   let ToasterComponent = $state<any>(null);
   let initialPages = $state.raw<{ chapterId: number; urls: string[] } | null>(null);
   let ready = $state(false);
@@ -139,7 +139,7 @@
   }
 
   function handleFullscreenEscape(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !store.isFullscreen) return;
+    if (event.key !== "Escape" || !store.isFullscreen || document.querySelector("[data-reader-comments-panel]")) return;
     event.preventDefault();
     event.stopPropagation();
     void exitFullscreen();
@@ -206,7 +206,7 @@
       () => window.removeEventListener("resize", applyViewportMetrics),
     );
 
-    void import("../layout/Toaster.svelte").then((module) => { if (!disposed) ToasterComponent = module.default; });
+    void import("../ui/TitleBarNotice.svelte").then((module) => { if (!disposed) ToasterComponent = module.default; });
 
     void (async () => {
       store.isFullscreen = await win.isFullscreen().catch(() => false);
@@ -334,12 +334,23 @@
     </button>
   {/if}
   {#if ToasterComponent}
-    {@const ToasterView = ToasterComponent}
-    <ToasterView />
+    {@const NoticeView = ToasterComponent}
+    <div class="floating-notice"><NoticeView /></div>
   {/if}
 </div>
 
 <style>
+  /* The single title-bar notice, for screens that draw their own top bar. */
+  /* A full-width strip the height of the bar: the notice centres itself in it. */
+  .floating-notice {
+    position: fixed;
+    inset: 0 0 auto;
+    height: var(--ep-tb-h, 44px);
+    z-index: var(--z-toast);
+    pointer-events: none;
+  }
+  /* No bar sits behind it here, so the open pill needs a solid fill; with no dock it folds where it stands. */
+  .floating-notice :global(.ep-notice:not(.is-cmp)) { background: var(--ep-bg-lift); }
   .root {
     position: relative;
     height: 100%;

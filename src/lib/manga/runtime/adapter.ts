@@ -41,6 +41,15 @@ export interface SuwayomiAdapterContext {
   endpointIdentity?: string;
   instanceNonce?: string | null;
   localRuntimeGeneration?: string | null;
+  /** Clears the file a removed extension left on disk, restarting the local server if it still holds it. */
+  releaseExtensionFile?: (fileName: string) => Promise<void>;
+}
+
+/** The JAR named by a file-system failure of the server while it installs or removes an extension. */
+function extensionFileInError(error: unknown): string | null {
+  const message = error instanceof Error ? error.message : String(error);
+  if (!/FileAlreadyExistsException|FileSystemException/.test(message)) return null;
+  return message.match(/([^\\/\s"']+\.jar)/)?.[1] ?? null;
 }
 
 export class SuwayomiAdapter implements SourceRuntime {
@@ -285,11 +294,20 @@ export class SuwayomiAdapter implements SourceRuntime {
 
   async installExtension(input: ExtensionInstallInput): Promise<void> {
     await this.requireCompatible();
-    await this.transport.execute(
+    const install = () => this.transport.execute(
       this.profile.operations.installExtension,
       { id: input.packageName },
       { signal: input.signal, timeoutMs: 60_000, assertTarget: input.assertTarget },
     );
+    try {
+      await install();
+    } catch (error) {
+      const fileName = extensionFileInError(error);
+      if (!fileName || !this.context.releaseExtensionFile) throw error;
+      input.assertTarget?.();
+      await this.context.releaseExtensionFile(fileName);
+      await install();
+    }
   }
 
   private preferenceChange(
@@ -358,11 +376,19 @@ export class SuwayomiAdapter implements SourceRuntime {
 
   async uninstallExtension(packageName: string, signal?: AbortSignal): Promise<void> {
     await this.requireCompatible();
-    await this.transport.execute(
-      this.profile.operations.uninstallExtension,
-      { id: packageName },
-      { signal, timeoutMs: 60_000 },
-    );
+    try {
+      await this.transport.execute(
+        this.profile.operations.uninstallExtension,
+        { id: packageName },
+        { signal, timeoutMs: 60_000 },
+      );
+    } catch (error) {
+      // On Windows the server cannot delete the file of an extension it has used, and reports that
+      // after it has already removed the extension. The file is cleared if it is installed again.
+      if (!extensionFileInError(error)) throw error;
+      const extension = (await this.listExtensions(signal)).find((item) => item.packageName === packageName);
+      if (extension?.isInstalled) throw error;
+    }
   }
 
   async search(input: SourceSearchInput): Promise<SourceSearchResult> {

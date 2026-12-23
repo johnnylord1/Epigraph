@@ -78,7 +78,10 @@ function existingProgressReaches(
 ): boolean {
   const existing = getNovelProgressEntry(state, target.id);
   if (!existing?.chapterId) return false;
-  const current = target.chapters.find((entry) => entry.id === existing.chapterId || entry.path === existing.chapterId);
+  // The library keeps its own chapter ids (chapter:<novel>:<path>), so go through the saved chapter's path.
+  const saved = getNovelLibraryChapters(state, target.id).find((entry) => entry.id === existing.chapterId);
+  const key = saved?.path ?? existing.chapterId;
+  const current = target.chapters.find((entry) => entry.id === key || entry.path === key);
   return current ? current.order >= chapter.order : false;
 }
 

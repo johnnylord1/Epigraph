@@ -1,5 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
-import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
+import { invoke } from "../bridge";
+import { fetch as tauriFetch } from "../bridge";
 
 import {
   normalizeNovelRepositoryUrl,
@@ -17,6 +17,7 @@ import {
   parseNovelCatalogEntries,
 } from "./repositories";
 import { DEFAULT_LOCAL_PROFILE_ID, normalizeLocalProfileId, normalizeServerUrl } from "../localProfiles";
+import { translate } from "../i18n/runtime";
 
 export const NOVEL_REPOSITORY_STATE_VERSION = 1;
 
@@ -368,7 +369,7 @@ export function addNovelRepositoryToState(
 ): PersistedNovelRepositoryState {
   const matchKey = novelRepositoryMatchKey(input.url);
   if (state.repositories.some((repository) => novelRepositoryMatchKey(repository.normalizedUrl) === matchKey)) {
-    throw new Error("This LNReader repository is already saved for the active profile.");
+    throw new Error(translate("sources_runtime_repoAlreadyAdded"));
   }
 
   const profileId = normalizeLocalProfileId(input.profileId)

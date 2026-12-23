@@ -1,4 +1,4 @@
-import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
+import { fetch as tauriFetch } from "../bridge";
 import * as cheerio from "cheerio";
 import { Parser } from "htmlparser2";
 import { gcm } from "@noble/ciphers/aes.js";
@@ -1124,7 +1124,7 @@ export function readNovelPluginFilters(input: NovelPluginSmokeInput) {
   };
 }
 
-export async function resolveNovelPluginRuntimeUrl(input: NovelPluginSmokeInput & { url: string; isNovel?: boolean }): Promise<string> {
+export async function resolveNovelPluginRuntimeUrl(input: NovelPluginSmokeInput & { url: string; isNovel?: boolean; sourceSite?: string }): Promise<string> {
   const loaded = loadNovelPluginBoundary(input);
   const pluginResolveUrl = loaded.plugin.resolveUrl;
 
@@ -1134,10 +1134,10 @@ export async function resolveNovelPluginRuntimeUrl(input: NovelPluginSmokeInput 
     if (!value) {
       throw new Error("Plugin resolveUrl returned an empty value.");
     }
-    return value;
+    return input.sourceSite ? new URL(value, input.sourceSite).toString() : value;
   }
 
-  return new URL(input.url, input.artifactUrl).toString();
+  return new URL(input.url, input.sourceSite ?? input.artifactUrl).toString();
 }
 
 export async function readNovelPluginDetails(input: NovelPluginDetailsSmokeInput): Promise<NovelPluginDetailsSummary> {

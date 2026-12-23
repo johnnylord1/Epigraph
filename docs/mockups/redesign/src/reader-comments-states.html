@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reader comments · States</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* The comments sheet in each state, at the narrowest width the dock allows (300px). The site's page only shows once it
+   has drawn: until then, and when there's nothing to show, the sheet speaks in one line of the panel's own voice. */
+.board { padding: 28px 32px; gap: 28px; overflow-y: auto; scrollbar-width: none; }
+.board .cm { width: 300px; height: 250px; }
+.board .cm-grip { display: none; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const cell = (c, h) => `<div><div class="cap">${c}</div>${h}</div>`;
+board(
+  cell("Loading", commentsSheet("loading", "right")) +
+  cell("Didn't load", commentsSheet("failed", "right")) +
+  cell("No comments page for this chapter", commentsSheet("none", "right")) +
+  cell("Loaded, at the narrowest width", commentsSheet("ready", "right"))
+);
+</script>
+</body>
+</html>

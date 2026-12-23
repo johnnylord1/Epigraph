@@ -101,6 +101,20 @@ describe("cache diagnostics and trimming", () => {
     unsub();
   });
 
+  it("tells whether a value is in memory or still loading", async () => {
+    let finish = (_value: string) => {};
+    const loading = cache.get("settled", () => new Promise<string>((resolve) => { finish = resolve; }), 1_000);
+    expect(cache.settled("settled")).toBe(false);
+
+    finish("ready");
+    await loading;
+    expect(cache.settled("settled")).toBe(true);
+    expect(cache.settled("never-read")).toBe(false);
+
+    vi.setSystemTime(Date.now() + 2_000);
+    expect(cache.settled("settled")).toBe(false);
+  });
+
   it("evicts a rejected AbortError promise silently without poisoning subsequent reads", async () => {
     const onKey = vi.fn();
     const unsub = cache.subscribe("aborted", onKey);

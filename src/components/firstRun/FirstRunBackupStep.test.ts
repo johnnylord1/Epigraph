@@ -16,6 +16,13 @@ vi.mock("../../lib/backup/restoreDependencies", () => ({
 }));
 
 // The dependency panels inspect as soon as they open; restoring waits until they are done.
+/* A file shows as soon as its reading starts; the review opens once every file was read. */
+async function reviewWhenRead() {
+  const review = screen.getByRole("button", { name: "Review import" });
+  await waitFor(() => expect(review.hasAttribute("disabled")).toBe(false));
+  await fireEvent.click(review);
+}
+
 async function restoreAllWhenReady() {
   const restore = screen.getByRole("button", { name: "Restore all" });
   await waitFor(() => expect(restore.hasAttribute("disabled")).toBe(false));
@@ -40,7 +47,7 @@ describe("FirstRunBackupStep", () => {
     applyAppLanguage("pt-BR");
     const workflow = createBackupWorkflow({ inspect: async () => { throw new Error("raw English backend failure"); }, restore: async () => {} });
     render(FirstRunBackupStep, { props: { workflow, picker: async () => [new File(["bad"], "broken.zip")] } });
-    await fireEvent.click(screen.getByRole("button", { name: translate("firstRun.backup.select") }));
+    await fireEvent.click(screen.getByRole("button", { name: translate("firstRun.backup.add") }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(translate("outcomes.invalidBackup"));
     expect(alert.textContent).not.toContain("raw English");
@@ -55,9 +62,9 @@ describe("FirstRunBackupStep", () => {
     const selected = [new File(["a"], "a.tachibk"), new File(["b"], "b.tachibk")];
     const entries = await workflow.inspectFiles(selected);
     render(FirstRunBackupStep, { props: { workflow, picker: async () => selected } });
-    await fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     await screen.findByText("b.tachibk");
-    await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
+    await reviewWhenRead();
     await waitFor(() => expect(screen.getAllByRole("combobox", { name: /Shared source/ })).toHaveLength(2));
     const selects = screen.getAllByRole("combobox", { name: /Shared source/ }) as HTMLSelectElement[];
     await fireEvent.change(selects[0], { target: { value: "skip" } });
@@ -70,9 +77,9 @@ describe("FirstRunBackupStep", () => {
     const workflow = Object.assign(createBackupWorkflow({ inspect: async () => ({ ...inspection, libraryKinds: ["novels"] }), restore: async () => {} }),
       { warnings: () => ({ novels: ["CURRENT_STATE_PRESERVED"] }) });
     render(FirstRunBackupStep, { props: { workflow, onRestored, picker: async () => [new File(["warnings"], "warnings.zip")] } });
-    await fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     await screen.findByText("warnings.zip");
-    await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
+    await reviewWhenRead();
     await restoreAllWhenReady();
     await screen.findByText(translate("outcomes.statePreserved"));
     expect(onRestored).not.toHaveBeenCalled();
@@ -87,9 +94,9 @@ describe("FirstRunBackupStep", () => {
     const execute = vi.fn(async () => { await pending; });
     const workflow = createBackupWorkflow({ inspect: async () => ({ ...inspection, libraryKinds: ["books"] }), restore: execute });
     const view = render(FirstRunBackupStep, { props: { workflow, onRestored, picker: async () => [new File(["detach"], "detach.epigraphbk")] } });
-    await fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     await screen.findByText("detach.epigraphbk");
-    await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
+    await reviewWhenRead();
     await fireEvent.click(screen.getByRole("button", { name: "Restore all" }));
     await waitFor(() => expect(execute).toHaveBeenCalledOnce());
     view.unmount();
@@ -107,7 +114,7 @@ describe("FirstRunBackupStep", () => {
     const workflow = createBackupWorkflow({ inspect: async () => ({ ...inspection, libraryKinds: ["books"] }),
       restore: async entry => { calls.push(entry.name); await pending; } });
     render(FirstRunBackupStep, { props: { workflow, onRestored, picker: async () => [new File(["a"], "a.epigraphbk"), new File(["b"], "b.epigraphbk")] } });
-    await fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     await screen.findByText("b.epigraphbk");
     await fireEvent.click(await screen.findByRole("button", { name: "Review import" }));
     await fireEvent.click(screen.getByRole("button", { name: "Restore all" }));
@@ -117,6 +124,46 @@ describe("FirstRunBackupStep", () => {
     await waitFor(() => expect(Object.values(workflow.snapshot().units)).toEqual(["succeeded", "cancelled"]));
     expect(onRestored).not.toHaveBeenCalled();
     expect(calls).toEqual(["a.epigraphbk"]);
+    await restoreAllWhenReady();
+    await waitFor(() => expect(onRestored).toHaveBeenCalledOnce());
+    expect(calls).toEqual(["a.epigraphbk", "b.epigraphbk"]);
+    expect(workflow.snapshot().cancelled).toBe(false);
+  });
+  it.each([false, true])("distinguishes blocked readiness from cancellation before any writes (cancel: %s)", async cancel => {
+    const preflight = Promise.withResolvers<boolean>();
+    const ready = vi.fn<() => Promise<boolean>>().mockReturnValueOnce(preflight.promise).mockResolvedValue(true);
+    const write = vi.fn(async () => {});
+    const onRestored = vi.fn();
+    const workflow = createBackupWorkflow({
+      inspect: async () => ({ ...inspection, libraryKinds: ["books"] }),
+      ready,
+      restore: write,
+    });
+    render(FirstRunBackupStep, { props: {
+      workflow, onRestored, picker: async () => [new File(["preflight"], "preflight.epigraphbk")],
+    } });
+    await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
+    await screen.findByText("preflight.epigraphbk");
+    await reviewWhenRead();
+    await restoreAllWhenReady();
+    await waitFor(() => expect(ready).toHaveBeenCalledTimes(1));
+    expect(write).not.toHaveBeenCalled();
+    if (cancel) await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    preflight.resolve(false);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(translate(cancel ? "outcomes.cancelled" : "outcomes.dependencies"));
+    expect(write).not.toHaveBeenCalled();
+    expect(onRestored).not.toHaveBeenCalled();
+
+    if (cancel) {
+      expect(Object.values(workflow.snapshot().units)).toEqual(["cancelled"]);
+      expect(screen.getByRole("button", { name: "Back" }).hasAttribute("disabled")).toBe(false);
+      expect(ready).toHaveBeenCalledTimes(1);
+    }
+    await restoreAllWhenReady();
+    await waitFor(() => expect(onRestored).toHaveBeenCalledTimes(1));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(ready).toHaveBeenCalledTimes(2);
   });
   it("moves from focused selection to review and reports real restore progress", async () => {
     const onRestored = vi.fn();
@@ -130,16 +177,14 @@ describe("FirstRunBackupStep", () => {
     const selected = new File(["backup"], "mihon.tachibk", { lastModified: 1 });
     render(FirstRunBackupStep, { props: { workflow, picker: async () => [selected], onRestored } });
 
-    expect(screen.getByRole("heading", { name: "Select your backups." })).toBeTruthy();
-    expect(screen.getByText("Epigraph, Mihon, Tachiyomi and LNReader")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Restore your backups" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Review import" }).hasAttribute("disabled")).toBe(true);
 
-    await fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     expect(await screen.findByText("mihon.tachibk")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Review import" }).hasAttribute("disabled")).toBe(false);
 
-    await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
-    expect(screen.getByRole("heading", { name: "Review the import." })).toBeTruthy();
+    await reviewWhenRead();
+    expect(screen.getByRole("heading", { name: "Review the import" })).toBeTruthy();
     expect(screen.getByText("50")).toBeTruthy();
     expect(screen.getByText("4")).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy();
@@ -169,9 +214,9 @@ describe("FirstRunBackupStep", () => {
     const workflow = createBackupWorkflow({ inspect: async () => ({ ...inspection, libraryKinds: ["manga"] }),
       restore: async () => { deps.calls.push("restore"); } });
     render(FirstRunBackupStep, { props: { workflow, picker: async () => [new File(["m"], "m.tachibk")] } });
-    await fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     await screen.findByText("m.tachibk");
-    await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
+    await reviewWhenRead();
     expect(await screen.findByText("Example repo")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Add|Install all/ })).toBeNull();
     await restoreAllWhenReady();
@@ -188,7 +233,7 @@ describe("FirstRunBackupStep", () => {
       props: { workflow, picker: async () => [new File(["bad"], "broken.zip")] },
     });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     expect((await screen.findByRole("alert")).textContent).toContain(translate("outcomes.invalidBackup"));
     expect(screen.getByRole("button", { name: "Review import" }).hasAttribute("disabled")).toBe(true);
   });

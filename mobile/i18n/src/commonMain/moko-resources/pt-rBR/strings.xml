@@ -5,7 +5,7 @@
     <string name="onboarding_finish">Começar</string>
     <string name="onboarding_storage_info">Escolha uma pasta onde o %1$s irá armazenar os downloads de capítulos, backups e mais.\n\nUma pasta dedicada é recomendada.\n\nPasta selecionada: %2$s</string>
     <string name="onboarding_storage_action_select">Selecionar uma pasta</string>
-    <string name="onboarding_storage_help_info">Atualizando de uma versão anterior e não tem certeza do que selecionar? Consulte o guia de armazenamento para mais informações.</string>
+    <string name="onboarding_storage_help_info">Migrando de um app anterior? Veja como transferir sua biblioteca com um backup ou uma pasta compartilhada.</string>
     <string name="onboarding_storage_help_action">Guia de armazenamento</string>
     <string name="onboarding_permission_type_required">Obrigatório</string>
     <string name="onboarding_permission_type_optional">Opcional, mas recomendado</string>
@@ -168,6 +168,7 @@
     <string name="source_hidden">Fonte oculta</string>
     <string name="last_used">Usado por último</string>
     <string name="local_source_help_guide">Guia sobre a fonte local</string>
+    <string name="local_source_help_guide_info">Crie uma pasta para cada série dentro da pasta local do armazenamento selecionado. Coloque cada capítulo em uma pasta com imagens, em um arquivo compactado compatível ou em um EPUB. Depois, abra Explorar → Fonte local e atualize.</string>
     <string name="check_site_in_web">Verifique o site no WebView</string>
     <!-- Other Screens -->
     <!-- Extensions -->
@@ -580,6 +581,14 @@
     <string name="oldest">Mais antigo</string>
     <string name="open_in_browser">Abrir no navegador</string>
     <string name="open_in_webview">Abra em webview</string>
+    <string name="comments">Comentários</string>
+    <string name="comments_close">Fechar comentários</string>
+    <string name="comments_page_loading">Carregando página da fonte…</string>
+    <string name="comments_no_public_page">Não há uma página pública para este capítulo.</string>
+    <string name="comments_secure_view_unavailable">Não é possível abrir comentários com segurança nesta WebView.</string>
+    <string name="comments_load_failed">Não foi possível carregar a página da fonte.</string>
+    <string name="comments_not_located">Seção de comentários não encontrada. Mostrando a página inteira.</string>
+    <string name="comments_write">Escrever um comentário</string>
     <string name="options">Opções</string>
     <string name="pause">Pausar</string>
     <string name="picture_saved">Imagem salva</string>
@@ -638,7 +647,6 @@
     <string name="cover_saved">Capa salva</string>
     <string name="reset_tags">Redefinir tags</string>
     <string name="enable_zoom_out">Ativar zoom para fora</string>
-    <string name="unofficial_extension_message">Esta extensão não é da lista oficial de extensões do Tachiyomi.</string>
     <string name="nsfw_short">+18</string>
     <string name="unofficial">Não oficial</string>
     <string name="may_contain_nsfw">Pode haver conteúdo NSFW (+18)</string>
@@ -686,6 +694,7 @@
     <string name="restoring_backup_canceled">Restauração cancelada</string>
     <string name="restore_duration">%1$02d min e %2$02d seg</string>
     <string name="source_migration_guide">Guia de migração de fonte</string>
+    <string name="source_migration_guide_info">Abra um título na biblioteca e escolha Migrar ou selecione o título em Explorar → Migração de fonte. Escolha a fonte de destino e o título correspondente. Confira o que será transferido antes de confirmar.</string>
     <string name="nsfw_sources">Fontes NSFW (+18)</string>
     <string name="does_not_prevent_unofficial_nsfw">Isso não impede que extensões não oficiais ou potencialmente sinalizadas de maneira incorreta apresentem conteúdo NSFW (+18) no aplicativo.</string>
     <string name="blocked_tags_filter">Filtrar por tags bloqueadas</string>
@@ -744,7 +753,7 @@
     <string name="beta">BETA</string>
     <string name="added_to_">Adicionado em %1$s</string>
     <string name="add_to_">Adicionar em %1$s</string>
-    <string name="webview_is_required">A WebView é necessária para o Tachiyomi</string>
+    <string name="webview_is_required">A WebView é necessária para o Epigraph</string>
     <string name="couldnt_download_low_space">Não é possível baixar capítulos devido ao pouco espaço em disco</string>
     <string name="whats_new_this_release">O que há de novo neste lançamento</string>
     <string name="disabled">Desativado</string>
@@ -896,6 +905,7 @@
     <string name="select_an_entry">Selecione uma entrada</string>
     <string name="affects_library_grid">Afeta a grade das capas na biblioteca</string>
     <string name="getting_started_guide">Guia de introdução</string>
+    <string name="getting_started_guide_info">Abra Explorar e escolha uma fonte. Abra um título e selecione Adicionar à biblioteca. Para usar uma fonte online, adicione o repositório em Extensões e instale a extensão.</string>
     <string name="no_matches_for_filters_short">Sem resultados para os filtros escolhidos</string>
     <string name="show_categories_while_filtering">Mostrar categorias vazias enquanto filtra</string>
     <string name="force_download_cache_refresh_summary">Isso irá forçar o cache de download á recalcular. Útil se você modificou downloads fora do aplicativo e quer que ele seja selecionado novamente pelo aplicativo</string>
@@ -904,7 +914,6 @@
     <string name="remove_previous_tracker">Remover rastreadores anteriores\?</string>
     <string name="help_translate">Ajude a traduzir</string>
     <string name="strawberry_daiquiri">Coquetel de Morango</string>
-    <string name="helpful_translation_links">Links auxiliares para tradução</string>
     <string name="sapphire_dusk">Safira Sombreado</string>
     <string name="teal_ocean">Verde Azulado Oceânico</string>
     <string name="chocolate_strawberries">Morango Chocolate</string>
@@ -925,12 +934,12 @@
     <string name="remove_from_">Remover de %1$s</string>
     <string name="filter_groups">Filtrar grupos de scanlators</string>
     <string name="cannot_remove_tracking_while_offline">Monitorador não pode ser removido do %1$s enquanto offline</string>
-    <string name="notification_size_warning">Grandes atualizações podem levar ao aumento do uso da bateria e as fontes a ficarem lentas. Toque para saber mais.</string>
+    <string name="notification_size_warning">Grandes atualizações podem levar ao aumento do uso da bateria e as fontes a ficarem lentas.</string>
     <string name="channel_errors">Erros</string>
     <string name="show_outline_around_covers">Mostrar contorno ao redor da capa</string>
     <string name="ext_installer_shizuku_stopped">O Shizuku não está em execução</string>
     <string name="ext_installer_shizuku_unavailable_dialog">Instale e inicie o Shizuku para utilizá-lo como o instalador de extensões.</string>
-    <string name="download_queue_size_warning">Aviso: grandes downloads em massa podem levar as fontes a ficarem lentas e/ou começarem a bloquear o Tachiyomi. Toque para saber mais.</string>
+    <string name="download_queue_size_warning">Aviso: grandes downloads em massa podem levar as fontes a ficarem lentas e/ou começarem a bloquear o Epigraph.</string>
     <string name="every_3_days">A cada 3 dias</string>
     <string name="save_chapters_as_cbz">Salvar como arquivo CBZ</string>
     <string name="classic_blue">Azul Clássico</string>
@@ -1007,7 +1016,6 @@
     <string name="pref_manage_notifications">Gerenciar notificações</string>
     <string name="battery_not_low">Bateria não fraca</string>
     <string name="faq_and_guides">FAQ e Guias</string>
-    <string name="learn_why">Saiba porque</string>
     <string name="secure_screen_summary">A tela segura oculta os conteúdos do aplicativo durante a troca de aplicativos e impede capturas de tela</string>
     <string name="open_in_app">Abrir no app</string>
     <string name="pref_highest">Mais alta</string>
@@ -1143,7 +1151,7 @@
     <string name="pref_reader_debug_mode">Modo de debug</string>
     <string name="pref_external_local_source">Scannear entradas no armazenamento externo</string>
     <string name="enable_source_swipe_action">Habilitar função de “Swipe” das fontes</string>
-    <string name="information_cloudflare_help">Toque aqui para receber ajuda com Cloudflare</string>
+    <string name="cloudflare_verification_required">Este site exige verificação do Cloudflare. Conclua a verificação se ela aparecer ou tente novamente mais tarde.</string>
     <string name="information_webview_required">WebView é necessário para o funcionamento do app</string>
     <string name="action_webview_back">Voltar</string>
     <string name="action_webview_forward">Avançar</string>
@@ -2055,6 +2063,7 @@
     <string name="label_upcoming">Lançamentos</string>
     <string name="action_view_upcoming">Próximos lançamentos</string>
     <string name="upcoming_guide">Guia dos lançamentos</string>
+    <string name="upcoming_guide_message">O calendário estima os próximos lançamentos pelo histórico de capítulos da biblioteca. Ative a previsão inteligente de lançamentos em Configurações → Biblioteca. Títulos com pouco histórico podem ficar de fora.</string>
     <string name="upcoming_calendar_next">Próximo mês</string>
     <string name="upcoming_calendar_prev">Mês anterior</string>
     <string name="upcoming_empty">Nenhum lançamento previsto ainda</string>

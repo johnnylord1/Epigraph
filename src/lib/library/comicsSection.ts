@@ -1,3 +1,5 @@
+import { comicSourceName } from "./comicFilters";
+import { compareTitles } from "./titleOrder";
 import { createComicLibraryCardId } from "./cardIdentity";
 import { translate } from "../i18n/runtime";
 import type {
@@ -16,7 +18,7 @@ import {
 } from "./completion";
 import { getCategoryDisplayName, isCompletedCategory, normalizeCategories } from "./categories";
 import { mangaLibraryTimes } from "./sortTimes";
-import { dedupeMangaById, shouldHideNsfw } from "../util";
+import { createNsfwFilter, dedupeMangaById } from "../util";
 import type { Category, Manga, Source } from "../types";
 import type {
   LibraryFilter,
@@ -161,10 +163,11 @@ export function buildCanonicalCategoryMangaMap(
   return map;
 }
 
-export function buildFilteredComics(
+/** The works on the open shelf that match the search, before the publication status narrows them. */
+function buildScopedComics(
   input: BuildComicsSectionInput,
   categoryMangaMap: Map<number, Manga[]>,
-  finishedLibraryIds: ReadonlySet<number> = new Set(),
+  finishedLibraryIds: ReadonlySet<number>,
 ): Manga[] {
   const query = input.search.trim().toLowerCase();
   let items: Manga[];
@@ -179,27 +182,34 @@ export function buildFilteredComics(
     items = categoryMangaMap.get(Number(input.libraryFilter)) ?? [];
   }
 
-  items = items.filter((manga) => !shouldHideNsfw(manga, input.settings));
+  const isHidden = createNsfwFilter(input.settings);
+  items = items.filter((manga) => !isHidden(manga));
 
-  if (query) {
-    items = items.filter((manga) => manga.title.toLowerCase().includes(query));
+  return query ? items.filter((manga) => manga.title.toLowerCase().includes(query)) : items;
+}
+
+function matchesComicStatus(manga: Manga, status: string, trackedCompletedIds: Set<number>): boolean {
+  if (status === "ALL") return true;
+  if (status === "UNOPENED") {
+    const chapterCount = Math.max(0, manga.chapterCount ?? 0);
+    const unreadCount = Math.max(0, manga.unreadCount ?? 0);
+    return chapterCount > 0 && unreadCount >= chapterCount;
   }
+  if (status === "COMPLETED") return isMangaPublicationCompleted(manga, trackedCompletedIds);
+  return normalizeComicStatus(manga.status) === status;
+}
 
-  if (input.statusFilter !== "ALL") {
-    items = items.filter((manga) => {
-      if (input.statusFilter === "UNOPENED") {
-        const chapterCount = Math.max(0, manga.chapterCount ?? 0);
-        const unreadCount = Math.max(0, manga.unreadCount ?? 0);
-        return chapterCount > 0 && unreadCount >= chapterCount;
-      }
+export function buildFilteredComics(
+  input: BuildComicsSectionInput,
+  categoryMangaMap: Map<number, Manga[]>,
+  finishedLibraryIds: ReadonlySet<number> = new Set(),
+): Manga[] {
+  return sortScopedComics(input, buildScopedComics(input, categoryMangaMap, finishedLibraryIds));
+}
 
-      if (input.statusFilter === "COMPLETED") {
-        return isMangaPublicationCompleted(manga, input.trackedCompletedIds);
-      }
-
-      return normalizeComicStatus(manga.status) === input.statusFilter;
-    });
-  }
+function sortScopedComics(input: BuildComicsSectionInput, scopedManga: Manga[]): Manga[] {
+  const items = scopedManga
+    .filter((manga) => matchesComicStatus(manga, input.statusFilter, input.trackedCompletedIds));
 
   // Local history only knows what this device read; Suwayomi's last read chapter also covers
   // restores and other devices, so the newer of the two wins.
@@ -220,7 +230,7 @@ export function buildFilteredComics(
     }
   }
 
-  return [...items].sort((left, right) => {
+  return items.sort((left, right) => {
     if (input.sortMode === "unreadCount") {
       const leftHasUnread = (left.unreadCount ?? 0) > 0;
       const rightHasUnread = (right.unreadCount ?? 0) > 0;
@@ -230,7 +240,7 @@ export function buildFilteredComics(
     let cmp = 0;
     switch (input.sortMode) {
       case "az":
-        cmp = left.title.localeCompare(right.title, undefined, { sensitivity: "base" });
+        cmp = compareTitles(left.title, right.title);
         break;
       case "unreadCount":
         cmp = (left.unreadCount ?? 0) - (right.unreadCount ?? 0);
@@ -248,7 +258,7 @@ export function buildFilteredComics(
 
     if (cmp === 0 && input.sortMode !== "az") {
       // Ties (same count, or no date yet) stay in A-Z order whichever way the sort runs.
-      return left.title.localeCompare(right.title, undefined, { sensitivity: "base" }) || left.id - right.id;
+      return compareTitles(left.title, right.title) || left.id - right.id;
     }
     return input.sortDir === "asc" ? cmp : -cmp;
   });
@@ -265,8 +275,20 @@ const COMIC_STATUS_ALIASES: Record<string, string> = {
   CANCELED: "CANCELLED",
 };
 
+const normalizedStatuses = new Map<string, string>();
+
 function normalizeComicStatus(status: string | null | undefined): string {
-  const token = (status ?? "").toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "UNKNOWN";
+  const key = status ?? "";
+  let normalized = normalizedStatuses.get(key);
+  if (normalized === undefined) {
+    normalized = foldComicStatus(key);
+    normalizedStatuses.set(key, normalized);
+  }
+  return normalized;
+}
+
+function foldComicStatus(status: string): string {
+  const token = status.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "UNKNOWN";
   return COMIC_STATUS_ALIASES[token] ?? token;
 }
 
@@ -426,7 +448,7 @@ function buildComicsLibraryCardSignature(
     chapterCount,
     manga.status ?? "",
     source?.id ?? "",
-    source?.displayName ?? "",
+    comicSourceName(source),
     source?.name ?? "",
     source?.lang ?? "",
     options.trackedCompletedIds?.has(manga.id) ? "finished" : "",
@@ -481,16 +503,17 @@ export function buildComicsLibraryCardVm(
       label: "Local",
     }] : []),
   ];
-  const sourceName = resolvedSource?.displayName ?? resolvedSource?.name ?? null;
-  const countryCode = getLibrarySourceCountryCode(resolvedSource?.lang, sourceName);
-  const flagText = getLibrarySourceFlagText(resolvedSource?.lang, sourceName);
+  const sourceName = comicSourceName(resolvedSource) || null;
+  const rawSourceName = resolvedSource?.displayName ?? resolvedSource?.name ?? null;
+  const countryCode = getLibrarySourceCountryCode(resolvedSource?.lang, rawSourceName);
+  const flagText = getLibrarySourceFlagText(resolvedSource?.lang, rawSourceName);
   const hasFlag = Boolean(countryCode) || flagText !== "🌐";
   const hasSourceMetricBanner = true;
 
   return {
     id: createComicLibraryCardId(manga.id),
     title: manga.title,
-    subtitle: manga.author ?? resolvedSource?.displayName ?? resolvedSource?.name ?? "",
+    subtitle: manga.author ?? sourceName ?? "",
     coverSrc: hasCoverOverride ? options.coverSrcOverride ?? null : manga.thumbnailUrl ?? null,
     coverFit: options.cropCovers ? "cover" as const : "contain" as const,
     badges,
@@ -583,7 +606,19 @@ function buildComicsCardVms(
   }));
 }
 
-export function buildComicsSectionState(input: BuildComicsSectionInput): ComicsSectionState {
+export interface ComicsShelves {
+  visibleCategories: Category[];
+  rawCategoryMangaMap: Map<number, Manga[]>;
+  categoryMangaMap: Map<number, Manga[]>;
+  completedLibraryIds: Set<number>;
+  counts: Record<string, number>;
+}
+
+/** What each shelf holds. It does not depend on the search, sort or filters, so callers can keep it. */
+export function buildComicsShelves(input: Pick<
+  BuildComicsSectionInput,
+  "mangas" | "categories" | "defaultCategoryId" | "hiddenCategoryIds" | "trackedCompletedIds" | "trackedChapterTotalsByMangaId"
+>): ComicsShelves {
   const visibleCategories = buildVisibleComicsCategories(
     input.categories,
     input.defaultCategoryId,
@@ -603,7 +638,6 @@ export function buildComicsSectionState(input: BuildComicsSectionInput): ComicsS
     completedLibraryIds,
     completedCategory?.id ?? null,
   );
-  const filteredManga = buildFilteredComics(input, categoryMangaMap, completedLibraryIds);
   const counts: Record<string, number> = {
     library: input.mangas.length,
     downloaded: input.mangas.filter((manga) => (manga.downloadCount ?? 0) > 0).length,
@@ -614,6 +648,16 @@ export function buildComicsSectionState(input: BuildComicsSectionInput): ComicsS
     counts[String(category.id)] = (categoryMangaMap.get(category.id) ?? []).length;
   }
 
+  return { visibleCategories, rawCategoryMangaMap, categoryMangaMap, completedLibraryIds, counts };
+}
+
+export function buildComicsSectionState(
+  input: BuildComicsSectionInput,
+  shelves: ComicsShelves = buildComicsShelves(input),
+): ComicsSectionState {
+  const { visibleCategories, rawCategoryMangaMap, categoryMangaMap, completedLibraryIds, counts } = shelves;
+  const scopedManga = buildScopedComics(input, categoryMangaMap, completedLibraryIds);
+  const filteredManga = sortScopedComics(input, scopedManga);
   const selectedIds = input.selectedIds ?? new Set<number>();
   const vm: ComicsSectionVM = {
     kind: "comics",
@@ -626,7 +670,10 @@ export function buildComicsSectionState(input: BuildComicsSectionInput): ComicsS
       sortDir: input.sortDir,
       sortOptions: COMICS_SORT_OPTIONS,
       filterValue: input.statusFilter,
-      filterOptions: COMICS_STATUS_OPTIONS,
+      filterOptions: COMICS_STATUS_OPTIONS.map((option) => ({
+        ...option,
+        count: scopedManga.filter((manga) => matchesComicStatus(manga, option.id, input.trackedCompletedIds)).length,
+      })),
     },
     loading: input.loading,
     error: input.error,

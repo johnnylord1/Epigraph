@@ -13,7 +13,7 @@ export const READER_ZOOM_SETTING_KEY = {
   book: "bookReaderZoom",
 } as const;
 
-/** Prose typography keys are shared by web novels and EPUB/PDF-reflow books. */
+/** Books mirror the novel text values until a reader turns on their own text settings. */
 export const PROSE_READER_SETTING_KEYS = {
   novel: {
     fontSize: "proseReaderFontSize",
@@ -28,37 +28,36 @@ export const PROSE_READER_SETTING_KEYS = {
     fullWidth: "proseReaderFullWidth",
   },
   book: {
-    fontSize: "proseReaderFontSize",
-    fontFamily: "proseReaderFontFamily",
-    lineHeight: "proseReaderLineHeight",
-    paragraphSpacing: "proseReaderParagraphSpacing",
-    contentWidth: "proseReaderContentWidth",
-    textColor: "proseReaderTextColor",
-    backgroundColor: "proseReaderBackgroundColor",
-    theme: "proseReaderTheme",
-    textAlign: "proseReaderTextAlign",
-    fullWidth: "proseReaderFullWidth",
+    fontSize: "bookProseReaderFontSize",
+    fontFamily: "bookProseReaderFontFamily",
+    lineHeight: "bookProseReaderLineHeight",
+    paragraphSpacing: "bookProseReaderParagraphSpacing",
+    contentWidth: "bookProseReaderContentWidth",
+    textColor: "bookProseReaderTextColor",
+    backgroundColor: "bookProseReaderBackgroundColor",
+    theme: "bookProseReaderTheme",
+    textAlign: "bookProseReaderTextAlign",
+    fullWidth: "bookProseReaderFullWidth",
   },
 } as const;
 
-const BOOK_PROSE_SETTING_ALIASES: Readonly<Record<string, string>> = {
-  proseReaderFontSize: "bookProseReaderFontSize",
-  proseReaderFontFamily: "bookProseReaderFontFamily",
-  proseReaderLineHeight: "bookProseReaderLineHeight",
-  proseReaderParagraphSpacing: "bookProseReaderParagraphSpacing",
-  proseReaderContentWidth: "bookProseReaderContentWidth",
-  proseReaderTextColor: "bookProseReaderTextColor",
-  proseReaderBackgroundColor: "bookProseReaderBackgroundColor",
-  proseReaderTheme: "bookProseReaderTheme",
-  proseReaderTextAlign: "bookProseReaderTextAlign",
-  proseReaderFullWidth: "bookProseReaderFullWidth",
-};
+const BOOK_PROSE_SETTING_ALIASES: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(PROSE_READER_SETTING_KEYS.novel).map(([field, sharedKey]) => (
+    [sharedKey, PROSE_READER_SETTING_KEYS.book[field as keyof typeof PROSE_READER_SETTING_KEYS.book]]
+  )),
+);
 
-/** Mirrors either legacy prose key family and brightness key onto the shared values. */
-export function syncSharedProseReaderSettings<T extends object>(record: T): T {
+/**
+ * Mirrors either prose key family and brightness key onto the shared values. Books that keep their own
+ * text settings are left alone; brightness is shared either way.
+ */
+export function syncSharedProseReaderSettings<T extends object>(
+  record: T,
+  booksOwnText = (record as Record<string, unknown>).bookOwnTextSettings === true,
+): T {
   const source = record as Record<string, unknown>;
   let next: Record<string, unknown> | null = null;
-  for (const [sharedKey, bookKey] of Object.entries(BOOK_PROSE_SETTING_ALIASES)) {
+  for (const [sharedKey, bookKey] of booksOwnText ? [] : Object.entries(BOOK_PROSE_SETTING_ALIASES)) {
     if (sharedKey in source && bookKey in source && Object.is(source[sharedKey], source[bookKey])) continue;
     const key = sharedKey in source ? sharedKey : bookKey in source ? bookKey : null;
     if (!key) continue;

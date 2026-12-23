@@ -21,7 +21,7 @@ describe("theme palette quality", () => {
     expect(contrastRatio("#000", "#fff")).toBe(21);
   });
 
-  test.each(["nocturne", "dark", "amoled", "high-contrast", "midnight", "warm"] as const)(
+  test.each(["nocturne", "dark", "amoled", "high-contrast", "midnight", "slate", "forest", "ocean", "rosewood", "dusk", "warm"] as const)(
     "%s keeps dark surfaces ordered",
     (id) => {
       const tokens = BUILTIN_THEME_CONTRACTS[id].tokens;

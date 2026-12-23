@@ -1,9 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "@vitest/browser/context";
+import { tick } from "svelte";
 import { createFirstRunState } from "../../lib/firstRun";
 import { DEFAULT_SETTINGS, store } from "../../store/state.svelte";
-import { applyAppLanguage } from "../../lib/i18n/runtime";
+import { applyAppLanguage, translate } from "../../lib/i18n/runtime";
 import { setAnimationPreference } from "../../lib/motion/motion";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null), convertFileSrc: (path: string) => path }));
@@ -14,7 +15,7 @@ vi.mock("../../lib/client", () => ({
   getServerAuthHeader: () => null,
   serverFileUrl: (url: string) => url,
   thumbUrl: (url: string) => url,
-  gql: vi.fn(async () => ({ sources: { nodes: [] }, trackers: { nodes: [] }, mangas: { nodes: [] }, trackRecords: { nodes: [] }, extensions: { nodes: [] }, settings: {} })),
+  gql: vi.fn(async () => ({ sources: { nodes: [] }, trackers: { nodes: [{ id: 1, name: "AniList", isLoggedIn: false }] }, mangas: { nodes: [] }, trackRecords: { nodes: [] }, extensions: { nodes: [] }, settings: {} })),
   gqlUpload: vi.fn(async () => ({})),
 }));
 vi.mock("../../lib/setup/firstRunDiscoveryWorkflow", async (importOriginal) => {
@@ -43,18 +44,31 @@ beforeEach(() => {
   document.body.style.minWidth = "0";
   document.body.style.minHeight = "100%";
   localStorage.clear();
+  localStorage.setItem("epigraph-first-run", JSON.stringify(createFirstRunState()));
   store.settings = { ...DEFAULT_SETTINGS, appLanguage: "en", theme: "light", discordRpc: false };
   document.documentElement.dataset.theme = "light";
   store.libraryMangaSnapshot = [];
   store.books = [];
   store.runtimeResolvedLocalProfileId = "test";
   store.runtimeServerUrl = "http://127.0.0.1:0";
+  applyAppLanguage("en");
+  setAnimationPreference(false);
 });
 
 afterEach(() => {
   cleanup();
   document.body.innerHTML = "";
+  document.documentElement.style.removeProperty("--app-resolution-scale");
 });
+
+function displayColor(color: string): string {
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+  return `rgb(${red}, ${green}, ${blue})`;
+}
 
 test.each([{ width: 1280, height: 800 }, { width: 800, height: 600 }])(
   "uses the full first-run workspace at $width × $height",
@@ -67,16 +81,16 @@ test.each([{ width: 1280, height: 800 }, { width: 800, height: 600 }])(
     expect(container.querySelectorAll(".first-run-workspace")).toHaveLength(1);
     expect(container.querySelectorAll(".first-run-page")).toHaveLength(1);
     expect(container.querySelector(".settings-page, .browse-topbar, .sidebar, .rail")).toBeNull();
-    expect(screen.getByText("Initial setup")).toBeTruthy();
 
     const shell = container.querySelector<HTMLElement>(".first-run-shell")!;
     const pageInner = container.querySelector<HTMLElement>(".first-run-page-inner")!;
     expect(shell.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
     expect(shell.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
     expect(pageInner.getBoundingClientRect().width).toBeGreaterThanOrEqual(width * 0.85);
-    const themeGrid = container.querySelector<HTMLElement>(".theme-grid")!;
-    expect(getComputedStyle(themeGrid).gridTemplateColumns.split(" ")).toHaveLength(width <= 700 ? 2 : 4);
-    if (width <= 900) expect(getComputedStyle(container.querySelector(".first-run-progress li")!).display).toBe("grid");
+    const themeRail = container.querySelector<HTMLElement>(".theme-row")!;
+    expect(themeRail.querySelectorAll(".theme-option")).toHaveLength(16);
+    expect(getComputedStyle(themeRail).overflowX).toBe("auto");
+    expect(getComputedStyle(container.querySelector(".first-run-progress li")!).display).toBe("contents");
 
     const continueButton = screen.getByRole("button", { name: "Continue" });
     continueButton.scrollIntoView({ block: "center" });
@@ -95,34 +109,55 @@ test("keeps setup choices inside the mockup surface instead of nesting productio
   const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "entry" } } });
 
   expect(container.querySelector(".first-run-choice-list")).not.toBeNull();
-  expect(screen.getByRole("button", { name: /Restore backups/i })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Restore a backup/i })).toBeTruthy();
   expect(container.querySelector(".settings-page, .browse-topbar, .sources-page, .rail")).toBeNull();
 });
 
 test.each([{ width: 1280, height: 800 }, { width: 800, height: 600 }])(
-  "aligns progress and content to the same grid at $width × $height",
+  "centers the compact stepper above the setup choices at $width × $height",
   async ({ width, height }) => {
     await page.viewport(width, height);
     const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
     const progress = container.querySelector(".first-run-progress ol")!.getBoundingClientRect();
-    const content = container.querySelector(".first-run-page-inner")!.getBoundingClientRect();
-    expect(Math.abs(progress.left - content.left)).toBeLessThanOrEqual(1);
-    expect(Math.abs(progress.right - content.right)).toBeLessThanOrEqual(1);
+    const shell = container.querySelector(".first-run-shell")!.getBoundingClientRect();
+    expect(Math.abs(progress.x + progress.width / 2 - (shell.x + shell.width / 2))).toBeLessThanOrEqual(24);
+    expect(progress.width).toBeLessThan(shell.width / 2);
   },
 );
 
-test("spreads the progress steps symmetrically across the content width", async () => {
+test.each([{ width: 1280, height: 800, titleTop: 124 }, { width: 800, height: 600, titleTop: 83 }])(
+  "places the entry title on the mockup baseline at $width × $height",
+  async ({ width, height, titleTop }) => {
+    await page.viewport(width, height);
+    render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "entry" } } });
+    const title = screen.getByRole("heading", { name: "How do you want to begin?" });
+    expect(Math.abs(title.getBoundingClientRect().top - titleTop)).toBeLessThanOrEqual(2);
+  },
+);
+
+test("uses the mockup's virtual window at the default desktop size", async () => {
   await page.viewport(1280, 800);
   const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
-  const bar = container.querySelector(".first-run-progress ol")!.getBoundingClientRect();
-  const steps = [...container.querySelectorAll(".first-run-progress li")];
-  const firstIcon = steps[0].querySelector(".first-run-progress-icon")!.getBoundingClientRect();
-  const lastLabel = steps.at(-1)!.querySelector(".first-run-progress-label")!.getBoundingClientRect();
-  expect(Math.abs(firstIcon.left - bar.left)).toBeLessThanOrEqual(1);
-  expect(Math.abs(bar.right - lastLabel.right)).toBeLessThanOrEqual(1);
+  const shell = container.querySelector<HTMLElement>(".first-run-shell")!;
+  const titlebar = container.querySelector<HTMLElement>(".first-run-titlebar")!;
+
+  expect(shell.offsetWidth).toBe(1360);
+  expect(shell.offsetHeight).toBe(850);
+  expect(shell.getBoundingClientRect().width).toBeCloseTo(1280, 0);
+  expect(titlebar.offsetHeight).toBe(64);
 });
 
-test("theme previews represent the palette actually applied by each choice", async () => {
+test("shows the first-run progress as a text stepper", async () => {
+  await page.viewport(1280, 800);
+  const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
+  const steps = [...container.querySelectorAll(".first-run-progress li")];
+  expect(steps.map((step) => step.querySelector(".first-run-progress-label")?.textContent)).toEqual([
+    "Appearance", "Your data", "Set up", "Trackers", "Library",
+  ]);
+  expect(container.querySelectorAll(".first-run-progress-separator")).toHaveLength(4);
+});
+
+test("theme slabs represent the palette selected by each choice", async () => {
   const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
   const tokenProbe = document.createElement("span");
   container.appendChild(tokenProbe);
@@ -132,42 +167,68 @@ test("theme previews represent the palette actually applied by each choice", asy
     expect(choice.getAttribute("aria-pressed")).toBe("true");
     // App owns applying the selected theme outside this isolated component.
     document.documentElement.dataset.theme = store.settings.theme;
-    // The primary fill is painted by the button's ::before layer so the press ripple can sit above it.
     const primaryButton = screen.getByRole("button", { name: "Continue" });
-    const primaryFill = getComputedStyle(primaryButton, "::before").backgroundColor;
-    expect(contrastRatio(getComputedStyle(primaryButton).color, primaryFill), `${label} primary contrast`).toBeGreaterThanOrEqual(4.5);
-    for (const [selector, token] of [[".theme-swatches", "--bg-base"], [".swatch-side", "--bg-raised"], [".swatch-accent", "--accent"], [".swatch-text", "--text-primary"]]) {
-      tokenProbe.style.backgroundColor = `var(${token})`;
-      expect(getComputedStyle(choice.querySelector(selector)!).backgroundColor, `${label} ${token}`).toBe(getComputedStyle(tokenProbe).backgroundColor);
-    }
+    const buttonStyle = getComputedStyle(primaryButton);
+    expect(contrastRatio(displayColor(buttonStyle.color), displayColor(buttonStyle.backgroundColor)), `${label} primary contrast`).toBeGreaterThanOrEqual(4.5);
+    const slab = choice.querySelector<HTMLElement>(".theme-slab")!;
+    expect(getComputedStyle(slab).backgroundColor, `${label} slab`).not.toBe("rgba(0, 0, 0, 0)");
+    expect(slab.style.getPropertyValue("--slab-bg")).toBeTruthy();
   }
 });
 
+test("the theme carousel scrolls to later choices", async () => {
+  await page.viewport(800, 600);
+  const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
+  const rail = container.querySelector<HTMLElement>(".theme-row")!;
+  expect(rail.scrollWidth).toBeGreaterThan(rail.clientWidth);
+
+  await fireEvent.click(container.querySelectorAll<HTMLButtonElement>(".theme-scroll")[1]);
+
+  await waitFor(() => expect(rail.scrollLeft).toBeGreaterThan(0));
+});
+
+test.each([{ width: 1280, height: 800 }, { width: 800, height: 600 }])(
+  "brings the selected theme into view at $width × $height",
+  async ({ width, height }) => {
+    await page.viewport(width, height);
+    store.settings.theme = "light";
+    document.documentElement.dataset.theme = "light";
+    const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
+    const rail = container.querySelector<HTMLElement>(".theme-row")!;
+    const selected = rail.querySelector<HTMLElement>(".theme-option[aria-pressed='true']")!;
+
+    await waitFor(() => {
+      const railBounds = rail.getBoundingClientRect();
+      const selectedBounds = selected.getBoundingClientRect();
+      expect(selectedBounds.left).toBeGreaterThanOrEqual(railBounds.left);
+      expect(selectedBounds.right).toBeLessThanOrEqual(railBounds.right);
+    });
+  },
+);
+
 test.each([{ width: 1280, height: 600 }, { width: 800, height: 600 }])(
-  "keeps the common grid when a native scrollbar reserves space at $width × $height",
+  "contains the theme scroller when a native scrollbar reserves space at $width × $height",
   async ({ width, height }) => {
     await page.viewport(width, height);
     const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
     const scrollport = container.querySelector<HTMLElement>(".first-run-page")!;
     // WebView2 on Windows reserves scrollbar width; headless Chromium may overlay it.
+    scrollport.style.scrollbarWidth = "auto";
     scrollport.style.scrollbarGutter = "stable";
     scrollport.style.overflowY = "scroll";
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    const progress = container.querySelector(".first-run-progress ol")!.getBoundingClientRect();
-    const content = container.querySelector(".first-run-page-inner")!.getBoundingClientRect();
     expect(scrollport.offsetWidth - scrollport.clientWidth).toBeGreaterThan(0);
-    expect(Math.abs(progress.left - content.left)).toBeLessThanOrEqual(1);
-    expect(Math.abs(progress.right - content.right)).toBeLessThanOrEqual(1);
     expect(scrollport.scrollWidth).toBeLessThanOrEqual(scrollport.clientWidth);
+    const rail = container.querySelector<HTMLElement>(".theme-row")!;
+    expect(rail.scrollWidth).toBeGreaterThan(rail.clientWidth);
   },
 );
 
-test.each([0.85, 1.15])("setup controls follow app typography at resolution scale %s", (scale) => {
+test.each([0.85, 1.15])("setup controls follow the virtual window typography at app scale %s", (scale) => {
   document.documentElement.style.setProperty("--app-resolution-scale", String(scale));
   const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
-  expect(parseFloat(getComputedStyle(container.querySelector(".first-run-progress li")!).fontSize)).toBeCloseTo(13 * scale, 1);
-  expect(parseFloat(getComputedStyle(screen.getByRole("button", { name: "Continue" })).fontSize)).toBeCloseTo(13 * scale, 1);
-  expect(parseFloat(getComputedStyle(screen.getByRole("button", { name: "Nocturne" })).fontSize)).toBeCloseTo(14 * scale, 1);
+  expect(parseFloat(getComputedStyle(screen.getByRole("button", { name: "Continue" })).fontSize)).toBe(13);
+  expect(parseFloat(getComputedStyle(container.querySelector(".theme-label")!).fontSize)).toBe(13);
 });
 
 test.each(["theme", "backup", "sources", "trackers", "discover"] as const)(
@@ -178,34 +239,36 @@ test.each(["theme", "backup", "sources", "trackers", "discover"] as const)(
     const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), step, path: step === "backup" ? "backup" : "fresh" } } });
     if (step === "trackers") await screen.findByText("Hardcover");
     const probe = document.createElement("span");
-    probe.style.color = "var(--color-on-accent-strong)";
+    probe.style.color = "var(--ep-on-accent)";
     container.appendChild(probe);
     const primary = container.querySelector<HTMLElement>("button.fr-btn--primary")!;
     expect(primary).not.toBeNull();
     expect(getComputedStyle(primary).color).toBe(getComputedStyle(probe).color);
     const fillProbe = document.createElement("span");
-    fillProbe.style.backgroundColor = "var(--accent)";
+    fillProbe.style.backgroundColor = "var(--ep-accent)";
     container.appendChild(fillProbe);
-    expect(getComputedStyle(primary, "::before").backgroundColor).toBe(getComputedStyle(fillProbe).backgroundColor);
-    const expectedSize = primary.classList.contains("fr-btn--small") ? 9.35 : 11.05;
-    expect(parseFloat(getComputedStyle(primary).fontSize)).toBeCloseTo(expectedSize, 1);
+    expect(getComputedStyle(primary).backgroundColor).toBe(getComputedStyle(fillProbe).backgroundColor);
+    const expectedSize = primary.classList.contains("fr-btn--small") ? 11 : 13;
+    expect(parseFloat(getComputedStyle(primary).fontSize)).toBe(expectedSize);
   },
 );
 
-test("uses the workspace width for tracker choices and actions", async () => {
+test("places tracker choices alongside the constellation and aligns the footer to both", async () => {
   await page.viewport(1280, 800);
   const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "trackers", path: "fresh" } } });
-  await screen.findByText("Hardcover");
+  await screen.findByRole("button", { name: "Connect Hardcover" });
   const inner = container.querySelector(".first-run-page-inner")!.getBoundingClientRect();
-  const grid = container.querySelector<HTMLElement>(".tracker-grid")!;
+  const trackerColumn = container.querySelector<HTMLElement>(".tracker-col-main")!;
   const actions = container.querySelector<HTMLElement>(".fr-footer")!;
-  expect(grid.getBoundingClientRect().width).toBeCloseTo(inner.width, 0);
-  expect(getComputedStyle(grid).gridTemplateColumns.split(" ")).toHaveLength(3);
+  const constellation = container.querySelector<HTMLElement>(".tracker-constellation")!;
+  const connect = [...trackerColumn.querySelectorAll<HTMLButtonElement>(".tracker-row .fr-btn--small")];
+  expect(connect.length).toBeGreaterThan(1);
+  for (const button of connect) {
+    expect(button.getBoundingClientRect().right).toBeCloseTo(trackerColumn.getBoundingClientRect().right, 0);
+  }
+  expect(trackerColumn.getBoundingClientRect().left).toBeCloseTo(inner.left, 0);
+  expect(trackerColumn.getBoundingClientRect().right).toBeLessThan(constellation.getBoundingClientRect().left);
   expect(actions.getBoundingClientRect().right).toBeCloseTo(inner.right, 0);
-  // Rows stay borderless and unfilled until hovered.
-  const row = container.querySelector<HTMLElement>(".tracker-row")!;
-  expect(getComputedStyle(row).backgroundColor).toBe("rgba(0, 0, 0, 0)");
-  expect(getComputedStyle(row).borderTopWidth).toBe("0px");
 });
 
 test("backup review keeps the mockup's open summary instead of a segmented panel", async () => {
@@ -214,8 +277,9 @@ test("backup review keeps the mockup's open summary instead of a segmented panel
     restore: async () => {},
   });
   const { container } = render(FirstRunBackupStep, { props: { workflow, picker: async () => [new File(["layout fixture"], "novels.epigraphbk")] } });
-  await fireEvent.click(screen.getByRole("button", { name: "Select" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
   await screen.findByText("novels.epigraphbk");
+  await expect.poll(() => screen.getByRole("button", { name: "Review import" }).hasAttribute("disabled")).toBe(false);
   await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
   expect(screen.getByText("9", { exact: true })).toBeTruthy();
   const summary = container.querySelector<HTMLElement>(".summary-strip")!;
@@ -225,16 +289,11 @@ test("backup review keeps the mockup's open summary instead of a segmented panel
 
 test("uses the quiet titlebar and a borderless file selection area", () => {
   const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "backup", path: "backup" } } });
-  const probe = document.createElement("span");
-  probe.style.color = "var(--text-secondary)";
-  probe.style.backgroundColor = "color-mix(in srgb, var(--text-primary) 4%, transparent)";
-  container.appendChild(probe);
-  const subtitle = container.querySelector(".first-run-identity small")!;
-  const upload = container.querySelector(".upload-zone")!;
-  expect(getComputedStyle(subtitle).color).toBe(getComputedStyle(probe).color);
-  expect(getComputedStyle(subtitle).borderLeftWidth).toBe("0px");
-  expect(getComputedStyle(upload).backgroundColor).toBe(getComputedStyle(probe).backgroundColor);
-  expect(getComputedStyle(upload).borderTopWidth).toBe("0px");
+  const titlebar = container.querySelector(".first-run-titlebar")!;
+  const files = container.querySelector(".backup-files")!;
+  expect(getComputedStyle(titlebar).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  expect(getComputedStyle(files).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  expect(getComputedStyle(files).borderTopWidth).toBe("0px");
 });
 
 test("preserves readable step labels for assistive technology in a narrow window", async () => {
@@ -254,7 +313,7 @@ test.each(["backup", "sources", "trackers", "discover"] as const)("preserves hea
   const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), step, path: step === "backup" ? "backup" : "fresh" } } });
   const heading = screen.getByRole("heading", { level: 1 });
   await waitFor(() => expect(document.activeElement).toBe(heading));
-  expect(parseFloat(getComputedStyle(heading).fontSize)).toBeGreaterThanOrEqual(28);
+  expect(parseFloat(getComputedStyle(heading).fontSize)).toBeGreaterThanOrEqual(26);
   expect(parseFloat(getComputedStyle(heading).fontSize)).toBeLessThanOrEqual(34);
   expect(container.querySelector(".settings-page, .browse-topbar, .sources-page, .rail")).toBeNull();
 });
@@ -266,15 +325,18 @@ test.each([{ width: 1280, height: 800 }, { width: 800, height: 600 }])(
     store.settings.appLanguage = "pt-BR";
     applyAppLanguage("pt-BR");
     const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "discover", path: "fresh" } } });
-    await screen.findByText("A traveller's journal");
-    expect(screen.getByRole("heading", { name: "Adicione obras à biblioteca" })).toBeTruthy();
+    await screen.findByText("The quiet forest");
+    await fireEvent.click(screen.getByRole("button", { name: translate("common_books") }));
+    expect(await screen.findByText("A traveller's journal")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: translate("common_comics") }));
+    expect(screen.getByRole("heading", { name: "Adicione algumas obras para começar" })).toBeTruthy();
     expect(container.querySelector(".browse-topbar, .settings-page, .rail")).toBeNull();
     const grid = container.querySelector<HTMLElement>(".work-grid")!;
-    expect(getComputedStyle(grid).gridTemplateColumns.split(" ")).toHaveLength(width === 800 ? 4 : 7);
+    expect(getComputedStyle(grid).gridTemplateColumns.split(" ")).toHaveLength(width === 800 ? 6 : 8);
     expect(container.querySelector(".work-card")!.getBoundingClientRect().width).toBeLessThanOrEqual(192);
-    expect(container.querySelector<HTMLElement>(".first-run-page")!.scrollWidth).toBeLessThanOrEqual(width);
+    const scrollport = container.querySelector<HTMLElement>(".first-run-page")!;
+    expect(scrollport.scrollWidth).toBeLessThanOrEqual(scrollport.clientWidth);
     expect(screen.getByRole("button", { name: "Concluir configuração" }).hasAttribute("disabled")).toBe(false);
-    console.info("Discovery screenshot:", await page.screenshot());
     await page.getByRole("button", { name: "Adicionar The quiet forest", exact: true }).click();
     await waitFor(() => expect(screen.getByRole("button", { name: "Concluir configuração" }).hasAttribute("disabled")).toBe(false));
     await page.getByRole("button", { name: "Concluir configuração", exact: true }).click();
@@ -287,43 +349,50 @@ test.each([{ width: 1280, height: 800 }, { width: 800, height: 600 }, { width: 1
   "keeps titlebar controls aligned and the primary action at the workspace edge at $width × $height",
   async ({ width, height }) => {
     await page.viewport(width, height);
-    const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
+    const { container } = render(FirstRun, {
+      props: { initialState: { ...createFirstRunState(), cancellable: true, welcomePending: false } },
+    });
     const header = container.querySelector(".first-run-titlebar")!.getBoundingClientRect();
+    const cancel = container.querySelector(".first-run-cancel")!.getBoundingClientRect();
+    const progress = container.querySelector(".first-run-progress")!.getBoundingClientRect();
+    expect(cancel.left).toBeGreaterThanOrEqual(progress.right);
     const controls = [...container.querySelectorAll(".window-controls-inline__btn")];
     expect(controls).toHaveLength(3);
-    for (const control of controls) {
+    for (const [index, control] of controls.entries()) {
       const bounds = control.getBoundingClientRect();
-      expect(bounds.width).toBeGreaterThanOrEqual(44);
-      expect(bounds.height).toBeGreaterThanOrEqual(40);
-      expect(Math.abs(bounds.top + bounds.height / 2 - (header.top + header.height / 2))).toBeLessThanOrEqual(1);
+      const buttonWidth = width === 800 ? 38 : 46;
+      expect(bounds.width).toBeCloseTo(buttonWidth, 0);
+      expect(bounds.height).toBeCloseTo(44, 0);
+      expect(bounds.top).toBeCloseTo(header.top, 0);
+      expect(bounds.right).toBeCloseTo(width - (2 - index) * buttonWidth, 0);
+      expect(bounds.left).toBeGreaterThanOrEqual(cancel.right);
+      expect(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2)).toBe(control);
       const icon = control.querySelector("svg, .material-symbols-outlined")!;
-      expect(icon.getBoundingClientRect().width).toBeGreaterThanOrEqual(12);
+      expect(Math.round(icon.getBoundingClientRect().width)).toBeGreaterThanOrEqual(12);
     }
     const primary = screen.getByRole("button", { name: "Continue" }).getBoundingClientRect();
     expect(primary.bottom).toBeGreaterThanOrEqual(height - 40);
     expect(primary.bottom).toBeLessThanOrEqual(height);
-    expect(primary.right).toBeGreaterThanOrEqual(width - 64);
-    expect(container.querySelector<HTMLElement>(".first-run-page")!.scrollWidth).toBeLessThanOrEqual(width);
+    const content = container.querySelector(".first-run-page-inner")!.getBoundingClientRect();
+    expect(primary.right).toBeCloseTo(content.right, 0);
+    const scrollport = container.querySelector<HTMLElement>(".first-run-page")!;
+    expect(scrollport.scrollWidth).toBeLessThanOrEqual(scrollport.clientWidth);
   },
 );
 
-test("uses the same page and chrome palette as the app for all built-in themes", async () => {
+test("keeps the first-run shell and titlebar on the active Epigraph palette", async () => {
   await page.viewport(1280, 800);
   const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
   const pageProbe = document.createElement("div");
-  pageProbe.style.background = "var(--component-app-bg)";
-  const chromeProbe = document.createElement("div");
-  chromeProbe.style.background = "var(--component-topbar-bg)";
-  container.append(pageProbe, chromeProbe);
+  pageProbe.style.background = "var(--ep-bg-base)";
+  container.appendChild(pageProbe);
   for (const label of ["Nocturne", "Dark", "AMOLED", "High Contrast", "Light", "Light Contrast", "Midnight", "Warm"]) {
     await fireEvent.click(screen.getByRole("button", { name: label }));
     document.documentElement.dataset.theme = store.settings.theme;
     const shell = getComputedStyle(container.querySelector(".first-run-shell")!);
     const chrome = getComputedStyle(container.querySelector(".first-run-titlebar")!);
     expect(shell.backgroundColor, label).toBe(getComputedStyle(pageProbe).backgroundColor);
-    expect(shell.backgroundImage, label).toBe(getComputedStyle(pageProbe).backgroundImage);
-    expect(chrome.backgroundColor, label).toBe(getComputedStyle(chromeProbe).backgroundColor);
-    if (label === "Nocturne" || label === "Light") console.info(label + " First Run screenshot:", await page.screenshot());
+    expect(chrome.backgroundColor, label).toBe("rgba(0, 0, 0, 0)");
   }
 });
 
@@ -333,26 +402,72 @@ test.each([{ width: 1280, height: 800 }, { width: 1920, height: 1080 }])(
     await page.viewport(width, height);
     const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
     const headingSize = parseFloat(getComputedStyle(screen.getByRole("heading", { level: 1 })).fontSize);
-    expect(headingSize).toBeGreaterThanOrEqual(28);
-    expect(headingSize).toBeLessThanOrEqual(34);
-    // Theme previews grow into the page height, but stay miniatures on large screens.
-    for (const choice of container.querySelectorAll(".theme-option")) {
-      expect(choice.getBoundingClientRect().height).toBeLessThanOrEqual(340);
-      expect(choice.querySelector(".theme-swatches")!.getBoundingClientRect().height).toBeGreaterThanOrEqual(150);
-    }
+    expect(headingSize).toBeGreaterThanOrEqual(40);
+    expect(headingSize).toBeLessThanOrEqual(44);
+    const slabs = [...container.querySelectorAll<HTMLElement>(".theme-slab")];
+    expect(slabs).toHaveLength(16);
+    const slab = slabs[0].getBoundingClientRect();
+    expect(slab.width / slab.height).toBeCloseTo(3 / 4, 2);
+    expect(slab.height).toBeLessThan(height / 2);
     expect(container.querySelector(".first-run-page-inner")!.getBoundingClientRect().width).toBeGreaterThan(width * .85);
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    // Entry choices are one row of equal cards that fill the page up to a bounded height.
-    const cards = [...container.querySelectorAll(".entry-list button")].map((choice) => choice.getBoundingClientRect());
+    const cards = [...container.querySelectorAll<HTMLElement>(".entry-turntable button")];
     expect(cards).toHaveLength(3);
-    for (const card of cards) {
-      expect(card.height).toBeGreaterThanOrEqual(300);
-      expect(card.height).toBeLessThanOrEqual(560);
-      expect(Math.abs(card.top - cards[0].top)).toBeLessThanOrEqual(1);
-      expect(Math.abs(card.height - cards[0].height)).toBeLessThanOrEqual(1);
+    const carousel = container.querySelector(".entry-turntable")!.getBoundingClientRect();
+    const center = cards.find((card) => card.getAttribute("aria-pressed") === "true")!.getBoundingClientRect();
+    expect(Math.abs(center.left + center.width / 2 - (carousel.left + carousel.width / 2))).toBeLessThanOrEqual(1);
+    for (const side of cards.filter((card) => card.getAttribute("aria-pressed") === "false")) {
+      expect(side.getBoundingClientRect().width).toBeCloseTo(center.width * 0.7, 0);
     }
   },
 );
+
+test("with motion on, leaving Welcome mounts the next step a frame later and focuses its heading", async () => {
+  setAnimationPreference(true);
+  try {
+    const first = render(FirstRun, { props: { initialState: { ...createFirstRunState(), welcomePending: true } } });
+    screen.getByRole<HTMLButtonElement>("button", { name: "Get started" }).click();
+    await tick();
+    // The click frame only plays Welcome's exit; the theme step joins after that frame is drawn.
+    expect(first.container.querySelector("[data-page='theme']")).toBeNull();
+    await waitFor(() => expect(first.container.querySelector("[data-page='theme'] .theme-option")).not.toBeNull());
+    first.unmount();
+
+    const second = render(FirstRun, { props: { initialState: { ...createFirstRunState(), welcomePending: true } } });
+    await userEvent.click(screen.getByRole("button", { name: "I have a backup" }));
+    const heading = await screen.findByRole("heading", { name: "Restore your backups" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    second.unmount();
+  } finally {
+    setAnimationPreference(null);
+  }
+});
+
+test("the sky lights and stars hold still only while the window is out of sight", () => {
+  const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), welcomePending: true } } });
+  const animated = [
+    ...container.querySelectorAll<HTMLElement>(".first-run-sky i"),
+    ...container.querySelectorAll<HTMLElement>(".ep-sky__dot, .ep-sky__spark"),
+  ];
+  expect(animated.length).toBeGreaterThan(3);
+  const playStates = () => new Set(animated.map((element) => getComputedStyle(element).animationPlayState));
+  const root = document.documentElement;
+  // As App sets it with animations on; with them off the sky has no animation to hold.
+  root.dataset.epigraphReducedMotion = "false";
+  try {
+    // Blurred or idle but on screen: the sky keeps moving.
+    root.dataset.epigraphOutOfSight = "false";
+    expect(playStates()).toEqual(new Set(["running"]));
+    // Minimized or in the tray.
+    root.dataset.epigraphOutOfSight = "true";
+    expect(playStates()).toEqual(new Set(["paused"]));
+    delete root.dataset.epigraphOutOfSight;
+    expect(playStates()).toEqual(new Set(["running"]));
+  } finally {
+    delete root.dataset.epigraphOutOfSight;
+    delete root.dataset.epigraphReducedMotion;
+  }
+});
 
 test("a click during the theme reveal still reaches the theme under the pointer", async () => {
   setAnimationPreference(true);
@@ -368,4 +483,24 @@ test("a click during the theme reveal still reaches the theme under the pointer"
   } finally {
     setAnimationPreference(null);
   }
+});
+
+test("draws the welcome in Nocturne and drops the shell's own theme only when the app already wears plain Nocturne", async () => {
+  const root = document.documentElement;
+  const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), welcomePending: true } } });
+  const shell = container.querySelector<HTMLElement>(".first-run-shell")!;
+  expect(root.dataset.theme).toBe("light");
+  expect(shell.dataset.theme).toBe("nocturne");
+
+  root.dataset.theme = "nocturne";
+  await waitFor(() => expect(shell.hasAttribute("data-theme")).toBe(false));
+
+  root.style.setProperty("--ep-accent", "oklch(0.8 0.1 150)");
+  await waitFor(() => expect(shell.dataset.theme).toBe("nocturne"));
+  root.style.removeProperty("--ep-accent");
+  await waitFor(() => expect(shell.hasAttribute("data-theme")).toBe(false));
+
+  root.setAttribute("data-custom-theme", "mine");
+  await waitFor(() => expect(shell.dataset.theme).toBe("nocturne"));
+  root.removeAttribute("data-custom-theme");
 });

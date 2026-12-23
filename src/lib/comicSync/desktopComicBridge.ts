@@ -1,5 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { isTauri } from "../bridge";
+import { invoke } from "../bridge";
+import { listen, type UnlistenFn } from "../bridge";
 import { gql, gqlUpload } from "../client";
 import { encodeMihonImportBackup, type MihonImportWork } from "../backup/mihonBackup";
 import { extensionStoreIndexCandidates, extensionStoreKey } from "../manga/runtime/storeUrl";
@@ -51,7 +52,22 @@ const FULL_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const RETRY_AFTER_FAILURE_MS = 30 * 60 * 1000;
 const MAX_RETRY_AFTER_FAILURE_MS = 24 * 60 * 60 * 1000;
 export const COMIC_SYNC_INTERVAL_MS = 2 * 60 * 1000;
-const COMIC_SYNC_DEBOUNCE_MS = 4_000;
+/** Returning to the window reconciles too, at most this often. */
+const COMIC_SYNC_FOCUS_GAP_MS = 20_000;
+/** A change on either computer starts a run this soon, but runs rest at least `COMIC_SYNC_MIN_REST_MS`. */
+const COMIC_SYNC_SOON_MS = 100;
+const COMIC_SYNC_MIN_REST_MS = 300;
+/**
+ * A phone's change is announced before the other computer's Suwayomi has it, so more runs follow
+ * the one the announcement started. The quick one is left out when that run already found something.
+ */
+const COMIC_SYNC_FOLLOW_UPS_MS = [2_000, 20_000];
+/**
+ * Each run owes this many times its length in rest, so changes that keep coming use a fifth of the
+ * time at most. A few changes in a row do not wait for it: it is only taken past the allowance.
+ */
+const COMIC_SYNC_GAP_PER_RUN = 4;
+const COMIC_SYNC_REST_ALLOWANCE_MS = 10_000;
 /** Sources searched at the same time while bringing works in; each source sees one search at a time. */
 const PARALLEL_SOURCES = 4;
 /** Works read for bringing in at once, and restored at once; the Core takes at most 25. */
@@ -691,7 +707,7 @@ async function reconcileExtensions(profileId: string, assertTarget: () => void, 
   return installed || addedLocalStore;
 }
 
-async function applyLibrary(local: ComicSide, remote: ComicSide, localLibrary: SideLibrary, remoteLibrary: SideLibrary, baseline: ComicSyncBaseline | null) {
+export async function applyLibrary(local: ComicSide, remote: ComicSide, localLibrary: SideLibrary, remoteLibrary: SideLibrary, baseline: ComicSyncBaseline | null) {
   const plan = planLibrary(localLibrary.works, remoteLibrary.works, baseline);
   const now = Date.now();
   let changed = 0;
@@ -731,8 +747,10 @@ async function applyLibrary(local: ComicSide, remote: ComicSide, localLibrary: S
       console.warn(`Could not add ${work.title} on the ${side.name} computer:`, error);
     }
   };
-  await bySource(searchLocal, (work) => add(local, work));
-  await bySource(searchRemote, (work) => (remoteCanResolve ? add(remote, work) : Promise.resolve()));
+  // The local source finds a work by its folder's name, which is the work's url.
+  const byFolder = (work: ComicWork): ComicWork => ({ ...work, title: work.url });
+  await bySource([...searchLocal, ...plan.findLocal.map(byFolder)], (work) => add(local, work));
+  await bySource([...searchRemote, ...plan.findRemote.map(byFolder)], (work) => (remoteCanResolve ? add(remote, work) : Promise.resolve()));
   for (const work of plan.removeLocal) {
     await local.setInLibrary(work.id, false);
     changed += 1;
@@ -796,7 +814,7 @@ async function applyCategories(
   return { changed, localChanged, names: [...shared].sort(), assignments };
 }
 
-async function applyChapters(
+export async function applyChapters(
   local: ComicSide,
   remote: ComicSide,
   localLibrary: SideLibrary,
@@ -844,7 +862,10 @@ async function applyChapters(
     remoteUpdates.push(...plan.remoteUpdates);
     if (plan.localUpdates.length) localWorks.push(mine.id);
     chapters[key] = plan.merged;
-    digests[key] = digestOf(key);
+    // The digests were read before these writes. Undoing them would look like nothing changed, so a
+    // work written now is compared once more on the next run.
+    if (plan.localUpdates.length || plan.remoteUpdates.length) delete digests[key];
+    else digests[key] = digestOf(key);
   }
   for (const batch of batchChapterUpdates(localUpdates)) await local.updateChapters(batch);
   for (const batch of batchChapterUpdates(remoteUpdates)) await remote.updateChapters(batch);
@@ -950,6 +971,11 @@ export async function showLocalComicChanges(profileId: string, changes: LocalCom
 let running: Promise<void> | null = null;
 let rerun = false;
 let debounce: ReturnType<typeof setTimeout> | null = null;
+let dueAt = 0;
+let restUntil = 0;
+let owedRest = 0;
+let lastRunEndedAt = 0;
+let followUps: number[] = [];
 let localReader: LocalComicReader | null = null;
 
 function currentProfileId(): string | null {
@@ -957,21 +983,25 @@ function currentProfileId(): string | null {
   return profileId ? profileId : null;
 }
 
-async function runOnce(reader: LocalComicReader): Promise<void> {
+/** Resolves whether it changed this desktop's library. */
+async function runOnce(reader: LocalComicReader): Promise<boolean> {
   const profileId = currentProfileId();
-  if (!profileId || !store.runtimeServerUrl) return;
+  if (!profileId || !store.runtimeServerUrl) return false;
   try {
-    await showLocalComicChanges(profileId, await reconcileJoinedComics(profileId), reader);
+    const changes = await reconcileJoinedComics(profileId);
+    await showLocalComicChanges(profileId, changes, reader);
+    return changes.works.length > 0 || changes.categories;
   } catch (error) {
-    if (String(error).includes("needs_reauth")) return;
-    console.warn("Comic sync with the other computer failed:", error);
+    if (!String(error).includes("needs_reauth")) console.warn("Comic sync with the other computer failed:", error);
+    return false;
   }
 }
 
 /** Reconciles soon; requests during a run start one more run after it. */
-export function requestComicSync(delayMs = COMIC_SYNC_DEBOUNCE_MS) {
-  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+function requestComicSync(delayMs: number) {
+  if (typeof window === "undefined" || !(isTauri())) return;
   if (debounce !== null) clearTimeout(debounce);
+  dueAt = Date.now() + delayMs;
   debounce = setTimeout(() => {
     debounce = null;
     if (!localReader) return;
@@ -979,30 +1009,83 @@ export function requestComicSync(delayMs = COMIC_SYNC_DEBOUNCE_MS) {
       rerun = true;
       return;
     }
-    running = runOnce(localReader).finally(() => {
-      running = null;
-      if (rerun) {
-        rerun = false;
-        requestComicSync();
-      }
-    });
+    startRun(localReader);
   }, delayMs);
+}
+
+function startRun(reader: LocalComicReader) {
+  const startedAt = Date.now();
+  running = runOnce(reader).then((changed) => {
+    running = null;
+    const now = Date.now();
+    owedRest = Math.max(0, owedRest - (startedAt - lastRunEndedAt)) + (now - startedAt) * COMIC_SYNC_GAP_PER_RUN;
+    lastRunEndedAt = now;
+    restUntil = now + Math.max(COMIC_SYNC_MIN_REST_MS, owedRest - COMIC_SYNC_REST_ALLOWANCE_MS);
+    if (rerun) {
+      rerun = false;
+      requestComicSyncWithin(0);
+      return;
+    }
+    // A run already planned keeps the follow-ups for after it.
+    if (debounce !== null) return;
+    if (changed && followUps.length > 1) followUps.shift();
+    const followUp = followUps.shift();
+    if (followUp !== undefined) requestComicSyncWithin(followUp);
+  });
+}
+
+/** Keeps a run already planned sooner: changes that keep coming must not put it off each time. */
+function requestComicSyncWithin(delayMs: number) {
+  const due = Math.max(Date.now() + delayMs, restUntil);
+  if (debounce !== null && dueAt <= due) return;
+  requestComicSync(due - Date.now());
+}
+
+/** The other computer said its comics changed. */
+function onRemoteChange() {
+  followUps = [...COMIC_SYNC_FOLLOW_UPS_MS];
+  requestComicSyncWithin(COMIC_SYNC_SOON_MS);
+}
+
+/**
+ * Brings the other computer's comics in now, for setup: a run already under way may have begun
+ * before that computer answered, so one more follows it. Resolves when it ended, worked or not;
+ * the periodic runs try again.
+ */
+export async function runJoinedComicSync(): Promise<void> {
+  while (running) await running;
+  if (!localReader) return;
+  if (debounce !== null) clearTimeout(debounce);
+  debounce = null;
+  startRun(localReader);
+  await running;
 }
 
 /** Starts reconciling on changes from the other computer, on this window's edits, and periodically. */
 export async function startJoinedComicSync(reader: LocalComicReader): Promise<() => void> {
   localReader = reader;
-  const unlisten: UnlistenFn = await listen("syncd-comic-library-changed", () => requestComicSync());
-  const onLocalEdit = () => requestComicSync();
+  const unlisten: UnlistenFn = await listen("syncd-comic-library-changed", onRemoteChange);
+  const onLocalEdit = () => requestComicSyncWithin(COMIC_SYNC_SOON_MS);
   window.addEventListener(COMIC_LOCAL_EDIT_EVENT, onLocalEdit);
+  // Coming back to this window usually follows reading on the other computer.
+  let focusedAt = Date.now();
+  const onFocus = () => {
+    if (Date.now() - focusedAt < COMIC_SYNC_FOCUS_GAP_MS) return;
+    focusedAt = Date.now();
+    requestComicSync(0);
+  };
+  window.addEventListener("focus", onFocus);
   const timer = setInterval(() => requestComicSync(0), COMIC_SYNC_INTERVAL_MS);
   requestComicSync(0);
   return () => {
     unlisten();
     window.removeEventListener(COMIC_LOCAL_EDIT_EVENT, onLocalEdit);
+    window.removeEventListener("focus", onFocus);
     clearInterval(timer);
     if (debounce !== null) clearTimeout(debounce);
     debounce = null;
+    followUps = [];
+    restUntil = owedRest = lastRunEndedAt = 0;
     localReader = null;
   };
 }

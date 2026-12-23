@@ -1,5 +1,5 @@
 import { invoke } from "../tauri/invoke";
-import { Activity, ActivityType, Assets, Button, Timestamps } from "tauri-plugin-drpc/activity";
+import { Activity, ActivityType, Assets, Button, Timestamps } from "../bridge/drpc";
 import { applyPrivacyFilter } from "./privacyFilter";
 import {
   EPIGRAPH_DISCORD_APPLICATION_ID,

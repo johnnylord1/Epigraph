@@ -8,6 +8,7 @@ const MODALS = [
   "src/components/pages/MigrateModal.svelte",
   "src/components/pages/NovelMigrateModal.svelte",
   "src/components/pages/BookToNovelModal.svelte",
+  "src/components/pages/NovelMassMigrateModal.svelte",
 ] as const;
 
 afterEach(() => {
@@ -15,6 +16,19 @@ afterEach(() => {
 });
 
 describe("migration modal accessibility", () => {
+  test("exposes an optional peek callback with a return path on every migration modal", () => {
+    for (const path of MODALS) {
+      const source = readFileSync(resolve(process.cwd(), path), "utf8");
+      expect(source, `${path} should accept the shared peek handler`).toContain("MigrationPeekHandler");
+      expect(source, `${path} should suspend itself while the host previews a target`).toContain("beginMigrationPeek(");
+      expect(source, `${path} should restore the migration layer on return`).toContain("class:is-peeking={isPeeking}");
+      expect(source, `${path} should not retain focus while the host preview is open`).toContain("inert={isPeeking}");
+    }
+    const confirm = readFileSync(resolve(process.cwd(), "src/components/pages/MigrationConfirm.svelte"), "utf8");
+    expect(confirm).toContain("onPeek?: () => void");
+    expect(confirm).toContain("migrate_openDetails");
+  });
+
   test("all migration modals use the shared focus boundary and modal semantics", () => {
     for (const path of MODALS) {
       const source = readFileSync(resolve(process.cwd(), path), "utf8");
@@ -35,6 +49,7 @@ describe("migration modal accessibility", () => {
       "src/components/pages/MigrateModal.svelte": "migrating",
       "src/components/pages/NovelMigrateModal.svelte": "migrating",
       "src/components/pages/BookToNovelModal.svelte": "applying",
+      "src/components/pages/NovelMassMigrateModal.svelte": "applying",
     };
     for (const path of MODALS) {
       const source = readFileSync(resolve(process.cwd(), path), "utf8");
@@ -44,8 +59,9 @@ describe("migration modal accessibility", () => {
     }
     expect(readFileSync(resolve(process.cwd(), MODALS[0]), "utf8")).toContain("event.target === event.currentTarget && !applying");
     expect(readFileSync(resolve(process.cwd(), MODALS[1]), "utf8")).toContain("e.target === e.currentTarget && !migrating");
-    expect(readFileSync(resolve(process.cwd(), MODALS[2]), "utf8")).toContain('disabled={migrating} onclick={onClose}></button>');
-    expect(readFileSync(resolve(process.cwd(), MODALS[3]), "utf8")).toContain('disabled={applying} onclick={onClose}></button>');
+    expect(readFileSync(resolve(process.cwd(), MODALS[2]), "utf8")).toContain("e.target === e.currentTarget && !migrating");
+    expect(readFileSync(resolve(process.cwd(), MODALS[3]), "utf8")).toContain("e.target === e.currentTarget && !applying");
+    expect(readFileSync(resolve(process.cwd(), MODALS[4]), "utf8")).toContain("event.target === event.currentTarget && !applying");
   });
 
   test("isolates the background, wraps focus, and restores prior focus", async () => {
@@ -61,6 +77,10 @@ describe("migration modal accessibility", () => {
     const first = document.createElement("button");
     const disabled = document.createElement("button");
     const last = document.createElement("button");
+    // jsdom does not lay out controls. Model the two visible tab stops.
+    for (const button of [first, last]) {
+      button.getClientRects = () => [new DOMRect(0, 0, 40, 24)] as unknown as DOMRectList;
+    }
     disabled.disabled = true;
     dialog.tabIndex = -1;
     dialog.append(first, disabled, last);
@@ -84,6 +104,28 @@ describe("migration modal accessibility", () => {
     expect(document.activeElement).toBe(last);
 
     release();
+    expect(opener.inert).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  test("keeps the top dialog active when its opener dialog unmounts first", async () => {
+    const opener = document.createElement("button");
+    const lower = document.createElement("div");
+    const upper = document.createElement("div");
+    lower.tabIndex = upper.tabIndex = -1;
+    document.body.append(opener, lower, upper);
+    opener.focus();
+    const releaseLower = createDialogFocusBoundary({ dialog: lower, isolationRoot: lower, focusDialog: true });
+    await new Promise((resolveTimer) => window.setTimeout(resolveTimer));
+    expect(document.activeElement).toBe(lower);
+    const releaseUpper = createDialogFocusBoundary({ dialog: upper, isolationRoot: upper, focusDialog: true });
+    await new Promise((resolveTimer) => window.setTimeout(resolveTimer));
+    expect(document.activeElement).toBe(upper);
+    lower.remove();
+    releaseLower();
+    expect(opener.inert).toBe(true);
+    expect(document.activeElement).toBe(upper);
+    releaseUpper();
     expect(opener.inert).toBe(false);
     expect(document.activeElement).toBe(opener);
   });

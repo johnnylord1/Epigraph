@@ -109,6 +109,11 @@ export type DetachedToReaderMessage =
 /** Application commands a detached reader may run through the main window. All of them only read, except the
  * Suwayomi operation lease every GraphQL mutation holds, which the main window tracks per reader window. */
 export const DETACHED_READER_RELAYED_COMMANDS: ReadonlySet<string> = new Set([
+  "reader_comments_open",
+  "reader_comments_resize",
+  "reader_comments_focus",
+  "reader_comments_close",
+  "reader_comments_count",
   "read_book_library_state",
   "read_novel_library_state",
   "read_file_base64",

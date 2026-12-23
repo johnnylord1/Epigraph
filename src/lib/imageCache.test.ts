@@ -10,7 +10,7 @@ import {
 } from "./imageCache";
 import { updateSettings } from "../store/state.svelte";
 
-const fetchMock = vi.fn();
+const fetchMock = vi.hoisted(() => vi.fn());
 const createObjectUrlMock = vi.fn();
 const revokeObjectUrlMock = vi.fn();
 let createObjectUrlSpy: { mockRestore(): void } | null = null;

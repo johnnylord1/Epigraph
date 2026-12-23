@@ -170,6 +170,11 @@ export function mergeRestoredNovelsSnapshot(input: {
   const warn = (novelId: string, field: string, code = "CURRENT_STATE_PRESERVED") => {
     if (!warnings.some(w => w.novelId === novelId && w.field === field && w.code === code)) warnings.push({ novelId, field, code });
   };
+  // Chapters are only replaced in place or appended, so each id keeps its position for the whole merge.
+  const chapterIndexById = new Map<string, number>();
+  state.chapters.forEach((chapter, index) => {
+    if (!chapterIndexById.has(chapter.id)) chapterIndexById.set(chapter.id, index);
+  });
   for (const incoming of input.restored.entries) {
     const identity = novelIdentity(incoming);
     const matches = state.entries.filter(e => novelIdentity(e) === identity);
@@ -190,24 +195,39 @@ export function mergeRestoredNovelsSnapshot(input: {
       || new Set(chapters.map(c => c.id)).size !== chapters.length)) {
       warn(incoming.id, "chapters", "CHAPTER_IDENTITY_AMBIGUOUS"); continue;
     }
-    const candidate = structuredClone(state);
+    // Rows are never edited, only replaced, so a discarded candidate needs no deep copy.
+    const candidate: PersistedNovelLibraryState = {
+      ...state,
+      entries: [...state.entries],
+      chapters: [...state.chapters],
+      progress: [...state.progress],
+      bookmarks: [...state.bookmarks],
+      history: [...state.history],
+    };
+    const currentByPath = new Map(currentChapters.map(c => [c.path, c]));
+    const addedChapterIds: string[] = [];
     const chapterIds = new Map<string, string>();
     let invalidChapter = false;
     for (const chapter of [...incomingChapters].sort((a, b) => a.order - b.order || a.path.localeCompare(b.path))) {
-      const current = currentChapters.find(c => c.path === chapter.path);
+      const current = currentByPath.get(chapter.path);
       const chapterId = current?.id ?? createNovelChapterId(id, chapter.path);
-      if (!current && candidate.chapters.some(c => c.id === chapterId)) { invalidChapter = true; break; }
+      if (!current && chapterIndexById.has(chapterId)) { invalidChapter = true; break; }
       chapterIds.set(chapter.id, chapterId);
       if (current) {
         // As in Mihon, a chapter read on either side stays read; timestamps are not compared.
-        const index = candidate.chapters.findIndex(c => c.id === current.id);
+        const index = chapterIndexById.get(current.id)!;
         candidate.chapters[index] = { ...current, title: current.title || chapter.title,
           releaseTime: current.releaseTime ?? chapter.releaseTime, unread: current.unread && chapter.unread };
       } else {
+        chapterIndexById.set(chapterId, candidate.chapters.length);
+        addedChapterIds.push(chapterId);
         candidate.chapters.push({ ...chapter, id: chapterId, novelId: id, updatedAt: chapter.updatedAt ?? null });
       }
     }
-    if (invalidChapter) { warn(incoming.id, "chapters", "DESTINATION_ID_COLLISION"); continue; }
+    if (invalidChapter) {
+      for (const chapterId of addedChapterIds) chapterIndexById.delete(chapterId);
+      warn(incoming.id, "chapters", "DESTINATION_ID_COLLISION"); continue;
+    }
     const mapReference = <T extends { novelId: string; chapterId?: string | null; locator?: string | null }>(entry: T): T | null => {
       const chapterId = entry.chapterId ? chapterIds.get(entry.chapterId) : null;
       if (entry.chapterId && !chapterId) { warn(incoming.id, "reference", "CHAPTER_REFERENCE_UNRESOLVED"); return null; }

@@ -9,6 +9,7 @@ import { finishProgressToast, isProgressToastActive, LIBRARY_UPDATE_TOAST_ID, se
 import type { Category, Chapter, Manga } from "../types";
 import type { LibraryUpdateIssueErrorType, LibraryUpdateIssueKind } from "../../store/state.svelte";
 import { classifySourceAccessError, isConfirmedAntibotChallengeMessage, sourceAccessErrorMessage, type SourceAccessClassification } from "../sourceAccess";
+import { comicSourceName } from "./comicFilters";
 import { mergeMangaCountsFromChapters } from "./chapterCounts";
 import { hasUnrecordedChapters, loadComicsChapterSnapshot } from "./comicsChapterSnapshot";
 import { translate } from "../i18n/runtime";
@@ -219,14 +220,14 @@ function sourceKeyForManga(manga: Manga) {
 }
 
 function sourceNameForManga(manga: Manga) {
-  return manga.source?.displayName || manga.source?.name || sourceKeyForManga(manga);
+  return comicSourceName(manga.source) || sourceKeyForManga(manga);
 }
 
 function actionUrlForMangas(mangas: Manga[]) {
   return mangas.find((manga) => typeof manga.realUrl === "string" && manga.realUrl.trim())?.realUrl?.trim();
 }
 
-function excludedMangaIdsFromCategories(categories = store.categories) {
+export function excludedMangaIdsFromCategories(categories = store.categories) {
   const excluded = new Set<number>();
   for (const category of categories) {
     if (String(category.includeInUpdate).toUpperCase() !== "EXCLUDE") continue;
@@ -474,7 +475,10 @@ async function runComicsSourceQueueUpdate(
                 sourceId: group.sourceId,
                 sourceName: group.sourceName,
                 extensionName: group.sourceName,
-                message: `${deferredCount} title${deferredCount === 1 ? "" : "s"} deferred after ${consecutiveFailures} consecutive failures.`,
+                message: translate(
+                  deferredCount === 1 ? "libraryUpdate.deferredOne" : "libraryUpdate.deferredMany",
+                  { count: deferredCount, failures: consecutiveFailures },
+                ),
                 errorType: "deferred",
                 retrySourceId: group.sourceId,
                 retryKind: "comics-source",
@@ -622,7 +626,8 @@ export async function fetchLibraryUpdateStatusDirect(timeoutMs = 3500) {
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const auth = getServerAuthHeader();
   try {
-    const response = await fetch(`${getServerUrl()}/api/graphql`, {
+    const { serverFetch } = await import("../bridge");
+    const response = await serverFetch(`${getServerUrl()}/api/graphql`, {
       method: "POST",
       cache: "no-store",
       headers: {

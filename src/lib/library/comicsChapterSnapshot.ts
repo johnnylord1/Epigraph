@@ -1,4 +1,5 @@
 import { translate } from "../i18n/runtime";
+import { comicSourceName } from "./comicFilters";
 import { librarySnapshotScopeKey, type LibrarySnapshotScope } from "./snapshot";
 import {
   deriveMangaCountsFromChapters,
@@ -361,7 +362,7 @@ export async function reconcileComicsChapterSnapshot(
       };
       touchedIds.add(mangaId);
       if (previous && newChapters.length > 0) {
-        const sourceName = manga.source?.displayName || manga.source?.name || "Library";
+        const sourceName = comicSourceName(manga.source) || "Library";
         notifications.push({
           mangaId,
           mangaTitle: manga.title,
@@ -381,7 +382,7 @@ export async function reconcileComicsChapterSnapshot(
           mangaId,
           mangaTitle: manga.title,
           thumbnailUrl: manga.thumbnailUrl,
-          sourceName: manga.source?.displayName || manga.source?.name || "Library",
+          sourceName: comicSourceName(manga.source) || "Library",
           chapterTitles: [],
           previousChapterCount: Math.max(0, Number(previous?.chapterCount ?? 0)),
           nextChapterCount: Math.max(0, Number(manga.chapterCount ?? 0)),

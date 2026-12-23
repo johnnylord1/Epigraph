@@ -36,6 +36,8 @@ export interface FirstRunTracker {
 
 export interface FirstRunTrackerProvider extends FirstRunTracker {
   kind: "suwayomi" | "hardcover";
+  /** Account name, when the provider reports one. */
+  account?: string | null;
 }
 
 export interface FirstRunTrackerWorkflowDependencies {
@@ -61,6 +63,7 @@ function hardcoverProvider(state: { connected: boolean; username: string | null 
     authUrl: null,
     connected: state.connected,
     kind: "hardcover",
+    account: state.connected ? state.username : null,
   };
 }
 

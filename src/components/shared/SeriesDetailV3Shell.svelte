@@ -1,11 +1,12 @@
 <script lang="ts">
   import { _, translate } from "../../lib/i18n/runtime";
   import { onMount, type Snippet } from "svelte";
-  import { handleWindowDragMouseDown } from "../../lib/tauri/windowDrag";
-  import { ArrowLeft, BookOpen, Info } from "phosphor-svelte";
+  import { BookOpen, DotsThree } from "phosphor-svelte";
   import { SERVER_READY_EVENT } from "../../lib/serverLifecycle";
-  import WindowControlsInline from "../layout/WindowControlsInline.svelte";
-  import { store } from "../../store/state.svelte";
+  import ContinueRibbon from "../ui/ContinueRibbon.svelte";
+  import CoverLight from "../ui/CoverLight.svelte";
+  import { peekCoverHue, resolveCoverHue } from "../../lib/ui/coverHue";
+  import { fitVerticalMenu } from "../../lib/ui/fitVerticalMenu";
 
   type SeriesDetailMetric = {
     label: string;
@@ -13,7 +14,8 @@
   };
 
   type Props = {
-    mediaKind: "manga" | "novel";
+    /* A web novel lists chapters like a comic; a book keeps its own contents layout. */
+    mediaKind: "manga" | "novel" | "book";
     title: string;
     subtitle?: string | null;
     coverUrl?: string | null;
@@ -25,20 +27,27 @@
     description?: string | null;
     tags?: string[];
     metrics?: SeriesDetailMetric[];
+    /** Plain summary beside the chapter heading, used when there are no metrics to list. */
+    summaryLabel?: string | null;
     progressLabel?: string | null;
     progressPercent?: number;
-    detailsOpen?: boolean;
+    progressCaption?: string | null;
+    chapterHeading?: string;
+    continueEyebrow?: string;
+    continueDetail?: string;
+    continueQuote?: string;
+    continueActionLabel?: string;
+    onContinue?: () => void;
     loading?: boolean;
     emptyDetailsLabel?: string;
-    onBack?: () => void;
     onTagClick?: (tag: string) => void;
     /** How a tag reads on screen; clicks still pass the tag as the source wrote it. */
     tagLabel?: (tag: string) => string;
-    onDetailsToggle?: () => void;
     topbarActions?: Snippet;
     primaryAction?: Snippet;
     secondaryActions?: Snippet;
-    utilityActions?: Snippet;
+    /** Gets a function that closes the menu, for an item that answers before it goes. */
+    utilityActions?: Snippet<[() => void]>;
     detailsExtra?: Snippet;
     chapterControls?: Snippet;
     chapterList?: Snippet;
@@ -58,15 +67,20 @@
     description = null,
     tags = [],
     metrics = [],
+    summaryLabel = null,
     progressLabel = null,
     progressPercent = 0,
-    detailsOpen = false,
+    progressCaption,
+    chapterHeading = translate("detail.stats.chapters"),
+    continueEyebrow = translate("home_continue_resume"),
+    continueDetail = "",
+    continueQuote = "",
+    continueActionLabel = translate("home_continue_resume"),
+    onContinue,
     loading = false,
     emptyDetailsLabel = translate("detail_noExtraDetails"),
-    onBack = () => {},
-    onTagClick = () => {},
+    onTagClick,
     tagLabel = (tag: string) => tag,
-    onDetailsToggle = () => {},
     topbarActions,
     primaryAction,
     secondaryActions,
@@ -82,39 +96,76 @@
     return !/^(unknown|source|source novel|manga series|untitled)$/i.test(value.trim());
   }
 
-  const interactiveSelector =
-    "button, a, input, select, textarea, label, [role='button'], [role='menuitem'], [role='menuitemradio'], [contenteditable='true'], .n-icon-btn, [data-no-window-drag]";
-
-  function handleTopbarMouseDown(event: MouseEvent) {
-    handleWindowDragMouseDown(event, interactiveSelector);
-  }
-
   const clampedProgress = $derived(Math.max(0, Math.min(100, progressPercent)));
+  let moreOpen = $state(false);
+  let moreWrap: HTMLDivElement | undefined = $state();
+  let rootEl = $state<HTMLDivElement | null>(null);
+  let coverFrameEl = $state<HTMLDivElement | null>(null);
+  let coverHue = $state<number>(293);
   let failedCoverUrl: string | null = $state(null);
   let lastResolvedCoverUrl: string | null = $state(null);
   const resolvedCoverUrl = $derived(coverUrl?.trim() || null);
   const canShowCover = $derived(Boolean(resolvedCoverUrl && failedCoverUrl !== resolvedCoverUrl));
   const visibleTags = $derived.by(() => {
-    const values = [statusLabel, ...tags].filter((value): value is string => hasRealText(value));
+    const values = tags.filter((value): value is string => hasRealText(value));
     return [...new Set(values.map((value) => value.trim()))].slice(0, 12);
   });
-  // Details open over the page they came from (Explore, Home...), and Back returns there.
-  const originLabel = $derived($_({
-    home: "shell.navigation.home",
-    search: "shell.navigation.browse",
-    downloads: "shell.navigation.downloads",
-    settings: "shell.navigation.settings",
-  }[store.navPage as string] ?? "shell.navigation.library"));
   const titleText = $derived(title?.trim() || $_("ui_untitled"));
   const subtitleText = $derived(hasRealText(subtitle) ? subtitle!.trim() : null);
   const sourceNameText = $derived(hasRealText(sourceLabel) ? sourceLabel!.trim() : hasRealText(languageLabel) ? languageLabel!.trim() : null);
-  const sourceLineText = $derived(hasRealText(sourceLine) ? sourceLine!.trim() : sourceNameText ? $_("detail_kindSourceLine", { kind: mediaKind === "novel" ? $_("ui_novel") : $_("ui_manga"), source: sourceNameText }) : null);
+  const sourceLineText = $derived.by(() => {
+    if (mediaKind === "manga") {
+      return [translate("common_comics"), statusLabel, sourceNameText].filter(hasRealText).join(" · ") || null;
+    }
+    return hasRealText(sourceLine)
+      ? sourceLine!.trim()
+      : sourceNameText
+        ? translate("detail_kindSourceLine", { kind: translate("ui_novel"), source: sourceNameText })
+        : null;
+  });
+  const chapterSummary = $derived(summaryLabel?.trim() ?? "");
+  const descriptionText = $derived(description?.trim() ?? "");
+  let descriptionExpanded = $state(false);
+  // The synopsis clamps at 4 lines beside the work and 8 in the wide About column, so measure it;
+  // the length guess only stands until there is a layout to measure.
+  let measuredClamp = $state<boolean | null>(null);
+  const descriptionClamped = $derived(measuredClamp ?? descriptionText.length > 220);
+
+  function watchDescriptionClamp(node: HTMLElement) {
+    void descriptionText;
+    const check = () => {
+      if (node.classList.contains("expanded") || node.clientHeight === 0) return;
+      measuredClamp = node.scrollHeight > node.clientHeight + 1;
+    };
+    if (typeof ResizeObserver === "undefined") {
+      check();
+      return;
+    }
+    // Reports once before the first paint, when the layout is ready; measuring here would force one.
+    const observer = new ResizeObserver(check);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }
 
   $effect(() => {
     const current = resolvedCoverUrl;
     if (current === lastResolvedCoverUrl) return;
     lastResolvedCoverUrl = current;
     failedCoverUrl = null;
+  });
+
+  $effect(() => {
+    const url = resolvedCoverUrl;
+    if (!url) {
+      coverHue = 293;
+      return;
+    }
+    coverHue = peekCoverHue(url, titleText);
+    let cancelled = false;
+    void resolveCoverHue(url, titleText).then((hue) => {
+      if (!cancelled) coverHue = hue;
+    });
+    return () => { cancelled = true; };
   });
 
   onMount(() => {
@@ -124,143 +175,150 @@
     window.addEventListener(SERVER_READY_EVENT, retryCover);
     return () => window.removeEventListener(SERVER_READY_EVENT, retryCover);
   });
+
+  function closeMore() {
+    moreOpen = false;
+  }
+
+  function closeMoreOnOutsideClick(event: MouseEvent) {
+    if (moreOpen && moreWrap && !moreWrap.contains(event.target as Node)) moreOpen = false;
+  }
+
+  function closeMoreOnEscape(event: KeyboardEvent) {
+    if (event.key === "Escape") moreOpen = false;
+  }
 </script>
 
-<div class="series-v3-root" data-media-kind={mediaKind}>
-  <!-- svelte-ignore a11y_no_static_element_interactions: desktop window drag must start from empty detail topbar regions. -->
-  <header class="n-topbar" onmousedown={handleTopbarMouseDown}>
-    <div class="n-topbar-left">
-      <button class="n-icon-btn" type="button" title={$_("ui_back")} onclick={onBack}>
-        <ArrowLeft size={17} weight="light" />
-      </button>
-      <div class="crumbs">
-        <span>{originLabel}</span>
-        <span class="crumb-sep">/</span>
-        <strong>{titleText}</strong>
-      </div>
-    </div>
-    <div class="n-topbar-right">
-      {@render topbarActions?.()}
-      <WindowControlsInline />
-    </div>
-  </header>
+<svelte:window onclick={closeMoreOnOutsideClick} onkeydown={closeMoreOnEscape} />
 
+<div class="series-v3-root detail-focus ep-cover-lit" data-media-kind={mediaKind} bind:this={rootEl} style={`--ep-lit-hue: ${coverHue};`}>
+  <CoverLight src={canShowCover ? (resolvedCoverUrl ?? "") : ""} target={coverFrameEl} container={rootEl} />
   <div class="scroll-surface">
-    <section class="hero">
-      {#if canShowCover}
-        <div class="hero-backdrop" style={`background-image: url("${resolvedCoverUrl}")`}></div>
-      {:else}
-        <div class="hero-backdrop hero-backdrop--empty"></div>
-      {/if}
-
-      <div class="hero-content">
-        <div class="cover-frame">
-          {#if canShowCover}
-            <img
-              class="cover"
-              src={resolvedCoverUrl}
-              alt={titleText}
-              loading="eager"
-              decoding="async"
-              onerror={() => { failedCoverUrl = resolvedCoverUrl; }}
-            />
-          {:else}
-            <div class="cover-fallback">
-              <BookOpen size={38} weight="duotone" />
-              <span>{fallbackLabel}</span>
-            </div>
-          {/if}
-        </div>
-
-        <div class="hero-meta">
-          {#if sourceLineText}
-            <p class="source-line">{sourceLineText}</p>
-          {/if}
-
-          {#if loading}
-            <div class="skeleton-title"></div>
-            <div class="skeleton-line"></div>
-          {:else}
-            <h1>{titleText}</h1>
-            {#if subtitleText}
-              <p class="subtitle">{subtitleText}</p>
-            {/if}
-          {/if}
-
-          {#if visibleTags.length}
-            <div class="tags">
-              {#each visibleTags as tag, index}
-                <button class="tag" class:tag-strong={index === 0} type="button" onclick={() => onTagClick(tag)}>{tagLabel(tag)}</button>
-              {/each}
-            </div>
-          {/if}
-
-          {#if description}
-            <p class="description">{description}</p>
-          {/if}
-
-          <div class="metric-strip">
-            {#each metrics as metric}
-              <div class="metric">
-                <span>{metric.label}</span>
-                <strong>{metric.value}</strong>
+    <div class="detail-focus-grid">
+      <section class="focus-work" aria-label={titleText}>
+        <div class="focus-work-head">
+          <div class="focus-cover-frame" bind:this={coverFrameEl}>
+            {#if canShowCover}
+              <img
+                class="focus-cover"
+                src={resolvedCoverUrl}
+                alt={titleText}
+                loading="eager"
+                decoding="async"
+                onerror={() => { failedCoverUrl = resolvedCoverUrl; }}
+              />
+            {:else}
+              <div class="focus-cover-fallback">
+                <BookOpen size={32} weight="duotone" aria-hidden="true" />
+                <span>{fallbackLabel}</span>
               </div>
-            {/each}
+            {/if}
           </div>
 
-          {#if progressLabel}
-            <div class="progress-block" aria-label={progressLabel}>
-              <div class="progress-head">
-                <span>{progressLabel}</span>
-                <strong>{Math.round(clampedProgress)}%</strong>
-              </div>
-              <div class="progress-track">
-                <div class="progress-fill" style={`width: ${clampedProgress}%`}></div>
+          <div class="focus-work-copy">
+            {#if loading}
+              <div class="skeleton-title" aria-hidden="true"></div>
+              <div class="skeleton-line" aria-hidden="true"></div>
+            {:else}
+              <h1 class="ep-work-title">{titleText}</h1>
+              {#if subtitleText}<p class="focus-subtitle ep-author-italic">{subtitleText}</p>{/if}
+            {/if}
+            {#if sourceLineText}<p class="focus-source">{sourceLineText}</p>{/if}
+
+            <div class="focus-action-row">
+              <div class="focus-secondary-actions">{@render secondaryActions?.()}</div>
+              <div class="focus-more-wrap" bind:this={moreWrap}>
+                <button class="focus-more-trigger ep-ib" type="button" aria-label={$_("ui_more")} title={$_("ui_more")} aria-expanded={moreOpen} aria-haspopup="true" onclick={() => moreOpen = !moreOpen}>
+                  <DotsThree size={14} weight="bold" aria-hidden="true" />
+                </button>
+                {#if moreOpen}
+                  <div class="focus-more-menu" role="group" aria-label={$_("ui_more")} {@attach fitVerticalMenu}>
+                    {@render topbarActions?.()}
+                    {@render utilityActions?.(closeMore)}
+                  </div>
+                {/if}
               </div>
             </div>
-          {/if}
-        </div>
-      </div>
-    </section>
 
-    <section class="action-band">
-      <div class="action-left">
-        <div class="primary-slot">
-          {@render primaryAction?.()}
-        </div>
-        <div class="secondary-slot">
-          {@render secondaryActions?.()}
-        </div>
-        <button class="details-toggle" type="button" class:is-open={detailsOpen} onclick={onDetailsToggle} title={$_("ui_seriesDetails")} aria-label={$_("ui_seriesDetails")}>
-          <Info size={16} weight={detailsOpen ? "fill" : "light"} />
-        </button>
-      </div>
-      <div class="utility-slot">
-        {@render utilityActions?.()}
-      </div>
-    </section>
-
-    {#if detailsOpen}
-      <section class="details-drawer">
-        <div class="detail-card detail-card-main">
-          <span class="detail-label">{$_("ui_synopsis")}</span>
-          <p>{description || emptyDetailsLabel}</p>
-        </div>
-        <div class="detail-card">
-          {@render detailsExtra?.()}
+            {#if onContinue}
+              <ContinueRibbon
+                eyebrow={continueEyebrow}
+                detail={continueDetail}
+                quote={continueQuote}
+                actionLabel={continueActionLabel}
+                onAction={onContinue}
+                className="focus-ribbon"
+              />
+            {:else}
+              {@render primaryAction?.()}
+            {/if}
+          </div>
         </div>
       </section>
-    {/if}
 
-    <section class="chapters-panel">
-      <div class="chapter-toolbar">
-        {@render chapterControls?.()}
-      </div>
-      <div class="chapter-body">
-        {@render chapterList?.()}
-      </div>
-      {@render chapterFooter?.()}
-    </section>
+      <aside class="focus-about" role="region" aria-label={$_("ui_about")}>
+        <h2 class="ep-h2">{$_("ui_about")}</h2>
+        {#if descriptionText}
+          <p class="focus-description" class:expanded={descriptionExpanded} {@attach watchDescriptionClamp}>{descriptionText}</p>
+          {#if descriptionClamped || descriptionExpanded}
+            <button class="focus-description-more ep-link" type="button" aria-expanded={descriptionExpanded} onclick={() => descriptionExpanded = !descriptionExpanded}>
+              {descriptionExpanded ? $_("ui_showLess") : $_("ui_showMore")}
+            </button>
+          {/if}
+        {:else if emptyDetailsLabel}
+          <p class="focus-description focus-description-empty">{emptyDetailsLabel}</p>
+        {/if}
+        {#if visibleTags.length}
+          <div class="focus-tags" aria-label={$_("ui_genres")}>
+            {#each visibleTags as tag, index (tag)}
+              {#if index > 0}<span aria-hidden="true">, </span>{/if}
+              {#if onTagClick}
+                <button class="focus-tag ep-link" type="button" onclick={() => onTagClick(tag)}>{tagLabel(tag)}</button>
+              {:else}
+                <span class="focus-tag">{tagLabel(tag)}</span>
+              {/if}
+            {/each}
+          </div>
+        {/if}
+        {@render detailsExtra?.()}
+      </aside>
+
+      <section class="focus-chapters" aria-label={chapterHeading}>
+        <header class="focus-chapters-head">
+          <div class="focus-chapters-title">
+            <h2 class="ep-h2">{chapterHeading}</h2>
+            {#if metrics.length}
+              <p class="focus-chapter-summary">
+                {#each metrics as metric, index (metric.label)}
+                  {#if index > 0}<span aria-hidden="true">{" · "}</span>{/if}
+                  {#if index === 0}
+                    <span>{metric.value}</span>
+                  {:else if index === 1}
+                    <span class="focus-chapter-summary-accent">{metric.value} {metric.label.toLocaleLowerCase()}</span>
+                  {:else}
+                    <span>{metric.value} {metric.label.toLocaleLowerCase()}</span>
+                  {/if}
+                {/each}
+              </p>
+            {:else if chapterSummary}
+              <p class="focus-chapter-summary">{chapterSummary}</p>
+            {/if}
+          </div>
+          <div class="focus-chapter-controls">{@render chapterControls?.()}</div>
+        </header>
+        {#if progressLabel}
+          <div class="focus-progress" aria-label={progressLabel}>
+            <span class="focus-progress-percent">{Math.round(clampedProgress)}%</span>
+            <div class="focus-progress-track" aria-hidden="true"><span style={`width: ${clampedProgress}%`}></span></div>
+            {#if progressCaption}
+              <span class="focus-progress-percent">{progressCaption}</span>
+            {/if}
+          </div>
+        {/if}
+        <div class="chapter-body">{@render chapterList?.()}</div>
+        {@render chapterFooter?.()}
+      </section>
+    </div>
   </div>
 </div>
 
@@ -1629,5 +1687,258 @@
   @keyframes shimmer {
     from { background-position: 120% 0; }
     to { background-position: -120% 0; }
+  }
+
+  /* Work detail redesign styles */
+
+  .series-v3-root.detail-focus { position: relative; isolation: isolate; overflow: hidden; color: var(--ep-ink-1); background: var(--ep-canvas-glow), var(--ep-bg-base); font-family: var(--ep-font-ui); }
+  .detail-focus .scroll-surface { position: relative; z-index: var(--ep-z-canvas); flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; background: transparent; }
+  .detail-focus-grid {
+    display: grid;
+    grid-template-columns: clamp(304px, 25cqw, 344px) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "work chapters" "about chapters";
+    column-gap: clamp(40px, 4.5cqw, 80px);
+    align-items: start;
+    min-height: 100%;
+    padding: 24px clamp(32px, 4.5cqw, 88px) 44px;
+  }
+  .focus-work, .focus-chapters, .focus-about { min-width: 0; }
+  .focus-work { position: relative; grid-area: work; padding: 0 0 22px; }
+  .focus-work-head { display: flex; flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; }
+  .focus-cover-frame { width: min(100%, clamp(160px, 13cqw, 224px)); aspect-ratio: 2 / 3; overflow: hidden; border: 0; border-radius: var(--ep-radius-cover); background: var(--ep-bg-lift); box-shadow: var(--ep-lit-shadow); }
+  .focus-cover, .focus-cover-fallback { display: flex; width: 100%; height: 100%; object-fit: cover; }
+  .focus-cover-fallback { flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 12px; color: var(--ep-ink-3); text-align: center; }
+  .focus-cover-fallback span { font-size: 11px; line-height: 1.4; }
+  .focus-work-copy { width: 100%; min-width: 0; padding-top: 22px; }
+  .focus-work-copy h1 { margin: 0; width: fit-content; max-width: 100%; font-family: var(--ep-font-display); font-size: 34px; font-weight: 500; line-height: 38px; letter-spacing: -0.02em; text-wrap: pretty; background: var(--ep-lit-title); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .focus-subtitle { margin: 4px 0 0; color: var(--ep-ink-2); font-size: 15px; line-height: 20px; }
+  .focus-source { margin: 12px 0 0; color: var(--ep-ink-2); font-size: 12px; line-height: 18px; white-space: pre-line; }
+  /* The 30px hit targets centre their icons; pulled up 4px so the icons sit where the mockup's 18px links put them. */
+  .focus-action-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin: 12px 0 0; }
+  .focus-work-copy :global(.focus-ribbon) { --ep-rib-pad: 20px; --ep-rib-go-gap: 11px; --ep-rib-go-size: 17.5px; min-width: 0; margin-top: 38px; }
+  /* As in the mockup, a long "Chapter 243 · title" wraps to a second line instead of trailing off. */
+  .focus-work-copy :global(.focus-ribbon .ep-rib__at) { display: -webkit-box; overflow: hidden; white-space: normal; text-wrap: pretty; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  /* Keep actions on one row at 1280px across locales; longer labels still wrap cleanly without colliding with More. */
+  .focus-secondary-actions { display: flex; flex: 1 1 auto; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+  .focus-secondary-actions :global(.series-action), .focus-secondary-actions :global(.series-icon) {
+    display: inline-flex; flex: none; align-items: center; gap: 5px; min-width: 0; min-height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap;
+  }
+  .focus-secondary-actions :global(.series-action > svg) { flex: none; }
+  .focus-secondary-actions :global(.series-action:hover), .focus-secondary-actions :global(.series-icon:hover) { color: var(--ep-ink-1); }
+  .focus-secondary-actions :global(.series-action.active) { color: var(--ep-accent); }
+  /* These are links, so hovering only lights the ink; the shared button tint would hug the words. */
+  .focus-secondary-actions :global(.series-action:hover:not(:disabled)) { background: transparent; }
+  .focus-secondary-actions :global(.series-action:focus-visible), .focus-more-trigger:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; }
+  .focus-secondary-actions :global(.dl-wrap) { position: relative; }
+  .focus-secondary-actions :global(.dl-unified-count) { min-width: 0; margin-left: 0; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-3); background: transparent; font-size: 11px; }
+  /* The 30px target overhangs by its padding so the dots sit where the mockup's 14px icon does. */
+  .focus-more-wrap { position: relative; z-index: var(--ep-z-canvas); flex: none; margin: 0 -8px; }
+  .focus-more-trigger { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; cursor: default; }
+  .focus-more-trigger:hover, .focus-more-trigger[aria-expanded="true"] { color: var(--ep-ink-1); }
+  .focus-more-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: var(--ep-z-overlay); display: flex; flex-direction: column; align-items: stretch; width: min(238px, calc(100vw - 32px)); padding: 6px; border: 0; border-radius: var(--ep-radius-layer); color: var(--ep-ink-1); background: var(--ep-win-hair), var(--ep-win-fill); box-shadow: var(--ep-win-shadow); }
+  /* The menus here are the app menu (ContextMenu, DetailDownloadMenu): 34px rows across the whole width, 13px ink-1 labels,
+     15px ink-3 icons, a hover tint, rose for danger, accent for the chosen option, 11px ink-3 section heads. */
+  .focus-more-menu :global(.series-utility), .focus-more-menu :global(.series-icon), .focus-more-menu :global(.series-action), .focus-more-menu :global(a) {
+    display: flex !important; align-items: center; justify-content: flex-start; gap: 10px; width: 100% !important; min-height: 34px; padding: 0 10px; border: 0; border-radius: var(--ep-radius-sm) !important; color: var(--ep-ink-1); background: transparent; font: inherit; font-size: 13px; font-weight: 400; line-height: 18px; text-align: left; text-decoration: none; cursor: default;
+  }
+  .focus-more-menu :global(:is(.series-utility, .series-icon, .series-action, a) svg) { flex: none; width: 15px; height: 15px; color: var(--ep-ink-3); }
+  .focus-more-menu :global(.series-utility.active) { color: var(--ep-ink-1); background: transparent; }
+  .focus-more-menu :global(.series-utility.active svg) { color: var(--ep-ink-3); }
+  .focus-more-menu :global(:is(.series-utility, .series-icon, .series-action, a):hover:not(:disabled)) { color: var(--ep-ink-1); background: var(--ep-hover); transform: none; }
+  .focus-more-menu :global(.series-danger), .focus-more-menu :global(.series-danger svg) { color: var(--ep-danger); }
+  .focus-more-menu :global(.series-danger:hover:not(:disabled)) { color: var(--ep-danger); background: var(--ep-danger-soft); }
+  .focus-more-menu :global(.fp-wrap), .focus-more-menu :global(.dl-wrap) { position: relative; width: 100%; }
+  .focus-more-menu :global(.fp-menu), .focus-more-menu :global(.ddm) { top: 0; right: auto; bottom: auto; left: calc(100% + 8px); border: 0; border-radius: var(--ep-radius-layer); color: var(--ep-ink-1); background: var(--ep-win-hair), var(--ep-win-fill); box-shadow: var(--ep-win-shadow); backdrop-filter: none; }
+  .focus-chapter-controls :global(.sort-menu) { right: 0; left: auto; border: 0; border-radius: var(--ep-radius-layer); color: var(--ep-ink-1); background: var(--ep-win-hair), var(--ep-win-fill); box-shadow: var(--ep-win-shadow); backdrop-filter: none; transform-origin: top right; }
+  .focus-more-menu :global(.fp-wrap .fp-menu), .focus-chapter-controls :global(.sort-wrap .sort-menu) { gap: 0; width: min(238px, calc(100vw - 32px)); min-width: 0; padding: 6px; font-family: var(--ep-font-ui); }
+  .focus-more-menu :global(:is(.fp-menu .fp-item, .fp-menu .fp-new)), .focus-chapter-controls :global(.sort-menu .sort-option) {
+    justify-content: flex-start; gap: 10px; height: 34px; min-height: 34px; padding: 0 10px; border-radius: var(--ep-radius-sm); color: var(--ep-ink-1); background: transparent; font: inherit; font-size: 13px; font-weight: 400; line-height: 18px; letter-spacing: 0; cursor: default; transform: none;
+  }
+  .focus-more-menu :global(.fp-menu .fp-item-active), .focus-chapter-controls :global(.sort-menu .sort-option.active) { color: var(--ep-accent); font-weight: 500; background: transparent; }
+  .focus-more-menu :global(:is(.fp-menu .fp-item, .fp-menu .fp-new):hover), .focus-chapter-controls :global(.sort-menu .sort-option:hover) { background: var(--ep-hover); }
+  .focus-more-menu :global(.fp-menu .fp-check) { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 15px; color: var(--ep-accent); font-size: 13px; }
+  .focus-more-menu :global(.fp-menu .fp-new .fp-check) { color: var(--ep-ink-3); }
+  .focus-more-menu :global(.fp-menu .fp-div), .focus-chapter-controls :global(.sort-menu .sort-divider) { height: 1px; margin: 6px 10px; background: var(--ep-line); }
+  .focus-chapter-controls :global(.sort-menu .sort-section-label) { margin: 0; padding: 8px 10px 4px; color: var(--ep-ink-3); font: inherit; font-size: 11px; font-weight: 500; line-height: 14px; letter-spacing: 0; text-transform: none; }
+  .focus-more-menu :global(.fp-menu .fp-create) { gap: 4px; padding: 2px 0; }
+  .focus-more-menu :global(.fp-menu .fp-input) { height: 30px; padding: 0 10px; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-1); background: var(--ep-hover); font: inherit; font-size: 13px; }
+  .focus-more-menu :global(.fp-menu .fp-input:focus) { box-shadow: 0 0 0 1.5px var(--ep-accent); }
+  .focus-more-menu :global(:is(.fp-menu .fp-confirm, .fp-menu .fp-cancel)) { height: 30px; min-width: 30px; padding: 0 8px; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; font: inherit; font-size: 13px; font-weight: 500; transform: none; }
+  .focus-more-menu :global(.fp-menu .fp-confirm:not(:disabled)) { color: var(--ep-accent); }
+  .focus-more-menu :global(:is(.fp-menu .fp-confirm:hover:not(:disabled), .fp-menu .fp-cancel:hover)) { background: var(--ep-hover); }
+  .focus-more-menu :global(.dl-unified-btn) { justify-content: flex-start; }
+  .focus-chapters { grid-area: chapters; padding: 0; }
+  .focus-chapters-head { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; height: 30px; min-height: 30px; margin-bottom: 0; }
+  .focus-chapters-title { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+  .focus-chapters-head h2 { flex: none; margin: 0; line-height: 30px; }
+  .focus-chapter-summary { min-width: 0; margin: 0; overflow: hidden; color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+  .focus-chapter-summary-accent { color: var(--ep-accent); font-weight: 500; }
+  .focus-progress { display: flex; align-items: center; gap: 12px; margin: 14px 0 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .focus-progress-percent { color: var(--ep-ink-3); flex: none; }
+  .focus-progress-track { flex: 1; height: 2px; overflow: hidden; border-radius: var(--ep-radius-sm); background: var(--ep-track); }
+  .focus-progress-track span { display: block; height: 100%; background: var(--ep-accent); transition: width 240ms var(--ep-ease-out); }
+  /* The button labels sit on the heading's baseline as in the mockup; left to baseline alignment, the leading icons would set it instead. */
+  .focus-chapter-controls { display: flex; flex: none; align-self: flex-start; align-items: center; justify-content: flex-end; gap: 20px; margin: 2px 0 0; min-width: 0; }
+  .focus-chapter-controls :global(.list-header-left), .focus-chapter-controls :global(.list-header-right) { display: flex; align-items: center; gap: 20px; min-width: 0; }
+  .focus-chapter-controls :global(.list-header-left) { flex-wrap: nowrap; }
+  .focus-chapter-controls :global(.list-header-right) { flex: none; justify-content: flex-end; width: auto; margin: 0; }
+  .focus-chapter-controls :global(.list-header-right:empty) { display: none; }
+  .focus-chapter-controls :global(.series-toolbar-btn), .focus-chapter-controls :global(.series-select-btn), .focus-chapter-controls :global(.series-icon), .focus-chapter-controls :global(.series-page-btn) {
+    display: inline-flex; align-items: center; gap: 7px; height: 30px; min-height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; font: inherit; font-size: 12px; font-weight: 500; letter-spacing: -0.003em; text-transform: none; white-space: nowrap;
+  }
+  .focus-chapter-controls :global(.series-toolbar-btn > svg) { flex: none; color: var(--ep-ink-3); }
+  .focus-chapter-controls :global(.series-toolbar-btn > .chapter-control-caret) { margin-left: -2px; }
+  .focus-chapter-controls :global(.series-toolbar-btn:hover), .focus-chapter-controls :global(.series-select-btn:hover), .focus-chapter-controls :global(.series-icon:hover), .focus-chapter-controls :global(.series-page-btn:hover) { color: var(--ep-ink-1); background: transparent; }
+  .focus-chapter-controls :global(.series-toolbar-btn.active), .focus-chapter-controls :global(.series-icon.active) { color: var(--ep-accent); background: transparent; }
+  .focus-chapter-controls :global(.series-select-btn) { justify-content: center; min-width: 30px; padding: 0; }
+  /* 12px under the progress line, or under the header before anything is read. */
+  .focus-chapters :global(.chapter-body) { min-width: 0; margin-top: 12px; }
+  .focus-chapters :global(.v3-ch-list) { padding: 0; }
+  .focus-chapters :global(.ch-list), .focus-chapters :global(.ch-grid) { border: 0; border-radius: inherit; background: transparent; }
+  .focus-chapters :global(.v3-ch-row) {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr) 150px 60px 62px !important;
+    column-gap: 16px !important;
+    width: calc(100% + 20px) !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    margin: 0 -10px !important;
+    padding: 0 10px !important;
+    border: 0 !important;
+    border-radius: var(--ep-radius-md) !important;
+    color: var(--ep-ink-1) !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    opacity: 1 !important;
+  }
+  /* No row fills: the pointer and a selection turn the title accent, the current row keeps its accent number and progress line. */
+  .focus-chapters :global(.ch-left) { display: flex; align-items: center; gap: 16px; min-width: 0; }
+  .focus-chapters :global(.ch-number) { flex: none; width: 48px; overflow: hidden; color: var(--ep-ink-2); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+  .focus-chapters :global(.v3-ch-row.read .ch-number) { color: var(--ep-ink-3); }
+  .focus-chapters :global(.v3-ch-row.is-current .ch-number) { color: var(--ep-accent); }
+  .focus-chapters :global(.v3-ch-list.is-untitled .ch-number) { display: none; }
+  .focus-chapters :global(.ch-title) { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+  .focus-chapters :global(.v3-ch-row .ch-title .ch-name) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ep-ink-1); font-size: 14px; font-weight: 400; letter-spacing: -0.003em; line-height: 1.3; }
+  .focus-chapters :global(.v3-ch-row.is-current .ch-title .ch-name) { color: var(--ep-ink-1); font-weight: 500; }
+  .focus-chapters :global(.v3-ch-row.read .ch-title .ch-name) { color: var(--ep-ink-3); font-weight: 400; }
+  .focus-chapters :global(:is(.v3-ch-row:hover, .v3-ch-row.ch-selected) .ch-title .ch-name),
+  .focus-chapters :global(.v3-ch-list.is-untitled .v3-ch-row:hover .ch-name) { color: var(--ep-accent); }
+  .focus-chapters :global(.v3-ch-row .ch-provider) { color: var(--ep-ink-3); font-size: 12px; }
+  .focus-chapters :global(.v3-ch-row .ch-provider.is-page) { color: var(--ep-accent); font-weight: 500; }
+  .focus-chapters :global(.v3-ch-row .ch-date) { margin-right: -8px; color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .focus-chapters :global(.v3-ch-row .ch-pages) { display: none; color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .focus-chapters :global(.v3-ch-row .ch-status) { position: relative; display: grid !important; grid-template-columns: 24px 34px !important; column-gap: 4px !important; align-items: center !important; width: 62px !important; height: 30px; justify-self: end; }
+  .focus-chapters :global(.v3-ch-row .ch-status-read) { display: grid; place-items: center; width: 24px; height: 30px; }
+  .focus-chapters :global(.v3-ch-row .ch-status-dl) { position: relative; display: grid; place-items: center; width: 34px; height: 30px; }
+  .focus-chapters :global(.v3-ch-row .ch-status-rest),
+  .focus-chapters :global(.v3-ch-row .ch-status-hover) { grid-area: 1 / 1; display: grid; place-items: center; }
+  .focus-chapters :global(.v3-ch-row .ch-status-hover) { opacity: 0; pointer-events: none; transition: opacity 120ms var(--ep-ease-out); }
+  .focus-chapters :global(.v3-ch-row:hover .ch-status-hover),
+  .focus-chapters :global(.v3-ch-row:focus-within .ch-status-hover) { opacity: 1; pointer-events: auto; }
+  .focus-chapters :global(.v3-ch-row:hover .ch-status-dl .ch-status-rest),
+  .focus-chapters :global(.v3-ch-row:focus-within .ch-status-dl .ch-status-rest) { opacity: 0; }
+  .focus-chapters :global(.v3-ch-row:hover .ch-status.ch-status-downloading-row .ch-status-dl .ch-status-rest),
+  .focus-chapters :global(.v3-ch-row:focus-within .ch-status.ch-status-downloading-row .ch-status-dl .ch-status-rest) { opacity: 1; }
+  .focus-chapters :global(.v3-ch-row .ch-check-read) { color: var(--ep-ink-3); }
+  .focus-chapters :global(.v3-ch-row .ch-check-dl) {
+    color: var(--ep-download-unread);
+  }
+  .focus-chapters :global(.v3-ch-row .ch-status-read-row .ch-check-dl) {
+    color: var(--ep-ok);
+  }
+  .focus-chapters :global(.v3-ch-row .ch-dl-pct) { color: var(--ep-ok); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .focus-chapters :global(.v3-ch-row .dl-btn) { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; }
+  .focus-chapters :global(.v3-ch-row .dl-btn:hover) { color: var(--ep-ink-1); }
+  .focus-chapters :global(.v3-ch-row .dl-btn-delete:hover) { color: var(--ep-danger); }
+  .focus-chapters :global(.ch-bookmark) { display: inline-flex; align-items: center; flex: none; color: var(--ep-accent); }
+  .focus-chapters :global(.ch-check) { margin-right: 8px; color: var(--ep-ink-3); }
+  .focus-chapters :global(.v3-ch-row.ch-selected .ch-check) { color: var(--ep-accent); }
+  .focus-chapters :global(.ch-row .ch-meta) { flex: none; margin: 0; font-size: 11px; }
+  .focus-chapters :global(.ch-row .chapter-progress) { display: none; }
+  .focus-chapters :global(.v3-ch-row .rp) { position: absolute; right: 10px; bottom: 0; left: 10px; height: 2px; border-radius: var(--ep-radius-sm); overflow: hidden; pointer-events: none; }
+  .focus-chapters :global(.v3-ch-row .rp::after) { display: block; width: var(--row-progress); height: 100%; background: var(--ep-accent); content: ""; }
+  .focus-chapters :global(.ch-name), .focus-chapters :global(.grid-cell-title) { color: var(--ep-ink-1); }
+  .focus-chapters :global(.ch-meta-item), .focus-chapters :global(.ch-date), .focus-chapters :global(.ch-provider) { color: var(--ep-ink-3); }
+  .focus-chapters :global(.ch-unread-dot) { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: var(--ep-radius-cover); background: var(--ep-accent); }
+  .focus-chapters :global(.grid-cell) { border: 0; border-bottom: 1px solid var(--ep-line); border-radius: inherit; color: var(--ep-ink-1); background: transparent; text-align: left; }
+  .focus-chapters :global(.grid-cell:hover) { color: var(--ep-accent); }
+  .focus-about { grid-area: about; padding: 0; border: 0; }
+  .focus-about h2 { display: none; margin: 0; }
+  .focus-description { display: -webkit-box; margin: 22px 0 0; overflow: hidden; color: var(--ep-ink-2); font-family: var(--ep-font-ui); font-size: 13px; line-height: 20px; text-wrap: pretty; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+  .focus-description.expanded { display: block; overflow: visible; }
+  /* Under the work, without the About heading, a line saying there is nothing to show is only noise. */
+  .focus-description-empty { display: none; color: var(--ep-ink-3); }
+  .focus-description-more { display: inline-flex; margin-top: 4px; padding: 0; border: 0; color: var(--ep-ink-1); background: transparent; font: inherit; font-size: 12px; font-weight: 500; cursor: default; }
+  .focus-tags { display: block; margin-top: 14px; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; }
+  .focus-tag { display: inline; padding: 0; border: 0; color: var(--ep-ink-3); background: transparent; font: inherit; font-size: inherit; line-height: inherit; text-align: left; cursor: default; }
+  button.focus-tag:hover { color: var(--ep-accent); }
+  .focus-about :global(.v3-track) { display: flex; flex-direction: column; gap: 8px; margin-top: 22px; }
+  .focus-about :global(.v3-track-row) { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ep-ink-2); font-size: 12px; line-height: 18px; }
+  .focus-about :global(.v3-track-dot) { flex: none; width: 6px; height: 6px; border-radius: var(--ep-radius-cover); background: var(--ep-ink-3); }
+  .focus-about :global(.v3-track-dot.is-bound) { background: var(--ep-ok); }
+  .focus-about :global(.v3-track-name) { flex: none; color: var(--ep-ink-1); font-weight: 500; }
+  .focus-about :global(.v3-track-status) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .focus-about :global(.v3-track-end) { flex: none; margin-left: auto; padding: 0; border: 0; color: var(--ep-ink-3); background: transparent; font: inherit; cursor: default; }
+  .focus-about :global(button.v3-track-end:hover) { color: var(--ep-ink-1); }
+  .focus-about :global(button.v3-track-end:focus-visible) { outline: 2px solid var(--ep-accent); outline-offset: 2px; border-radius: var(--ep-radius-sm); }
+  .focus-about :global(.v3-details-stack) { display: none; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin-top: 22px; font-size: 12px; line-height: 18px; }
+  .focus-about :global(.v3-details-stack .detail-row) { display: contents; }
+  .focus-about :global(.v3-details-stack .detail-key) { color: var(--ep-ink-3); font-size: 12px; font-weight: 400; }
+  .focus-about :global(.v3-details-stack .detail-val) { min-width: 0; color: var(--ep-ink-2); font-size: 12px; text-align: left; overflow-wrap: anywhere; }
+  /* Same series: the other copy by name, Unlink beside it on hover. */
+  .focus-about :global(.v3-details-stack .detail-val-link) { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; overflow-wrap: normal; }
+  .focus-about :global(.detail-link-title) { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ep-ink-1); font-family: var(--ep-font-display); font-size: 13.5px; line-height: 1; }
+  .focus-about :global(.detail-link-source) { flex: none; }
+  .focus-about :global(.detail-link-unlink) { flex: none; margin-left: auto; padding: 0 0 0 10px; border: 0; background: transparent; color: var(--ep-ink-2); font: inherit; font-weight: 500; cursor: default; opacity: 0; }
+  .focus-about :global(.detail-val-link:hover .detail-link-unlink),
+  .focus-about :global(.detail-link-unlink:focus-visible) { opacity: 1; }
+  .focus-about :global(.detail-link-unlink:hover) { color: var(--ep-ink-1); }
+  .focus-about :global(.detail-link-unlink:focus-visible) { outline: 2px solid var(--ep-accent); outline-offset: 2px; border-radius: var(--ep-radius-sm); }
+  .focus-about :global(.detail-row) { display: flex; justify-content: space-between; gap: 18px; padding: 8px 0; border-bottom: 1px solid var(--ep-line); background: transparent; }
+  .focus-about :global(.detail-key) { color: var(--ep-ink-3); font-size: 11px; }
+  .focus-about :global(.detail-val) { color: var(--ep-ink-2); font-size: 11px; text-align: right; }
+  .focus-about :global(.detail-file) { margin-top: 14px; padding: 0; border: 0; background: transparent; }
+  .focus-about :global(.detail-path) { overflow-wrap: anywhere; color: var(--ep-ink-3); font-size: 11px; }
+
+  /* Wide windows: the details get their own column instead of stretching the chapter rows,
+     and the rows gain a page count. */
+  @media (width >= 1500px) {
+    .detail-focus-grid { grid-template-columns: 300px minmax(0, 1fr) 300px; grid-template-rows: auto; grid-template-areas: "work chapters about"; }
+    .focus-about { padding-top: 6px; }
+    .focus-about h2 { display: block; }
+    .focus-description-empty { display: block; }
+    .focus-description { line-clamp: 8; -webkit-line-clamp: 8; }
+    .focus-about :global(.v3-details-stack) { display: grid; }
+    .focus-chapters :global(.v3-ch-row:has(.ch-pages)) { grid-template-columns: minmax(0, 1fr) 180px 72px 72px 62px !important; }
+    .focus-chapters :global(.v3-ch-row .ch-pages) { display: block; }
+    .focus-chapters :global(.v3-ch-row .ch-number) { width: 52px; }
+  }
+  @media (width < 1100px) {
+    .focus-chapters :global(.v3-ch-row) { grid-template-columns: minmax(0, 1fr) 52px 62px !important; }
+    .focus-chapters :global(.v3-ch-row .ch-number) { width: 44px; }
+    .focus-chapters :global(.v3-ch-row .ch-provider:not(.is-page)),
+    .focus-chapters :global(.v3-ch-row:has(.ch-provider.is-page) .ch-date) { display: none !important; }
+    .focus-chapter-controls :global(.chapter-control-label) { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cover-ambient-glow { display: none; }
+  }
+  :global(html[data-epigraph-reduced-motion="true"]) .cover-ambient-glow { display: none; }
+  @media (max-width: 900px) {
+    .focus-more-menu :global(.fp-menu), .focus-more-menu :global(.ddm) { right: calc(100% + 8px); left: auto; }
+  }
+  @media (width < 800px) {
+    .detail-focus-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "work" "about" "chapters"; }
+    .focus-work { padding: 36px 24px 0; }
+    .focus-about { padding: 0 24px; }
+    .focus-chapters { padding: 28px 24px; }
+    .focus-chapters-head { align-items: flex-start; flex-direction: column; gap: 8px; height: auto; }
+    .focus-chapter-controls { justify-content: flex-start; width: 100%; margin-top: 0; }
+  }
+  @media (max-width: 560px) {
+    .focus-work, .focus-about, .focus-chapters { padding-right: 16px; padding-left: 16px; }
+    .focus-action-row { gap: 8px; }
+    .focus-secondary-actions { gap: 4px 10px; }
   }
 </style>

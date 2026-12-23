@@ -2,12 +2,16 @@
   import { onMount, tick, untrack } from "svelte";
   import { _, appliedAppLanguage } from "../../lib/i18n/runtime";
   import { operationError, restoreNote } from "../../lib/i18n/operationPresentation";
-  import { ArrowLeft, ArrowRight, ArrowClockwise, Check, DownloadSimple, GitBranch, Info, Link, MagnifyingGlass, Plus, WarningCircle } from "phosphor-svelte";
+  import { CaretDown, CaretLeft, CaretRight, ArrowClockwise, Check, DownloadSimple, GitBranch, Info, Link, MagnifyingGlass, Plus, WarningCircle } from "phosphor-svelte";
+  import { currentAppLocale } from "../../lib/i18n/format";
+  import { displayNames } from "../../lib/i18n/intlCache";
+  import { joinScene } from "./sceneMotion";
   import { arrive, findByData, flash, pulse } from "../../lib/motion/firstRunMotion";
   import FirstRunTitle from "./FirstRunTitle.svelte";
-  import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
+  import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
+  import { resolveExtensionStoreInputUrl } from "../../lib/manga/runtime/storeUrl";
   import {
-    extensionLanguageMatchesLocale,
+    catalogLanguageForLocale,
     firstRunExtensionLanguages,
     isMultiLanguageExtension,
     visibleFirstRunExtensions,
@@ -17,6 +21,27 @@
   } from "../../lib/setup/firstRunSourcesWorkflow";
   import { store, updateSettings } from "../../store/state.svelte";
   import { repositoryAvatar } from "../../lib/repositoryIdentity";
+
+  const BADGE_TONES = ["a", "b", "c", "d", "e", "f", "g"] as const;
+  let brokenExtensionIcons = $state<string[]>([]);
+
+  function initialsFor(label: string): string {
+    const words = label.trim().split(/[\s._-]+/).filter(Boolean);
+    if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
+    return label.trim().slice(0, 2).toUpperCase() || "EX";
+  }
+
+  function toneFor(key: string): (typeof BADGE_TONES)[number] {
+    let hash = 0;
+    for (let i = 0; i < key.length; i += 1) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+    return BADGE_TONES[hash % BADGE_TONES.length];
+  }
+
+  function hasRealIcon(url: string | null | undefined, id: string): boolean {
+    if (!url || brokenExtensionIcons.includes(id)) return false;
+    const resolved = resolveServiceIconUrl(url, { kind: "extension" });
+    return Boolean(resolved && !resolved.startsWith("data:image/svg+xml"));
+  }
 
   interface Props {
     workflow: FirstRunSourcesWorkflow;
@@ -70,15 +95,19 @@
     return () => { mounted = false; unsubscribe(); };
   });
 
+  let refreshingId = $state<string | null>(null);
+
   async function refreshRepository(repository: FirstRunRepository) {
     if (working || loading) return;
     working = true;
+    refreshingId = repository.id;
     error = null;
     try {
       await workflow.refreshRepository(repository.id);
     } catch (cause) {
       error = { cause, fallback: "firstRun.sources.refreshError" };
     } finally {
+      refreshingId = null;
       working = false;
     }
   }
@@ -97,29 +126,37 @@
   }
 
   let urlMissing = $state(false);
+  let urlInvalid = $state(false);
+  let addError = $state<unknown>(null);
+  /* What is wrong with the link stays under its field, where it can be corrected. */
+  const urlError = $derived(urlMissing ? $_("firstRun.sources.urlRequired")
+    : urlInvalid ? $_("sources_runtime_invalidRepositoryUrl")
+    : addError ? operationError(addError, "firstRun.sources.addError", $_) : "");
   let repoField = $state<HTMLElement>();
-  let segmented = $state<HTMLElement>();
-  let indicator = $state({ left: 0, width: 0 });
 
-  $effect(() => {
-    kind;
-    void tick().then(() => {
-      const current = segmented?.querySelector<HTMLElement>('button[aria-pressed="true"]');
-      if (current) indicator = { left: current.offsetLeft + 12, width: current.offsetWidth - 24 };
-    });
-  });
+  function isRepositoryLink(value: string): boolean {
+    try {
+      if (kind === "manga") resolveExtensionStoreInputUrl(value.trim());
+      else new URL(value.trim());
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   async function addRepository() {
     if (working || loading) return;
-    if (!url.trim()) {
-      urlMissing = true;
+    urlMissing = !url.trim();
+    urlInvalid = !urlMissing && !isRepositoryLink(url);
+    if (urlMissing || urlInvalid) {
+      addError = null;
       repoField?.classList.remove("shake");
       void repoField?.offsetWidth;
       repoField?.classList.add("shake");
       repoField?.querySelector("input")?.focus();
       return;
     }
-    urlMissing = false;
+    addError = null;
     working = true;
     error = null;
     try {
@@ -128,7 +165,7 @@
       workflowVersion += 1;
       url = "";
     } catch (cause) {
-      error = { cause, fallback: "firstRun.sources.addError" };
+      addError = cause;
     } finally {
       working = false;
     }
@@ -177,7 +214,26 @@
 
   const showNsfw = $derived(store.settings.showNsfw === true);
   const visibleRepositories = $derived(repositories.filter((repository) => repository.kind === kind));
-  const hasNsfwExtensions = $derived(visibleRepositories.some((repository) => repository.extensions.some((extension) => extension.nsfw)));
+  const installedCount = $derived(
+    repositories.reduce(
+      (sum, repository) => sum + repository.extensions.filter((extension) => extension.installed).length,
+      0,
+    ),
+  );
+  const catalogs = ["manga", "novels"] as const;
+  const catalogCounts = $derived(Object.fromEntries(catalogs.map((type) => [
+    type,
+    repositories.filter((repository) => repository.kind === type)
+      .reduce((count, repository) => count + visibleFirstRunExtensions(repository.extensions, showNsfw).length, 0),
+  ])));
+  const entireResultsVisible = $derived(visibleRepositories.every((repository) =>
+    filteredExtensions(repository).length <= (visibleCounts[repository.id] ?? 12),
+  ));
+  const installable = $derived(visibleRepositories.map((repository) => ({
+    repository,
+    ids: filteredExtensions(repository).slice(0, visibleCounts[repository.id] ?? 12)
+      .filter((extension) => !extension.installed).map((extension) => extension.id),
+  })).filter(({ ids }) => ids.length > 0));
 
   const languageOptions = $derived(firstRunExtensionLanguages(visibleRepositories.flatMap((repository) => visibleFirstRunExtensions(repository.extensions, showNsfw))));
   let chosenLanguage = $state<string | null>(null);
@@ -186,25 +242,64 @@
     if (chosenLanguage !== null && (chosenLanguage === "" || languageOptions.includes(chosenLanguage))) return chosenLanguage;
     if (Object.keys(backupExtensionIds).length > 0) return "";
     const locale = appliedAppLanguage() ?? (typeof navigator === "undefined" ? "en" : navigator.language);
-    return languageOptions.find((lang) => extensionLanguageMatchesLocale(lang, locale)) ?? "";
+    return catalogLanguageForLocale(languageOptions, locale) ?? "";
   });
 
   function languageLabel(lang: string): string {
+    if (lang.trim().toLowerCase() === "other") return $_("firstRun.sources.languageOther");
     if (!/^[a-z]{2,3}([-_][a-z0-9]{2,4})?$/i.test(lang)) return lang;
     try {
       const locale = appliedAppLanguage() ?? "en";
-      const label = new Intl.DisplayNames([locale], { type: "language" }).of(lang.replace("_", "-")) ?? lang;
+      const label = displayNames(locale, "language").of(lang.replace("_", "-")) ?? lang;
       return label.charAt(0).toLocaleUpperCase(locale) + label.slice(1);
     } catch {
       return lang;
     }
   }
 
-  function filteredExtensions(repository: FirstRunRepository) {
+  function matchingExtensions(repository: FirstRunRepository, withNsfw: boolean, lang: string) {
     const query = extensionQuery.trim().toLowerCase();
-    return visibleFirstRunExtensions(repository.extensions, showNsfw)
-      .filter((extension) => !language || extension.lang.trim() === language || isMultiLanguageExtension(extension.lang))
+    return visibleFirstRunExtensions(repository.extensions, withNsfw)
+      .filter((extension) => !lang || extension.lang.trim() === lang || isMultiLanguageExtension(extension.lang))
       .filter((extension) => !query || `${extension.name} ${extension.lang} ${extension.id}`.toLowerCase().includes(query));
+  }
+
+  function filteredExtensions(repository: FirstRunRepository) {
+    return matchingExtensions(repository, showNsfw, language);
+  }
+
+  /* An empty search names the filter that hides its matches, with the way to lift it. */
+  function hiddenMatches(repository: FirstRunRepository): "adult" | "language" | null {
+    if (!extensionQuery.trim()) return null;
+    if (!showNsfw && matchingExtensions(repository, true, language).length > 0) return "adult";
+    if (language && matchingExtensions(repository, showNsfw, "").length > 0) return "language";
+    return !showNsfw && matchingExtensions(repository, true, "").length > 0 ? "adult" : null;
+  }
+
+  async function installShownExtensions() {
+    if (working || loading || !entireResultsVisible || installable.length === 0) return;
+    const batch = installable;
+    working = true;
+    error = null;
+    try {
+      for (const { repository, ids } of batch) await workflow.installAll(repository.id, ids);
+    } catch (cause) {
+      error = { cause, fallback: "firstRun.sources.installAllError" };
+    } finally {
+      repositories = [...workflow.repositories];
+      workflowVersion += 1;
+      working = false;
+    }
+  }
+
+  const numbers = $derived((void appliedAppLanguage(), new Intl.NumberFormat(currentAppLocale())));
+
+  /** The sentence around a repository's count, so the number alone can stand out. */
+  function extensionCount(repository: FirstRunRepository): { before: string; count: string; after: string } {
+    const count = numbers.format(visibleFirstRunExtensions(repository.extensions, showNsfw).length);
+    const label = $_("firstRun.sources.extensionCount", { kind: $_(repository.kind === "manga" ? "firstRun.sources.comics" : "common_books"), count });
+    const at = label.lastIndexOf(count);
+    return { before: label.slice(0, at), count, after: label.slice(at + count.length) };
   }
 
   function toggleNsfw() {
@@ -213,147 +308,303 @@
   }
 </script>
 
-<FirstRunTitle text={$_("firstRun.sources.title")} />
-<p class="fr-lede" data-enter>{$_("firstRun.sources.lede")}</p>
-{#if requiredKinds.length > 1 && !ready}
-  <div class="fr-notice" data-enter><Info size={18} /><span>{$_("firstRun.sources.mixedBackup")}</span></div>
-{/if}
-
-<div class="repo-entry" data-enter>
-  <div class="fr-segmented" bind:this={segmented} role="group" aria-label={$_("firstRun.sources.type")}>
-    <button type="button" aria-pressed={kind === "manga"} disabled={working || loading} onclick={() => (kind = "manga")}>{$_("firstRun.sources.comics")}</button>
-    <button type="button" aria-pressed={kind === "novels"} disabled={working || loading} onclick={() => (kind = "novels")}>{$_("firstRun.sources.novels")}</button>
-    <span class="fr-segmented-indicator" style:left={`${indicator.left}px`} style:width={`${indicator.width}px`}></span>
-  </div>
-  <label class="fr-field repo-field" class:is-invalid={urlMissing} bind:this={repoField}>
-    <Link size={16} />
-    <input bind:value={url} aria-label={$_("firstRun.sources.url")} placeholder={$_("firstRun.sources.urlPlaceholder")} disabled={working || loading} oninput={() => (urlMissing = false)} onkeydown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addRepository(); } }} />
-    <button class="fr-link" type="button" disabled={working || loading} onclick={addRepository}>
-      {#if working && url.trim()}<span class="fr-dots"><i></i><i></i><i></i></span>{:else}<Plus size={14} />{/if}{$_("firstRun.sources.add")}
-    </button>
-  </label>
-</div>
-<div class="fr-field-error" class:is-visible={urlMissing} role="alert">{urlMissing ? $_("firstRun.sources.urlRequired") : ""}</div>
-
-{#if error}<div class="fr-error" role="alert"><WarningCircle size={18} /><span>{operationError(error.cause, error.fallback, $_)}</span><button class="fr-link" type="button" disabled={working || loading} onclick={retryLoad}>{$_("firstRun.sources.reload")}</button></div>{/if}
-{#each warnings as warning}<div class="fr-notice" role="status"><Info size={18} /><span>{restoreNote(warning, $_)}</span><button class="fr-link" type="button" disabled={working || loading} onclick={retryLoad}>{$_("firstRun.sources.retry")}</button></div>{/each}
-
-{#if visibleRepositories.length > 0 || hasNsfwExtensions}
-  <div class="catalog-tools" data-enter>
-    {#if visibleRepositories.length > 0}
-      <label class="fr-field extension-search"><MagnifyingGlass size={16} /><input type="search" value={extensionQuery} aria-label={$_("firstRun.sources.search")} placeholder={$_("firstRun.sources.searchPlaceholder")} oninput={(event) => { extensionQuery = event.currentTarget.value; visibleCounts = {}; }} /></label>
+<div class="sources-split">
+  <div class="sources-left">
+    <FirstRunTitle text={$_("firstRun.sources.title")} />
+    <p class="fr-lede" data-enter>{$_("firstRun.sources.lede")}</p>
+    {#if requiredKinds.length > 1 && !ready}
+      <div class="fr-notice" data-enter><Info size={18} /><span>{$_("firstRun.sources.mixedBackup")}</span></div>
     {/if}
-    {#if languageOptions.length > 1}
-      <select class="language-filter" aria-label={$_("firstRun.sources.language")} value={language} onchange={(event) => { chosenLanguage = event.currentTarget.value; visibleCounts = {}; }}>
-        <option value="">{$_("firstRun.sources.allLanguages")}</option>
-        {#each languageOptions as lang (lang)}<option value={lang}>{languageLabel(lang)}</option>{/each}
-      </select>
-    {/if}
-    {#if hasNsfwExtensions}
-      <button class="fr-switch nsfw-toggle" type="button" role="switch" aria-checked={showNsfw} aria-label={$_("firstRun.sources.showNsfw")} title={$_("firstRun.sources.showNsfwHint")} disabled={working} onclick={toggleNsfw}>
-        <span>{$_("firstRun.sources.showNsfwShort")}</span><span class="fr-switch-track"><span class="fr-switch-knob"></span></span>
+
+    <form class="repo-entry" data-enter onsubmit={(event) => { event.preventDefault(); void addRepository(); }}>
+      <span class="fr-select repo-type">
+        <select aria-label={$_("firstRun.sources.type")} bind:value={kind} disabled={working || loading}>
+          <option value="manga">{$_("firstRun.sources.comics")}</option>
+          <option value="novels">{$_("common_books")}</option>
+        </select>
+        <CaretDown size={14} aria-hidden="true" />
+      </span>
+      <label class="fr-field repo-field" class:is-invalid={urlError} bind:this={repoField}>
+        <Link size={15} />
+        <input bind:value={url} aria-label={$_("firstRun.sources.url")} placeholder={$_("firstRun.sources.urlPlaceholder")} disabled={working || loading} oninput={() => { urlMissing = false; urlInvalid = false; addError = null; }} />
+      </label>
+      <button class="fr-btn fr-btn--small" type="submit" disabled={working || loading}>
+        {#if working && url.trim()}<span class="fr-dots"><i></i><i></i><i></i></span>{/if}{$_("firstRun.sources.add")}
       </button>
-    {/if}
-  </div>
-{/if}
+    </form>
+    <div class="fr-field-error" class:is-visible={urlError} role="alert">{urlError}</div>
 
-<div class="repository-list" aria-live="polite">
-  {#if loading}
-    <div class="fr-skeleton"></div><div class="fr-skeleton" style:opacity=".75"></div><div class="fr-skeleton" style:opacity=".5"></div>
-  {/if}
-  {#each visibleRepositories as repository (`${repository.kind}:${repository.id}`)}
-    {@const filtered = filteredExtensions(repository)}
-    {@const visibleCount = visibleCounts[repository.id] ?? 12}
-    {@const avatar = repositoryAvatar(repository.url)}
-    <section class="repository" in:arrive>
-      <header>
-        <span class="fr-repo-avatar" aria-hidden="true">
-          {#if avatar && !missingRepositoryAvatars.includes(avatar)}
-            <img src={avatar} alt="" loading="lazy" decoding="async" onerror={() => (missingRepositoryAvatars = [...missingRepositoryAvatars, avatar])} />
-          {:else}
-            <GitBranch size={15} weight="bold" />
-          {/if}
-        </span>
-        <strong>{repository.name}</strong>
-        {#if repository.builtin}<span class="builtin-chip">{$_("firstRun.sources.builtinChip")}</span>{/if}
-        <small>{$_("firstRun.sources.extensionCount", { kind: repository.kind === "manga" ? $_("firstRun.sources.comics") : $_("firstRun.sources.novels"), count: visibleFirstRunExtensions(repository.extensions, showNsfw).length })}</small>
-        <span class="fr-spacer"></span>
-        {#if (backupExtensionIds[repository.id]?.length ?? 0) > 0 && repository.extensions.some((extension) => !extension.installed && backupExtensionIds[repository.id].includes(extension.id))}
-          <button class="fr-link" type="button" disabled={working} onclick={() => installAll(repository)}><DownloadSimple size={15} /> {$_("firstRun.sources.installAll")}</button>
-        {/if}
-        <button class="fr-link fr-link--quiet" type="button" disabled={working || loading} aria-label={$_("firstRun.sources.refresh", { name: repository.name })} onclick={() => refreshRepository(repository)}><ArrowClockwise size={15} /></button>
-      </header>
-      <div class="extension-list">
-        {#each filtered.slice(0, visibleCount) as extension (extension.id)}
-          <div class="fr-row extension" data-extension={`${repository.id}:${extension.id}`}>
-            <span class="fr-mark">
-              <img src={resolveServiceIconUrl(extension.iconUrl, { kind: "extension" })} alt="" onerror={(event) => applyServiceIconFallback(event, "extension")} />
+    {#if error}<div class="fr-error" role="alert"><WarningCircle size={18} /><span>{operationError(error.cause, error.fallback, $_)}</span><button class="fr-link" type="button" disabled={working || loading} onclick={retryLoad}>{$_("firstRun.sources.reload")}</button></div>{/if}
+    {#each warnings as warning}<div class="fr-notice" role="status"><Info size={18} /><span>{restoreNote(warning, $_)}</span><button class="fr-link" type="button" disabled={working || loading} onclick={retryLoad}>{$_("firstRun.sources.retry")}</button></div>{/each}
+
+    {#if repositories.length > 0}
+      <div class="repo-summary-block" data-enter use:joinScene={{ order: 2 }}>
+        <div class="fr-section-label">{$_("firstRun.sources.repositories")}</div>
+        {#each repositories as repo (`summary:${repo.kind}:${repo.id}`)}
+          {@const avatar = repositoryAvatar(repo.url)}
+          {@const extensions = extensionCount(repo)}
+          <div class="fr-row">
+            <span class="fr-repo-avatar" data-tone={toneFor(repo.name)} aria-hidden="true">
+              {#if avatar && !missingRepositoryAvatars.includes(avatar)}
+                <img src={avatar} alt="" loading="lazy" decoding="async" onerror={() => (missingRepositoryAvatars = [...missingRepositoryAvatars, avatar])} />
+              {:else}
+                <span class="fr-badge-initials">{initialsFor(repo.name).slice(0, 1)}</span>
+              {/if}
             </span>
-            <span class="fr-row-copy"><strong>{extension.name}{#if extension.nsfw}<em class="nsfw-badge">{$_("firstRun.sources.nsfwBadge")}</em>{/if}</strong><small>{extension.lang} · v{extension.version}</small>{#if extension.error}<small class="extension-error">{operationError(extension.error, "firstRun.sources.installError", $_)}</small>{/if}</span>
-            {#if extension.installed}
-              <span class="install is-done" in:arrive><Check size={14} weight="bold" /> {$_("firstRun.sources.installed")}</span>
-            {:else}
-              <button class="install" class:is-busy={extension.status === "installing"} type="button" disabled={working || loading || extension.status === "installing"} aria-label={$_(extension.action === "enable" ? "firstRun.sources.enableNamed" : "firstRun.sources.installNamed", { name: extension.name })} onclick={() => install(repository, extension.id)}>
-                <span class="install-label">{$_(extension.action === "enable" ? "firstRun.sources.enable" : "firstRun.sources.install")}</span>
-                <span class="install-ring" aria-hidden="true"></span>
-                {#if extension.status === "installing"}<span class="visually-hidden">{$_(extension.action === "enable" ? "firstRun.sources.enabling" : "firstRun.sources.installing")}</span>{/if}
-              </button>
+            <span class="fr-row-copy">
+              <strong>{repo.name}</strong>
+              <small>{extensions.before}<b>{extensions.count}</b>{extensions.after}{#if repo.builtin}{" · "}{$_("firstRun.sources.builtinChip").toLowerCase()}{/if}</small>
+            </span>
+            {#if (backupExtensionIds[repo.id]?.length ?? 0) > 0 && repo.extensions.some((extension) => !extension.installed && backupExtensionIds[repo.id].includes(extension.id))}
+              <button class="fr-link" type="button" disabled={working} onclick={() => installAll(repo)}><DownloadSimple size={15} /> {$_("firstRun.sources.installAll")}</button>
             {/if}
+            <button class="fr-link fr-link--quiet repo-refresh" class:is-refreshing={refreshingId === repo.id} type="button" aria-busy={refreshingId === repo.id} disabled={working || loading} aria-label={$_("firstRun.sources.refresh", { name: repo.name })} onclick={() => refreshRepository(repo)}><ArrowClockwise size={15} /></button>
           </div>
-        {:else}
-          <div class="fr-empty">{$_(extensionQuery.trim() ? "firstRun.sources.noMatch" : "firstRun.sources.noCompatible")}</div>
         {/each}
-        {#if filtered.length > visibleCount}
-          <button class="fr-link show-more" type="button" onclick={() => { visibleCounts[repository.id] = visibleCount + 12; }}>{$_("firstRun.sources.showMore", { count: filtered.length - visibleCount })}</button>
-        {/if}
       </div>
-    </section>
-  {:else}
-    {#if !loading}<div class="fr-empty">{$_("firstRun.sources.empty")}</div>{/if}
-  {/each}
+    {/if}
+
+    <div class="sources-nsfw-row" data-enter>
+        <div>
+          <strong>{$_("firstRun.sources.showNsfw")}</strong>
+          <small>{$_("firstRun.sources.showNsfwHint")}</small>
+        </div>
+        <button class="fr-switch nsfw-toggle" type="button" role="switch" aria-checked={showNsfw} aria-label={$_("firstRun.sources.showNsfw")} title={$_("firstRun.sources.showNsfwHint")} disabled={working} onclick={toggleNsfw}>
+          <span class="fr-switch-track"><span class="fr-switch-knob"></span></span>
+        </button>
+    </div>
+  </div>
+
+  <div class="sources-right">
+    <div class="catalog-head" data-enter>
+      <div class="catalog-kinds" role="group" aria-label={$_("firstRun.sources.type")}>
+        {#each catalogs as type (type)}
+          <button type="button" aria-pressed={kind === type} disabled={working || loading} onclick={() => { kind = type; }}>
+            {$_(type === "manga" ? "firstRun.sources.comics" : "common_books")}
+            <small aria-hidden="true">{numbers.format(catalogCounts[type])}</small>
+          </button>
+        {/each}
+      </div>
+      {#if entireResultsVisible && installable.length > 0 && Object.keys(backupExtensionIds).length === 0}
+        <button class="fr-link install-shown" type="button" disabled={working || loading} onclick={installShownExtensions}>{$_("firstRun.sources.installAll")}</button>
+      {/if}
+    </div>
+    {#if visibleRepositories.length > 0}
+        <label class="fr-field extension-search" data-enter use:joinScene={{ order: 5 }}><MagnifyingGlass size={15} /><input type="search" value={extensionQuery} aria-label={$_("firstRun.sources.search")} placeholder={$_("firstRun.sources.searchPlaceholder")} oninput={(event) => { extensionQuery = event.currentTarget.value; visibleCounts = {}; }} /></label>
+        {#if languageOptions.length > 1}
+          <span class="fr-select language-filter" data-enter use:joinScene={{ order: 6 }}>
+            <select aria-label={$_("firstRun.sources.language")} value={language} onchange={(event) => { chosenLanguage = event.currentTarget.value; visibleCounts = {}; }}>
+              <option value="">{$_("firstRun.sources.allLanguages")}</option>
+              {#each languageOptions as lang (lang)}<option value={lang}>{languageLabel(lang)}</option>{/each}
+            </select>
+            <CaretDown size={12} aria-hidden="true" />
+          </span>
+        {/if}
+    {/if}
+
+    <div class="repository-list" data-enter class:is-loaded={visibleRepositories.length > 0} aria-live="polite">
+      {#if loading}
+        <div class="fr-skeleton"></div><div class="fr-skeleton" style:opacity=".75"></div><div class="fr-skeleton" style:opacity=".5"></div>
+      {/if}
+      {#each visibleRepositories as repository (`${repository.kind}:${repository.id}`)}
+        {@const filtered = filteredExtensions(repository)}
+        {@const visibleCount = visibleCounts[repository.id] ?? 12}
+        <section class="repository" in:arrive>
+          <div class="extension-list">
+            {#each filtered.slice(0, visibleCount) as extension (extension.id)}
+              <div
+                class="fr-row extension"
+                class:is-installing={extension.status === "installing"}
+                class:is-installed={extension.installed}
+                data-extension={`${repository.id}:${extension.id}`}
+              >
+                <span class="fr-mark ext-mark" data-tone={toneFor(extension.name)}>
+                  {#if hasRealIcon(extension.iconUrl, extension.id)}
+                    <img src={resolveServiceIconUrl(extension.iconUrl, { kind: "extension" })} alt="" onerror={() => { brokenExtensionIcons = [...brokenExtensionIcons, extension.id]; }} />
+                  {:else}
+                    <span class="fr-badge-initials">{initialsFor(extension.name)}</span>
+                  {/if}
+                </span>
+                <span class="fr-row-copy"><strong>{extension.name}{#if extension.nsfw}<em class="nsfw-badge">{$_("firstRun.sources.nsfwBadge")}</em>{/if}</strong><small>{#if isMultiLanguageExtension(extension.lang)}{$_("firstRun.sources.allLanguages")}{:else}<span class="ext-lang">{extension.lang}</span>{/if} · {extension.version}</small></span>
+                {#if extension.installed}
+                  <span class="install-state is-done" in:arrive><Check size={14} weight="bold" />{$_("firstRun.sources.installed")}</span>
+                {:else if extension.status === "installing"}
+                  <span class="install-state" role="status"><span class="fr-spinner"></span>{$_(extension.action === "enable" ? "firstRun.sources.enabling" : "firstRun.sources.installing")}</span>
+                {:else}
+                  <button class={extension.error ? "install-state install-retry" : "fr-btn fr-btn--small"} data-install type="button" disabled={working || loading} title={extension.error ? operationError(extension.error, "firstRun.sources.installError", $_) : undefined} aria-label={$_(extension.action === "enable" ? "firstRun.sources.enableNamed" : "firstRun.sources.installNamed", { name: extension.name })} onclick={() => install(repository, extension.id)}>
+                    {#if extension.error}<WarningCircle size={14} weight="bold" />{$_("firstRun.sources.retry")}{:else}{$_(extension.action === "enable" ? "firstRun.sources.enable" : "firstRun.sources.install")}{/if}
+                  </button>
+                {/if}
+              </div>
+            {:else}
+              {@const hidden = hiddenMatches(repository)}
+              {#if hidden === "adult"}
+                <div class="fr-empty no-match"><span>{$_("firstRun.sources.noMatchAdult")}</span><button class="fr-link" type="button" disabled={working} onclick={toggleNsfw}>{$_("firstRun.sources.showNsfw")}</button></div>
+              {:else if hidden === "language"}
+                <div class="fr-empty no-match"><span>{$_("firstRun.sources.noMatchLanguage")}</span><button class="fr-link" type="button" onclick={() => (chosenLanguage = "")}>{$_("firstRun.sources.allLanguages")}</button></div>
+              {:else}
+                <div class="fr-empty">{$_(extensionQuery.trim() ? "firstRun.sources.noMatch" : "firstRun.sources.noCompatible")}</div>
+              {/if}
+            {/each}
+          </div>
+        </section>
+      {:else}
+        {#if !loading}<div class="fr-empty">{$_("firstRun.sources.empty")}</div>{/if}
+      {/each}
+    </div>
+    <div class="show-more" data-enter>
+      {#each visibleRepositories as repository (`${repository.kind}:${repository.id}`)}
+        {@const visibleCount = visibleCounts[repository.id] ?? 12}
+        {@const hidden = filteredExtensions(repository).length - visibleCount}
+        {#if hidden > 0}
+          <button type="button" onclick={() => { visibleCounts[repository.id] = visibleCount + 12; }}>{$_("firstRun.sources.showMore", { count: numbers.format(hidden), repository: repository.name })}</button>
+        {/if}
+      {/each}
+    </div>
+  </div>
 </div>
 
 <div class="fr-footer">
-  <button class="fr-btn" type="button" disabled={working || loading} onclick={() => { if (!working && !loading) onBack(); }}><ArrowLeft class="fr-arrow-back" size={16} /> {$_("firstRun.sources.back")}</button>
+  <button class="fr-btn" type="button" disabled={working || loading} onclick={() => { if (!working && !loading) onBack(); }}><CaretLeft class="fr-arrow-back" size={16} /> {$_("firstRun.sources.back")}</button>
   {#if !ready && !loading && onSkip}<small class="footer-hint">{$_("firstRun.sources.needsExtension")}</small>{/if}
   <span class="fr-spacer"></span>
+  {#if installedCount > 0}<span class="installed-meta">{installedCount === 1 ? $_("firstRun.sources.installedOne") : $_("firstRun.sources.installedCount", { count: numbers.format(installedCount) })}</span>{/if}
   {#if !ready && onSkip}<button class="fr-btn" type="button" disabled={working || loading} onclick={onSkip}>{$_("firstRun.sources.doLater")}</button>{/if}
-  <button class="fr-btn fr-btn--primary fr-sources-continue" type="button" disabled={!ready || working || loading} onclick={continueSetup}>{$_("firstRun.sources.continue")} <ArrowRight class="fr-arrow-next" size={16} /></button>
+  <button class="fr-btn fr-btn--primary fr-sources-continue" type="button" disabled={!ready || working || loading} onclick={continueSetup}>{$_("firstRun.sources.continue")}</button>
 </div>
 
 <style>
-  .repo-entry { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-  .repo-field { flex: 1 1 320px; }
-  .catalog-tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
-  .extension-search { flex: 1 1 280px; }
-  .language-filter { flex: none; max-width: 220px; min-height: 38px; padding: 0 12px; border: 0; border-radius: 10px; color: var(--text-primary); background: var(--fr-surface-strong); font: inherit; font-size: 13px; }
-  .language-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .footer-hint { min-width: 0; color: var(--text-muted); font-size: 12px; line-height: 1.4; }
-  .nsfw-badge { margin-left: 6px; padding: 2px 6px; border-radius: 6px; color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 12%, transparent); font-size: 10px; font-style: normal; font-weight: 800; }
-  .repository-list { display: grid; gap: 10px; margin-top: 12px; }
-  .repository header { display: flex; align-items: center; gap: 10px; padding: 12px 8px 6px; }
-  .fr-repo-avatar { display: inline-flex; flex: 0 0 28px; width: 28px; height: 28px; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 8px; color: var(--text-muted); }
-  .fr-repo-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .repository header strong { color: var(--text-primary); font-size: 14px; font-weight: 750; }
-  .repository header small { color: var(--text-muted); font-size: 12px; }
-  .builtin-chip { padding: 3px 8px; border-radius: 7px; color: var(--accent-fg); background: var(--accent-muted); font-size: 11px; font-weight: 700; }
-  .extension-list { display: grid; }
-  .extension-error { color: var(--color-danger) !important; }
-  .show-more { justify-self: center; margin-top: 6px; }
-  /* The install control collapses into a progress ring and settles as an "installed" pill. */
-  .install { position: relative; flex: none; width: 96px; height: 32px; padding: 0; border: 0; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; overflow: hidden; color: var(--accent-fg); background: transparent; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: width .5s var(--fr-spring), background .35s, color .35s; }
-  .install:hover:not(:disabled) { background: var(--accent-muted); }
-  .install:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .install:disabled:not(.is-busy) { opacity: .45; cursor: not-allowed; }
-  .install-label { transition: opacity .2s, transform .35s var(--fr-out); }
-  .install-ring { position: absolute; width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid var(--fr-line); border-top-color: var(--accent); opacity: 0; transition: opacity .25s; }
-  .install.is-busy { width: 32px; cursor: progress; }
-  .install.is-busy .install-label { opacity: 0; transform: scale(.6); }
-  .install.is-busy .install-ring { opacity: 1; animation: sources-spin .8s linear infinite; }
-  .install.is-done { width: auto; padding: 0 12px; color: var(--color-success); background: color-mix(in srgb, var(--color-success) 15%, transparent); cursor: default; }
-  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  @keyframes sources-spin { to { transform: rotate(360deg); } }
-  @media (max-width: 560px) {
-    .fr-footer { flex-wrap: wrap; }
+  .sources-split {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+    align-items: stretch;
+    gap: 4cqw;
+    padding: 4cqh 0 12px;
+  }
+  .sources-left { min-width: 0; display: flex; flex-direction: column; align-self: center; }
+  .sources-right { min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+  .installed-meta { margin-right: 12px; color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+  .repo-entry { display: flex; align-items: flex-start; gap: 8px; margin-top: 24px; }
+  .repo-field { flex: 1; min-width: 0; }
+  .repo-entry .fr-btn { height: 34px; }
+  .fr-select { position: relative; display: inline-flex; align-items: center; flex: none; color: var(--ep-ink-2); }
+  .fr-select select { appearance: none; max-width: 100%; padding: 0 18px 0 0; border: 0; color: inherit; background: transparent; font: inherit; letter-spacing: inherit; cursor: default; }
+  .fr-select select:hover:not(:disabled) { color: var(--ep-ink-1); }
+  .fr-select select:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; border-radius: 4px; }
+  .fr-select :global(svg) { position: absolute; right: 2px; pointer-events: none; color: var(--ep-ink-3); }
+  .repo-type { max-width: 38%; border-radius: var(--ep-radius-md); color: var(--ep-ink-1); background: var(--ep-hover); font-size: 13px; font-weight: 500; }
+  .repo-type select { height: 34px; padding: 0 28px 0 10px; }
+  .repo-type select:focus-visible { border-radius: inherit; }
+  .repo-type :global(svg) { right: 8px; }
+
+  .sources-left :is(.fr-notice, .fr-error) { margin-top: 14px; }
+
+  .fr-row-copy b { color: var(--ep-ink-2); font-weight: 500; }
+  .repo-refresh { width: 30px; height: 30px; flex: none; justify-content: center; }
+  .repo-refresh.is-refreshing { opacity: 1; }
+  .repo-refresh.is-refreshing :global(svg) { animation: sources-turn 900ms linear infinite; }
+  .sources-nsfw-row { margin-top: 24px; display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+  .sources-nsfw-row strong { display: block; color: var(--ep-ink-1); font-size: 13px; font-weight: 500; line-height: 18px; }
+  .sources-nsfw-row small { display: block; margin-top: 2px; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; }
+  .sources-nsfw-row .fr-switch { margin-top: 2px; }
+
+  .catalog-head { flex: none; display: flex; align-items: baseline; gap: 12px; }
+  .catalog-kinds { margin-right: auto; display: flex; align-items: baseline; gap: 18px; }
+  .catalog-kinds button { display: flex; align-items: center; padding: 0; color: var(--ep-ink-3); font-size: 17px; font-weight: 600; line-height: 22px; letter-spacing: -0.015em; cursor: default; }
+  .catalog-kinds button[aria-pressed="true"] { color: var(--ep-ink-1); }
+  .catalog-kinds button:hover:not(:disabled) { color: var(--ep-ink-1); }
+  .catalog-kinds small { margin-left: 6px; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; line-height: 16px; letter-spacing: normal; font-variant-numeric: tabular-nums; }
+  .install-shown { color: var(--ep-accent) !important; }
+  .extension-search { flex: none; margin-top: 14px; }
+  /* Stands where the list's heading goes: it says what the rows below are. */
+  .language-filter { align-self: flex-start; max-width: 100%; margin: 26px 0 6px; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; }
+  .language-filter select { height: 18px; line-height: 18px; field-sizing: content; }
+  .footer-hint { min-width: 0; color: var(--ep-ink-3); font-size: 12px; line-height: 1.4; }
+
+  .repository-list {
+    flex: 0 1 auto;
+    min-height: 0;
+    margin: 0 -12px;
+    padding: 0 12px 16px;
+    overflow-y: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(black calc(100% - 28px), transparent);
+  }
+  /* The catalog keeps its height, so the search field stays put while the results shrink. */
+  .repository-list.is-loaded { flex-grow: 1; }
+  .extension-search + .repository-list { margin-top: 14px; }
+  .no-match { display: grid; justify-items: start; gap: 8px; }
+  .fr-repo-avatar,
+  .ext-mark {
+    flex: none;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: var(--ep-radius-md);
+    color: var(--ep-ink-1);
+  }
+  .fr-repo-avatar { width: 32px; height: 32px; }
+  .ext-mark { width: 30px; height: 30px; }
+  .fr-repo-avatar img,
+  .ext-mark img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .fr-badge-initials { font-size: 12px; font-weight: 600; line-height: 1; }
+  [data-tone="a"] { --tone: var(--ep-tracker-md); }
+  [data-tone="b"] { --tone: var(--ep-tracker-al); }
+  [data-tone="c"] { --tone: var(--ep-accent-deep); }
+  [data-tone="d"] { --tone: var(--ep-tracker-ol); }
+  [data-tone="e"] { --tone: var(--ep-tracker-kitsu); }
+  [data-tone="f"] { --tone: var(--ep-tracker-mal); }
+  [data-tone="g"] { --tone: var(--ep-tracker-mu); }
+  .fr-repo-avatar,
+  .ext-mark { background: linear-gradient(140deg, color-mix(in oklch, var(--tone) 92%, var(--ep-bg-base)), color-mix(in oklch, var(--tone) 68%, var(--ep-bg-base))); }
+  .nsfw-badge { margin-left: 6px; color: var(--ep-danger); font-size: 11px; font-style: normal; font-weight: 600; }
+
+  .extension { position: relative; overflow: hidden; }
+  .extension::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 2px;
+    width: 0;
+    background: linear-gradient(90deg, transparent, var(--ep-accent));
+    border-radius: 1px;
+  }
+  .extension.is-installing { background: color-mix(in oklch, var(--ep-accent) 6%, transparent); }
+  .extension.is-installing::before { animation: sources-load 1.4s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
+  .extension.is-installed { animation: sources-flash 0.9s ease-out; }
+  .ext-lang { font-variant: all-small-caps; font-synthesis: small-caps; letter-spacing: 0.03em; }
+  .install-state { flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0; color: var(--ep-ink-3); font-size: 13px; line-height: 18px; }
+  .install-state.is-done { gap: 6px; color: var(--ep-ink-2); }
+  .install-state.is-done :global(svg) { color: var(--ep-ok); animation: sources-pop 0.5s cubic-bezier(0.34, 1.8, 0.64, 1); }
+  /* A failed install keeps its place in the row. */
+  .install-retry { gap: 6px; color: var(--ep-danger); cursor: default; }
+  .install-retry:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 4px; border-radius: var(--ep-radius-sm); }
+  /* The whole row installs. */
+  .extension [data-install]::after { content: ""; position: absolute; inset: 0; }
+  .show-more { flex: none; display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 6px; }
+  .show-more:empty { display: none; }
+  .show-more button { padding: 0; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; cursor: default; }
+  .show-more button:hover { color: var(--ep-ink-1); }
+  .show-more button:focus-visible,
+  .catalog-kinds button:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: 4px; }
+  @keyframes sources-load { to { width: 100%; } }
+  @keyframes sources-flash { from { background: color-mix(in oklch, var(--ep-ok) 12%, transparent); } }
+  @keyframes sources-turn { to { transform: rotate(360deg); } }
+  @keyframes sources-pop { from { transform: scale(0); } }
+
+  @container (height < 800px) {
+    .sources-split { padding-top: 12px; }
+    .repo-entry,
+    .sources-nsfw-row { margin-top: 14px; }
+    .extension-search { margin-top: 10px; }
+    .language-filter { margin: 14px 0 4px; }
+  }
+  @container (width < 1140px) {
+    .sources-split { flex: none; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 20px; padding: 8px 0 18px; }
+    .repository-list { overflow: visible; padding-bottom: 0; mask-image: none; }
   }
 </style>

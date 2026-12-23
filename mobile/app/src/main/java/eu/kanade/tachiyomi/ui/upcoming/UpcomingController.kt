@@ -66,11 +66,11 @@ import dev.icerock.moko.resources.compose.stringResource
 import eu.kanade.tachiyomi.core.storage.preference.collectAsState
 import eu.kanade.tachiyomi.data.database.models.isNovel
 import eu.kanade.tachiyomi.domain.manga.models.Manga
+import epigraph.support.showHelpDialog
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.ui.base.controller.BaseComposeController
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.util.compose.LocalBackPress
-import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -120,17 +120,15 @@ class UpcomingController : BaseComposeController() {
             isNovel = { it.isNovel(sourceManager) },
             onMonthChange = { selectedMonth = it },
             onBack = { backPress?.invoke() },
-            onHelp = { context.openInBrowser(HELP_URL) },
+            onHelp = {
+                context.showHelpDialog(MR.strings.upcoming_guide, MR.strings.upcoming_guide_message)
+            },
             onMangaClick = { manga ->
                 manga.id?.let {
                     router.pushController(MangaDetailsController(it).withFadeTransaction())
                 }
             },
         )
-    }
-
-    companion object {
-        private const val HELP_URL = "https://mihon.app/docs/faq/library#why-is-global-update-skipping-entries"
     }
 }
 

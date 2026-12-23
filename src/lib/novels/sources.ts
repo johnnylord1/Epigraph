@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../bridge";
 
 import { TauriNovelRuntimeHostAdapter } from "./runtimeHost";
 import { NovelRuntimeSession } from "./runtimeSession";
@@ -421,4 +421,23 @@ export async function readInstalledNovelChapter(
 
 export async function shutdownInstalledNovelSourcesRuntime(): Promise<void> {
   await runtimeHost.stop().catch(() => {});
+}
+
+/** The public web page of a chapter, for its site comments. Absolute paths pass through; relative ones resolve
+ * against the installed source's site, through the plugin's own resolveUrl when it has one. */
+export async function resolveInstalledNovelChapterUrl(
+  scopeInput: NovelRepositoryScopeInput,
+  sourceId: string,
+  chapterPath: string,
+): Promise<string | null> {
+  const path = chapterPath.trim();
+  if (!path) return null;
+  if (/^https?:\/\//i.test(path)) return path;
+  const source = (await loadTrustedInstalledNovelSources(scopeInput)).find((entry) => entry.pluginId === sourceId);
+  if (!source?.site) return null;
+  const payload = await readPluginPayload(source, scopeInput);
+  return runtimeHost.invoke<typeof payload & { url: string; sourceSite: string; isNovel: boolean }, string>(
+    "source.resolve-url",
+    { ...payload, url: path, sourceSite: source.site, isNovel: false },
+  );
 }

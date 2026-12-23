@@ -574,7 +574,6 @@
     <string name="locale">Język</string>
     <string name="no_chapters_error">Nie znaleziono rozdziałów</string>
     <string name="badges">Plakietki</string>
-    <string name="unofficial_extension_message">Te rozszerzenie nie jest na liście oficjalnych rozszerzeń Tachiyomi.</string>
     <string name="open_log">Otwórz log</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">Nieoficjalne</string>
@@ -726,7 +725,7 @@
     <string name="clear_filters">Wyczyść filtry</string>
     <string name="beta">BETA</string>
     <string name="add_to_">Dodaj do %1$s</string>
-    <string name="webview_is_required">WebView jest wymagane dla Tachiyomi</string>
+    <string name="webview_is_required">WebView jest wymagane dla Epigraph</string>
     <string name="couldnt_download_low_space">Nie można pobrać rozdziałów z powodu małej ilości miejsca na dysku</string>
     <string name="some_extensions_may_not_update">Niektóre rozszerzenia mogą nie być automatycznie aktualizowanie, jeśli zostały zainstalowane poza tą aplikacją</string>
     <string name="auto_update_extensions">Automatycznie aktualizuj rozszerzenia</string>
@@ -807,7 +806,6 @@
     <string name="cutout_behavior_only_applies">Zachowanie obszaru wycięcia dotyczy tylko trybu portretowego przy niektórych typach skali</string>
     <string name="change">Zmień</string>
     <string name="affects_library_grid">Wpływa na okładki siatki w bibliotece</string>
-    <string name="helpful_translation_links">Linki przydatne do tłumaczenia</string>
     <string name="help_translate">Pomóż tłumaczyć</string>
     <string name="keep_both_on_service">Zachowaj oba na %1$s i zamień tylko lokalnie</string>
     <string name="remove_x_from_service_and_add_y">Usuń %1$s z %2$s i dodaj %3$s</string>
@@ -934,7 +932,6 @@
     <string name="select_uninstalled_sources">Wybierz niezainstalowane źródła</string>
     <string name="most_entries">Najwięcej wpisów</string>
     <string name="download_ahead">Pobierz z wyprzedzeniem</string>
-    <string name="learn_why">Dowiedz się dlaczego</string>
     <string name="zoom_double_page_spreads">Przybliż na szerszych stronach</string>
     <string name="update_tracking_scoring_type">Aktualizuj typ punktowania %1$s</string>
     <string name="all_read_manga">Wszystkie przeczytane mangi</string>

@@ -75,7 +75,8 @@ async function waitForSurface(driver, selector, name, blockedSelector = null) {
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
     const ready = await driver.executeScript(
-      "return Boolean(document.querySelector(arguments[0])) && (!arguments[1] || !document.querySelector(arguments[1]))",
+      // Pages stay mounted when hidden, so only a surface that takes up space counts.
+      "return [...document.querySelectorAll(arguments[0])].some((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) && (!arguments[1] || !document.querySelector(arguments[1]))",
       selector,
       blockedSelector,
     );
@@ -86,7 +87,13 @@ async function waitForSurface(driver, selector, name, blockedSelector = null) {
 }
 
 async function assertViewport(driver, surface, viewport) {
+  // A hidden automation window has no keyboard focus yet: its first Tab may only
+  // bring focus into the page, so allow one more Tab before checking where it lands.
   await driver.actions().sendKeys("\uE004").perform();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  if (await driver.executeScript("return document.activeElement === document.body")) {
+    await driver.actions().sendKeys("\uE004").perform();
+  }
   await new Promise((resolve) => setTimeout(resolve, 250));
   const evidence = await driver.executeScript(function collectEvidence() {
     const active = document.activeElement;
@@ -141,8 +148,8 @@ async function main(evidence) {
     await callAudit(driver, "bypassStartupSplash");
 
     const surfaces = [
-      { name: "home", selector: ".home-dashboard, .home-history-view", open: () => driver.executeScript("document.querySelector('.n-sidebar__nav button')?.click()") },
-      { name: "library", selector: ".library-hero", blockedSelector: ".grid-skeleton", open: () => callAudit(driver, "openLibrary") },
+      { name: "home", selector: ".ep-home-root", open: () => driver.executeScript("document.querySelector('.ep-tb__brand')?.click()") },
+      { name: "library", selector: ".library-tools-row, .library-full-empty", blockedSelector: ".grid-skeleton", open: () => callAudit(driver, "openLibrary") },
       { name: "settings", selector: ".settings-page", open: () => callAudit(driver, "openSettings") },
     ];
     const report = [];

@@ -1,4 +1,5 @@
 mod cloudflare_solver;
+mod command_lanes;
 mod compat;
 mod desktop_background;
 mod discord_cover;
@@ -7,6 +8,8 @@ mod library_share;
 mod library_sqlite;
 mod migration_journal;
 mod offline_chapter;
+mod reader_comments_count;
+mod reader_comments_webview;
 mod renderer_recovery;
 mod restore_commands;
 mod session_control;
@@ -21,6 +24,7 @@ pub mod syncd;
 mod syncd_desktop;
 mod syncd_replication;
 mod syncd_sidecar;
+mod v4_desktop_outbox;
 mod v4_desktop_sync;
 
 pub use compat::{migrate_legacy_core_storage, migrate_legacy_storage, promote_legacy_environment};
@@ -78,6 +82,14 @@ use windows_sys::Win32::{
 struct TrackerOAuthCallbackPayload {
     url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+/// Names the login window, so closing a replaced one never ends the login that replaced it.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrackerOAuthWindowStatePayload {
+    open: bool,
     session_id: Option<String>,
 }
 
@@ -290,9 +302,18 @@ struct AutomationLaunchOverrides {
 #[derive(Serialize)]
 pub struct StorageInfo {
     manga_bytes: u64,
+    largest_downloads: Vec<DownloadedWorkUsage>,
     total_bytes: u64,
     free_bytes: u64,
     path: String,
+}
+
+#[derive(Serialize)]
+struct DownloadedWorkUsage {
+    source: String,
+    title: String,
+    bytes: u64,
+    chapters: usize,
 }
 
 #[derive(Serialize)]
@@ -721,11 +742,116 @@ fn local_flaresolverr_logs_dir() -> PathBuf {
     local_flaresolverr_tools_dir().join("logs")
 }
 
-fn app_logs_dir() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
+/// The server of a local profile writes its log next to that profile's data.
+fn app_logs_dir(profile_id: Option<&str>) -> Result<PathBuf, String> {
+    let profile_key = match profile_id {
+        Some(id) => local_server_profile_key_from_id(Some(id))
+            .ok_or_else(|| "Invalid profile id.".to_string())?,
+        None => "main".to_string(),
+    };
+    Ok(local_server_root_for_profile_key(&profile_key).join("logs"))
+}
+
+const APP_LOG_TAIL_BYTES: u64 = 64 * 1024;
+const APP_LOG_TAIL_LINES: usize = 4;
+const APP_LOG_MESSAGE_CHARS: usize = 160;
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+struct AppLogLine {
+    time: String,
+    level: String,
+    message: String,
+}
+
+/// `2026-12-16 16:56:33.609 [worker-8] INFO  some.Logger - message`; stack trace lines are skipped.
+fn parse_app_log_line(line: &str) -> Option<AppLogLine> {
+    let (stamp, rest) = line.split_once(" [")?;
+    let (_, clock) = stamp.split_once(' ')?;
+    let time = clock.split('.').next()?;
+    if time.len() != 8 || !time.chars().all(|ch| ch.is_ascii_digit() || ch == ':') {
+        return None;
+    }
+    let (_, rest) = rest.split_once("] ")?;
+    let (level, rest) = rest.trim_start().split_once(' ')?;
+    if !matches!(level, "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR") {
+        return None;
+    }
+    let (_, message) = rest.split_once(" - ")?;
+    let message = suwayomi_runtime::sanitize_log_line(message.trim(), &[]);
+    if message.is_empty() {
+        return None;
+    }
+    Some(AppLogLine {
+        time: time.to_string(),
+        level: level.to_string(),
+        message: message.chars().take(APP_LOG_MESSAGE_CHARS).collect(),
+    })
+}
+
+fn read_app_log_tail_from(path: &Path) -> std::io::Result<Vec<AppLogLine>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let length = file.metadata()?.len();
+    file.seek(SeekFrom::Start(length.saturating_sub(APP_LOG_TAIL_BYTES)))?;
+    let mut bytes = Vec::new();
+    file.take(APP_LOG_TAIL_BYTES).read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines: Vec<AppLogLine> = text
+        .lines()
+        .rev()
+        .filter_map(parse_app_log_line)
+        .take(APP_LOG_TAIL_LINES)
+        .collect();
+    lines.reverse();
+    Ok(lines)
+}
+
+fn webview2_argument_present(arguments: &str, argument: &str) -> bool {
+    arguments.split_whitespace().any(|part| part == argument)
+}
+
+fn append_webview2_browser_argument(arguments: &str, argument: &str) -> String {
+    if webview2_argument_present(arguments, argument) {
+        return arguments.to_string();
+    }
+    if arguments.is_empty() {
+        argument.to_string()
+    } else {
+        format!("{arguments} {argument}")
+    }
+}
+
+/// `APPDATA` first: an automated or development run points it at its own folder.
+#[cfg(windows)]
+fn gpu_acceleration_config_dir() -> Option<PathBuf> {
+    std::env::var_os("APPDATA")
         .map(PathBuf::from)
-        .unwrap_or_else(|| dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")));
-    base.join("Epigraph").join("logs")
+        .or_else(dirs::config_dir)
+}
+
+fn gpu_acceleration_settings_path(config_dir: &Path) -> PathBuf {
+    config_dir
+        .join("dev.epigraph.app")
+        .join("gpu-acceleration.json")
+}
+
+fn read_gpu_acceleration_preference(path: &Path) -> bool {
+    fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<bool>(&bytes).ok())
+        .unwrap_or(true)
+}
+
+fn write_gpu_acceleration_preference(path: &Path, enabled: bool) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "GPU acceleration config path has no parent directory".to_string())?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("Unable to create GPU acceleration config directory: {error}"))?;
+    let contents = serde_json::to_vec(&enabled)
+        .map_err(|error| format!("Unable to encode GPU acceleration preference: {error}"))?;
+    fs::write(path, contents)
+        .map_err(|error| format!("Unable to save GPU acceleration preference: {error}"))
 }
 
 #[cfg(all(debug_assertions, windows))]
@@ -743,18 +869,29 @@ fn ensure_dev_webview2_debug_port() {
         return;
     }
 
-    if existing.trim().is_empty() {
-        existing = CDP_FLAG.to_string();
-    } else {
-        existing.push(' ');
-        existing.push_str(CDP_FLAG);
-    }
-
+    existing = append_webview2_browser_argument(&existing, CDP_FLAG);
     std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", existing);
 }
 
 #[cfg(not(all(debug_assertions, windows)))]
 fn ensure_dev_webview2_debug_port() {}
+
+#[cfg(windows)]
+fn ensure_webview2_gpu_acceleration() {
+    let Some(config_dir) = gpu_acceleration_config_dir() else {
+        return;
+    };
+    let path = gpu_acceleration_settings_path(&config_dir);
+    if read_gpu_acceleration_preference(&path) {
+        return;
+    }
+    let existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
+    let arguments = append_webview2_browser_argument(&existing, "--disable-gpu");
+    std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", arguments);
+}
+
+#[cfg(not(windows))]
+fn ensure_webview2_gpu_acceleration() {}
 
 fn ensure_process_rustls_crypto_provider() {
     static INSTALL_ONCE: Once = Once::new();
@@ -1416,9 +1553,20 @@ fn open_flaresolverr_local_logs() -> Result<(), String> {
     Ok(())
 }
 
+/// The last lines the profile's server wrote; empty when it has no log yet.
 #[tauri::command]
-fn open_app_logs() -> Result<(), String> {
-    let logs_dir = app_logs_dir();
+async fn read_app_log_tail(profile_id: Option<String>) -> Result<Vec<AppLogLine>, String> {
+    let path = app_logs_dir(profile_id.as_deref())?.join("application.log");
+    match read_app_log_tail_from(&path) {
+        Ok(lines) => Ok(lines),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[tauri::command]
+fn open_app_logs(profile_id: Option<String>) -> Result<(), String> {
+    let logs_dir = app_logs_dir(profile_id.as_deref())?;
     if !logs_dir.exists() {
         return Err("Logs unavailable".to_string());
     }
@@ -1537,6 +1685,11 @@ async fn open_tracker_oauth_window(
 
             let nav_handle = handle.clone();
             let nav_label = label.clone();
+            let window_state = |open| TrackerOAuthWindowStatePayload {
+                open,
+                session_id: session_id.clone(),
+            };
+            let (opened, closed) = (window_state(true), window_state(false));
             let window = tauri::WebviewWindowBuilder::new(
                 &handle,
                 &label,
@@ -1579,12 +1732,12 @@ async fn open_tracker_oauth_window(
             let app_handle = handle.clone();
             window.on_window_event(move |event| {
                 if matches!(event, WindowEvent::Destroyed) {
-                    let _ = app_handle.emit("tracker-oauth-window-state", false);
+                    let _ = app_handle.emit("tracker-oauth-window-state", closed.clone());
                 }
             });
 
             handle
-                .emit("tracker-oauth-window-state", true)
+                .emit("tracker-oauth-window-state", opened)
                 .map_err(|e| e.to_string())
         })();
 
@@ -2457,6 +2610,28 @@ mod tests {
         let _ = fs::remove_file(&outside);
     }
 
+    #[test]
+    fn revealing_a_book_file_stays_inside_the_managed_root() {
+        let root =
+            std::env::temp_dir().join(format!("epigraph-book-reveal-{}", uuid::Uuid::new_v4()));
+        let managed = root.join("epub").join("book.epub");
+        let outside =
+            std::env::temp_dir().join(format!("epigraph-reveal-outside-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(managed.parent().unwrap()).unwrap();
+        fs::write(&managed, b"managed").unwrap();
+        fs::write(&outside, b"outside").unwrap();
+
+        let resolved = managed_book_file(&root, &managed).unwrap();
+        assert!(resolved.ends_with(Path::new("epub").join("book.epub")));
+        assert!(managed_book_file(&root, &outside).is_err());
+        assert!(managed_book_file(&root, &root.join("epub")).is_err());
+        assert!(managed_book_file(&root, &root.join("epub").join("..").join("..").join(outside.file_name().unwrap())).is_err());
+        assert!(managed_book_file(&root, &root.join("missing.epub")).is_err());
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_file(&outside);
+    }
+
     fn encode_book_asset_uri(path: &Path) -> String {
         format!(
             "http://book.localhost/{}",
@@ -2982,6 +3157,38 @@ server.maxSourcesInParallel = 6
     }
 
     #[test]
+    fn app_logs_live_next_to_the_profile_data() {
+        let main_logs = local_server_profile_root(LocalServerProfile::Main).join("logs");
+        assert_eq!(app_logs_dir(None).unwrap(), main_logs);
+        assert_eq!(app_logs_dir(Some("main")).unwrap(), main_logs);
+        assert!(app_logs_dir(Some("..\\other")).is_err());
+    }
+
+    #[test]
+    fn app_log_tail_keeps_the_last_entries_without_stack_traces_or_secrets() {
+        let dir = crate::syncd::test_dir::tempdir().unwrap();
+        let path = dir.path().join("application.log");
+        std::fs::write(
+            &path,
+            "2026-12-16 16:56:31.000 [main] INFO  a.Server - one\n\
+             2026-12-16 16:56:32.000 [main] INFO  a.Server - two\n\
+             2026-12-16 16:56:33.609 [worker-8] ERROR a.Log - Failed token=abc done\n\
+             \tat java.base/java.net.Socket.connect(Unknown Source)\n\
+             \t... 6 common frames omitted\n\
+             2026-12-16 16:56:34.000 [main] WARN  a.Server - four\n\
+             2026-12-16 16:56:35.000 [main] DEBUG a.Server - five\n",
+        )
+        .unwrap();
+
+        let lines = read_app_log_tail_from(&path).unwrap();
+
+        let messages: Vec<&str> = lines.iter().map(|line| line.message.as_str()).collect();
+        assert_eq!(messages, ["two", "Failed token=<redacted> done", "four", "five"]);
+        assert_eq!(lines[1].time, "16:56:33");
+        assert_eq!(lines[1].level, "ERROR");
+    }
+
+    #[test]
     fn reset_local_profile_data_resolves_builtin_profiles() {
         let main_root = reset_local_profile_root("main").unwrap();
         let test_root = reset_local_profile_root("test").unwrap();
@@ -3194,6 +3401,48 @@ server.maxSourcesInParallel = 6
             automation_local_server_root(&local, LocalServerProfile::Test),
             PathBuf::from(r"C:\Temp\EpigraphHost\LocalServerTest")
         );
+    }
+
+    #[test]
+    fn webview2_argument_builder_preserves_existing_values_and_appends_once() {
+        assert_eq!(
+            append_webview2_browser_argument(
+                "--enable-logging --test-type=webdriver",
+                "--disable-gpu"
+            ),
+            "--enable-logging --test-type=webdriver --disable-gpu"
+        );
+        assert_eq!(
+            append_webview2_browser_argument("--disable-gpu --enable-logging", "--disable-gpu"),
+            "--disable-gpu --enable-logging"
+        );
+        assert_eq!(
+            append_webview2_browser_argument("", "--disable-gpu"),
+            "--disable-gpu"
+        );
+    }
+
+    #[test]
+    fn gpu_acceleration_preference_defaults_on_and_reads_only_boolean_json() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = gpu_acceleration_settings_path(temp.path());
+        assert_eq!(
+            path,
+            temp.path()
+                .join("dev.epigraph.app")
+                .join("gpu-acceleration.json")
+        );
+        assert!(read_gpu_acceleration_preference(&path));
+
+        write_gpu_acceleration_preference(&path, false).unwrap();
+        assert!(!read_gpu_acceleration_preference(&path));
+        write_gpu_acceleration_preference(&path, true).unwrap();
+        assert!(read_gpu_acceleration_preference(&path));
+
+        fs::write(&path, b"not-json").unwrap();
+        assert!(read_gpu_acceleration_preference(&path));
+        fs::write(&path, b"\"false\"").unwrap();
+        assert!(read_gpu_acceleration_preference(&path));
     }
 
     #[cfg(all(debug_assertions, windows))]
@@ -3667,21 +3916,98 @@ pub(crate) fn write_book_bytes_atomic(dest_path: &Path, bytes: &[u8]) -> Result<
     result
 }
 
+/// Writes a book file or cover. A restored one (`restore-<sha256>`) whose exact bytes are already in
+/// the folder keeps that file, so restoring on the same computer does not double the books on disk.
+fn write_managed_book_file(
+    dir: &Path,
+    book_id: &str,
+    ext: &str,
+    bytes: &[u8],
+) -> Result<PathBuf, String> {
+    let dest_path = dir.join(validated_book_filename(book_id, ext)?);
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    if book_id.trim().starts_with("restore-") {
+        if let Some(existing) = identical_book_file(dir, &dest_path, ext, bytes) {
+            return Ok(existing);
+        }
+    }
+    write_book_bytes_atomic(&dest_path, bytes)?;
+    Ok(dest_path)
+}
+
+/// The file in `dir` with this extension and these exact bytes, `preferred` first. Files that cannot
+/// be read are passed over: the caller then writes its own copy.
+fn identical_book_file(dir: &Path, preferred: &Path, ext: &str, bytes: &[u8]) -> Option<PathBuf> {
+    let same = |path: &Path| {
+        fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() == bytes.len() as u64)
+            && fs::read(path).is_ok_and(|existing| existing == bytes)
+    };
+    if same(preferred) {
+        return Some(preferred.to_path_buf());
+    }
+    fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.extension()
+                .and_then(|value| value.to_str())
+                .is_some_and(|value| value.eq_ignore_ascii_case(ext))
+                && same(path)
+        })
+}
+
+#[cfg(test)]
+mod managed_book_file_tests {
+    use super::*;
+
+    #[test]
+    fn a_restored_file_reuses_the_identical_one_already_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("epubs");
+        let imported = write_managed_book_file(&folder, "epub-abc", "epub", b"same book").unwrap();
+        let restored = write_managed_book_file(&folder, "restore-abc", "epub", b"same book").unwrap();
+        assert_eq!(restored, imported);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+
+        // Same length, other bytes; and the same bytes under another format are another file.
+        let other = write_managed_book_file(&folder, "restore-def", "epub", b"else book").unwrap();
+        assert_ne!(other, imported);
+        let pdf = write_managed_book_file(&folder, "restore-abc", "pdf", b"same book").unwrap();
+        assert_ne!(pdf, imported);
+        assert_eq!(
+            write_managed_book_file(&folder, "restore-def", "epub", b"else book").unwrap(),
+            other
+        );
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn a_damaged_restored_file_is_written_again_and_imports_keep_their_own_name() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("restore-abc.epub"), b"torn").unwrap();
+        let restored =
+            write_managed_book_file(dir.path(), "restore-abc", "epub", b"whole book").unwrap();
+        assert_eq!(fs::read(&restored).unwrap(), b"whole book");
+        let imported =
+            write_managed_book_file(dir.path(), "epub-abc", "epub", b"whole book").unwrap();
+        assert!(imported.ends_with("epub-abc.epub"));
+        assert!(write_managed_book_file(dir.path(), "restore-../x", "epub", b"x").is_err());
+    }
+}
+
 #[tauri::command]
 fn write_book_cover(book_id: String, bytes_base64: String, ext: String) -> Result<String, String> {
     let ext = ext.trim().trim_matches('.').to_ascii_lowercase();
     if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif") {
         return Err("Unsupported book cover format.".to_string());
     }
-    let filename = validated_book_filename(&book_id, &ext)?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(bytes_base64)
         .map_err(|e| e.to_string())?;
     validate_book_cover_bytes(&bytes, &ext)?;
-    let dest_dir = books_data_dir().join("covers");
-    std::fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
-    let dest_path = dest_dir.join(filename);
-    write_book_bytes_atomic(&dest_path, &bytes)?;
+    let dest_path =
+        write_managed_book_file(&books_data_dir().join("covers"), &book_id, &ext, &bytes)?;
     Ok(dest_path.to_string_lossy().to_string())
 }
 
@@ -3712,14 +4038,11 @@ fn write_book_asset(book_id: String, bytes_base64: String, ext: String) -> Resul
         _ => return Err("Only EPUB and PDF book assets are supported.".to_string()),
     };
 
-    let filename = validated_book_filename(&book_id, &ext)?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(bytes_base64)
         .map_err(|e| e.to_string())?;
-    let dest_dir = books_data_dir().join(folder);
-    std::fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
-    let dest_path = dest_dir.join(filename);
-    write_book_bytes_atomic(&dest_path, &bytes)?;
+    let dest_path =
+        write_managed_book_file(&books_data_dir().join(folder), &book_id, &ext, &bytes)?;
     Ok(dest_path.to_string_lossy().to_string())
 }
 
@@ -3737,6 +4060,49 @@ fn remove_book_assets(
         remove_managed_book_asset(&root, &candidate)?;
     }
     Ok(())
+}
+
+/// Opens the system file manager with the book's file selected. Only files inside the managed
+/// books directory qualify, so a tampered library entry cannot point the shell elsewhere.
+#[tauri::command]
+fn reveal_book_file(asset_path: String) -> Result<(), String> {
+    let file = managed_book_file(&books_data_dir(), Path::new(asset_path.trim()))?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{}\"", strip_unc(file).display()))
+            .spawn()
+            .map_err(|err| err.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg("-R")
+            .arg(file)
+            .spawn()
+            .map_err(|err| err.to_string())?;
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        let folder = file.parent().map(Path::to_path_buf).unwrap_or(file);
+        Command::new("xdg-open")
+            .arg(folder)
+            .spawn()
+            .map_err(|err| err.to_string())?;
+    }
+    Ok(())
+}
+
+fn managed_book_file(root: &Path, candidate: &Path) -> Result<PathBuf, String> {
+    let canonical_root = fs::canonicalize(root)
+        .map_err(|_| "Managed books directory is unavailable.".to_string())?;
+    let canonical_candidate =
+        fs::canonicalize(candidate).map_err(|_| "Book file no longer exists.".to_string())?;
+    if !canonical_candidate.starts_with(&canonical_root) || !canonical_candidate.is_file() {
+        return Err("Refusing to show a file outside the managed books directory.".to_string());
+    }
+    Ok(canonical_candidate)
 }
 
 fn remove_managed_book_asset(root: &Path, candidate: &Path) -> Result<(), String> {
@@ -3805,23 +4171,18 @@ fn resolve_downloads_path_for_profile(downloads_path: &str, profile_id: Option<&
 }
 
 #[tauri::command]
-fn get_storage_info(
+async fn get_storage_info(
     downloads_path: String,
     profile_id: Option<String>,
 ) -> Result<StorageInfo, String> {
     let path = resolve_downloads_path_for_profile(&downloads_path, profile_id.as_deref());
+    tauri::async_runtime::spawn_blocking(move || storage_info_for_path(path))
+        .await
+        .map_err(|error| error.to_string())?
+}
 
-    let manga_bytes = if path.exists() {
-        WalkDir::new(&path)
-            .into_iter()
-            .filter_map(|e| e.ok())
-            .filter_map(|e| e.metadata().ok())
-            .filter(|m| m.is_file())
-            .map(|m| m.len())
-            .sum()
-    } else {
-        0
-    };
+fn storage_info_for_path(path: PathBuf) -> Result<StorageInfo, String> {
+    let (manga_bytes, largest_downloads) = measure_download_storage(&path);
 
     let stat_path = if path.exists() {
         path.clone()
@@ -3838,10 +4199,76 @@ fn get_storage_info(
 
     Ok(StorageInfo {
         manga_bytes,
+        largest_downloads,
         total_bytes: disk.total_space(),
         free_bytes: disk.available_space(),
         path: path.to_string_lossy().into_owned(),
     })
+}
+
+fn measure_download_storage(path: &std::path::Path) -> (u64, Vec<DownloadedWorkUsage>) {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let mut total = 0_u64;
+    let mut works = BTreeMap::<(String, String), (u64, BTreeSet<std::ffi::OsString>)>::new();
+    for entry in WalkDir::new(path).follow_links(false).into_iter().filter_map(Result::ok) {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let Ok(metadata) = entry.metadata() else { continue };
+        let bytes = metadata.len();
+        total = total.saturating_add(bytes);
+
+        let Ok(relative) = entry.path().strip_prefix(path) else { continue };
+        let mut names = relative.iter();
+        let (Some("mangas"), Some(source), Some(title), Some(chapter)) = (
+            names.next().and_then(|name| name.to_str()),
+            names.next().and_then(|name| name.to_str()),
+            names.next().and_then(|name| name.to_str()),
+            names.next(),
+        ) else { continue };
+        let chapter_path = std::path::Path::new(chapter);
+        if names.next().is_none() && !chapter_path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("cbz")) {
+            continue;
+        }
+        if chapter.to_string_lossy().ends_with("_tmp") {
+            continue;
+        }
+
+        let (size, chapters) = works.entry((source.to_owned(), title.to_owned())).or_default();
+        *size = size.saturating_add(bytes);
+        chapters.insert(chapter.to_owned());
+    }
+
+    let mut works: Vec<_> = works.into_iter().map(|((source, title), (bytes, chapters))| {
+        DownloadedWorkUsage { source, title, bytes, chapters: chapters.len() }
+    }).collect();
+    works.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(a.title.cmp(&b.title)).then(a.source.cmp(&b.source)));
+    works.truncate(8);
+    (total, works)
+}
+
+#[cfg(test)]
+#[test]
+fn ranks_downloaded_works_by_bytes_and_counts_chapters_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    for (name, bytes) in [
+        ("mangas/Source/First/Chapter 1/1.png", 12),
+        ("mangas/Source/First/Chapter 1/2.png", 14),
+        ("mangas/Source/First/Chapter 2.cbz", 20),
+        ("mangas/Source/Second/Chapter 1.cbz", 30),
+        ("cache/outside.bin", 11),
+    ] {
+        let file = root.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, vec![0; bytes]).unwrap();
+    }
+    let (total, works) = measure_download_storage(root);
+    assert_eq!(total, 87);
+    assert_eq!(works.len(), 2);
+    assert_eq!((works[0].title.as_str(), works[0].bytes, works[0].chapters), ("First", 46, 2));
+    assert_eq!((works[1].title.as_str(), works[1].bytes, works[1].chapters), ("Second", 30, 1));
 }
 
 /// Returns the resolved default downloads path for the current platform/profile.
@@ -3914,6 +4341,10 @@ fn find_downloaded_chapter_archive(
     }
 
     let chapter_key = download_name_key(chapter_name);
+    if chapter_key.is_empty() {
+        return Ok(None);
+    }
+    let exact_stem = suwayomi_safe_filename(chapter_name).to_lowercase();
     let scanlator_key = scanlator
         .map(download_name_key)
         .filter(|value| !value.is_empty());
@@ -3936,17 +4367,36 @@ fn find_downloaded_chapter_archive(
             .and_then(|value| value.to_str())
             .unwrap_or_default();
         let stem_key = download_name_key(stem);
-        let score = if stem_key == chapter_key {
-            2
-        } else if stem_key.ends_with(&chapter_key)
-            && scanlator_key
-                .as_ref()
-                .map(|value| stem_key.starts_with(value))
-                .unwrap_or(true)
-        {
-            3
-        } else {
-            0
+        let Some(prefix) = stem_key.strip_suffix(&chapter_key) else {
+            continue;
+        };
+        let has_delimited_suffix = || {
+            stem.char_indices().any(|(index, separator)| {
+                if separator.is_alphanumeric() {
+                    return false;
+                }
+                let suffix = &stem[index + separator.len_utf8()..];
+                // A decimal separator in a chapter number does not introduce a new name.
+                if matches!(separator, '.' | ',')
+                    && stem[..index].ends_with(|ch: char| ch.is_ascii_digit())
+                    && suffix.starts_with(|ch: char| ch.is_ascii_digit())
+                {
+                    return false;
+                }
+                download_name_key(suffix) == chapter_key
+            })
+        };
+        // A requested scanlator identifies an edition; otherwise prefer the unprefixed name.
+        let score = match scanlator_key.as_deref() {
+            Some(group)
+                if prefix == group || (prefix.starts_with(group) && has_delimited_suffix()) =>
+            {
+                4
+            }
+            _ if stem.to_lowercase() == exact_stem => 3,
+            _ if prefix.is_empty() => 2,
+            None if has_delimited_suffix() => 1,
+            _ => 0,
         };
         if score > best_match.as_ref().map(|(best, _)| *best).unwrap_or(0) {
             best_match = Some((score, path));
@@ -4698,91 +5148,293 @@ fn resolve_existing_prefix(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// What a downloads move would copy: the resolved roots and the download folders present in `src`.
-/// `None` when there is nothing to move (no source, or the same folder spelled differently). A destination
-/// inside a folder being moved is refused: the copy would walk into itself and the removal would then
-/// delete the copy.
+/// A complete inventory before touching the destination. Paths here are relative to the
+/// downloads roots (including the managed top-level folder).
+struct DownloadMoveEntry {
+    relative: PathBuf,
+    source: Option<PathBuf>,
+}
+
+struct DownloadMovePlan {
+    destination: PathBuf,
+    entries: Vec<DownloadMoveEntry>,
+}
+
+fn download_move_io(relative: &Path, error: impl std::fmt::Display) -> String {
+    format!("DOWNLOADS_MOVE_IO: {}: {error}", relative.display())
+}
+
+fn download_move_conflict(relative: &Path) -> String {
+    format!("DOWNLOADS_MOVE_CONFLICT: {}", relative.display())
+}
+
+fn download_move_is_directory(path: &Path, relative: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => Ok(true),
+        Ok(_) => Err(download_move_conflict(relative)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(download_move_io(relative, error)),
+    }
+}
+
+fn download_move_same_contents(left: &Path, right: &Path) -> std::io::Result<bool> {
+    use std::io::{BufRead, BufReader};
+
+    let (left, right) = (fs::File::open(left)?, fs::File::open(right)?);
+    if left.metadata()?.len() != right.metadata()?.len() {
+        return Ok(false);
+    }
+
+    let (mut left, mut right) = (BufReader::new(left), BufReader::new(right));
+    loop {
+        let (a, b) = (left.fill_buf()?, right.fill_buf()?);
+        let common = a.len().min(b.len());
+        if common == 0 {
+            return Ok(a.is_empty() && b.is_empty());
+        }
+        if a[..common] != b[..common] {
+            return Ok(false);
+        }
+        left.consume(common);
+        right.consume(common);
+    }
+}
+
+/// Missing targets can be populated. An existing target can only be reused when its contents
+/// are identical, so a retry after an interrupted publication can start where it left off.
+fn download_move_target_matches(
+    source: &Path,
+    target: &Path,
+    relative: &Path,
+) -> Result<bool, String> {
+    match fs::symlink_metadata(target) {
+        Ok(metadata) if metadata.is_file() => {
+            if download_move_same_contents(source, target)
+                .map_err(|error| download_move_io(relative, error))?
+            {
+                Ok(true)
+            } else {
+                Err(download_move_conflict(relative))
+            }
+        }
+        Ok(_) => Err(download_move_conflict(relative)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(download_move_io(relative, error)),
+    }
+}
+
+fn inventory_download_tree<E: std::fmt::Display>(
+    root: &Path,
+    folder: &Path,
+    walk: impl IntoIterator<Item = Result<walkdir::DirEntry, E>>,
+    entries: &mut Vec<DownloadMoveEntry>,
+) -> Result<(), String> {
+    for entry in walk {
+        let entry = entry.map_err(|error| download_move_io(folder, error))?;
+        let relative = entry
+            .path()
+            .strip_prefix(root)
+            .map_err(|error| download_move_io(folder, error))?
+            .to_path_buf();
+        let kind = entry.file_type();
+        let source = if kind.is_file() {
+            Some(entry.into_path())
+        } else if kind.is_dir() {
+            None
+        } else {
+            return Err(format!(
+                "DOWNLOADS_MOVE_UNSUPPORTED: {}",
+                relative.display()
+            ));
+        };
+        entries.push(DownloadMoveEntry { relative, source });
+    }
+    Ok(())
+}
+
+enum DownloadMovePhase {
+    Preflight,
+    Copy,
+}
+
 fn plan_download_move(
     src: &Path,
     dst: &Path,
-) -> Result<Option<(PathBuf, PathBuf, Vec<&'static str>)>, String> {
-    if !src.is_dir() {
-        return Ok(None);
+    phase: DownloadMovePhase,
+) -> Result<Option<DownloadMovePlan>, String> {
+    match fs::metadata(src) {
+        Ok(metadata) if metadata.is_dir() => {}
+        // An absent root need not block the explicit switch-without-copy option.
+        // On Copy, absence is not evidence that there were no chapters to transfer.
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound
+                && matches!(phase, DownloadMovePhase::Preflight) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(download_move_io(Path::new("source"), error)),
+        Ok(_) => return Err(download_move_conflict(Path::new("source"))),
     }
     let src = resolve_existing_prefix(src)?;
     let dst = resolve_existing_prefix(dst)?;
     if src == dst {
         return Ok(None);
     }
-    let folders: Vec<&'static str> = SUWAYOMI_DOWNLOAD_FOLDERS
-        .into_iter()
-        .filter(|folder| src.join(folder).is_dir())
-        .collect();
-    for folder in &folders {
+
+    let mut entries = Vec::new();
+    for folder in SUWAYOMI_DOWNLOAD_FOLDERS.map(Path::new) {
         let from = src.join(folder);
         let to = dst.join(folder);
+        if !download_move_is_directory(&from, folder)? {
+            continue;
+        }
         if to.starts_with(&from) || from.starts_with(&to) {
             return Err("DOWNLOADS_PATH_NESTED".to_string());
         }
+        inventory_download_tree(&src, folder, WalkDir::new(from), &mut entries)?;
     }
-    Ok(Some((src, dst, folders)))
+    if entries.is_empty() {
+        return Ok(None);
+    }
+
+    for entry in &entries {
+        let target = dst.join(&entry.relative);
+        if let Some(source) = &entry.source {
+            download_move_target_matches(source, &target, &entry.relative)?;
+        } else {
+            download_move_is_directory(&target, &entry.relative)?;
+        }
+    }
+    Ok(Some(DownloadMovePlan {
+        destination: dst,
+        entries,
+    }))
 }
 
-/// Moves Suwayomi's download folders from `src` into `dst`, reporting `(done, total, current)` per file.
-/// Each folder is removed only after all of its files were copied.
+fn stage_download_file(
+    source: &Path,
+    relative: &Path,
+    stage: &Path,
+) -> Result<tempfile::TempPath, String> {
+    let stage_copy = || -> std::io::Result<tempfile::TempPath> {
+        let mut source = fs::File::open(source)?;
+        let before = source.metadata()?;
+        let mut staged = tempfile::NamedTempFile::new_in(stage)?;
+        let copied = std::io::copy(&mut source, staged.as_file_mut())?;
+        let after = source.metadata()?;
+        if copied != before.len()
+            || after.len() != before.len()
+            || before.modified().ok() != after.modified().ok()
+        {
+            return Err(std::io::Error::other("source changed during the copy"));
+        }
+        staged.as_file().sync_all()?;
+        Ok(staged.into_temp_path())
+    };
+    stage_copy().map_err(|error| download_move_io(relative, error))
+}
+
+fn publish_download_file(
+    staged: tempfile::TempPath,
+    target: &Path,
+    relative: &Path,
+) -> Result<(), String> {
+    if let Err(error) = staged.persist_noclobber(target) {
+        // Files can appear after planning. Never replace one, even in that window.
+        if !download_move_target_matches(error.path.as_ref(), target, relative)? {
+            return Err(download_move_io(relative, error.error));
+        }
+    }
+    Ok(())
+}
+
+/// Copies both managed trees before publishing anything. Publication never replaces an existing
+/// file. A failed or interrupted publication may leave completed copies, but it cannot remove the
+/// originals. Source cleanup belongs to an explicit, later operation.
 fn move_download_folders(
     src: &Path,
     dst: &Path,
     mut on_progress: impl FnMut(u64, u64, &str),
 ) -> Result<(), String> {
-    let Some((src, dst, folders)) = plan_download_move(src, dst)? else {
+    let Some(plan) = plan_download_move(src, dst, DownloadMovePhase::Copy)? else {
         return Ok(());
     };
-
-    let total: u64 = folders
+    let total = plan
+        .entries
         .iter()
-        .flat_map(|folder| {
-            WalkDir::new(src.join(folder))
-                .into_iter()
-                .filter_map(|e| e.ok())
-        })
-        .filter(|e| e.file_type().is_file())
+        .filter(|entry| entry.source.is_some())
         .count() as u64;
     on_progress(0, total, "");
 
-    let mut done: u64 = 0;
-    for folder in &folders {
-        let from = src.join(folder);
-        let to = dst.join(folder);
-        for entry in WalkDir::new(&from).into_iter().filter_map(|e| e.ok()) {
-            let rel = entry
-                .path()
-                .strip_prefix(&from)
-                .map_err(|e| e.to_string())?;
-            let target = to.join(rel);
-            if entry.file_type().is_dir() {
-                fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+    // Staging lives on the destination filesystem so publishing does not need a copy fallback.
+    let dest_label = Path::new("destination");
+    fs::create_dir_all(&plan.destination).map_err(|error| download_move_io(dest_label, error))?;
+    let stage = tempfile::Builder::new()
+        .prefix(".epigraph-downloads-")
+        .tempdir_in(&plan.destination)
+        .map_err(|error| download_move_io(dest_label, error))?;
+    let mut staged_files = Vec::with_capacity(plan.entries.len());
+    for entry in &plan.entries {
+        let target = plan.destination.join(&entry.relative);
+        let staged = if let Some(source) = &entry.source {
+            if download_move_target_matches(source, &target, &entry.relative)? {
+                None
             } else {
-                if let Some(parent) = target.parent() {
-                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                Some(stage_download_file(source, &entry.relative, stage.path())?)
+            }
+        } else {
+            download_move_is_directory(&target, &entry.relative)?;
+            None
+        };
+        staged_files.push(staged);
+    }
+
+    let mut done = 0;
+    for (entry, staged) in plan.entries.iter().zip(staged_files) {
+        let target = plan.destination.join(&entry.relative);
+        if let Some(source) = &entry.source {
+            if let Some(staged) = staged {
+                publish_download_file(staged, &target, &entry.relative)?;
+            } else if !download_move_target_matches(source, &target, &entry.relative)? {
+                return Err(download_move_conflict(&entry.relative));
+            }
+            done += 1;
+            on_progress(done, total, &entry.relative.to_string_lossy());
+        } else if !download_move_is_directory(&target, &entry.relative)? {
+            fs::create_dir(&target).or_else(|error| {
+                if error.kind() == std::io::ErrorKind::AlreadyExists
+                    && download_move_is_directory(&target, &entry.relative)?
+                {
+                    Ok(())
+                } else {
+                    Err(download_move_io(&entry.relative, error))
                 }
-                fs::copy(entry.path(), &target).map_err(|e| e.to_string())?;
-                done += 1;
-                on_progress(done, total, &Path::new(folder).join(rel).to_string_lossy());
+            })?;
+        }
+    }
+    // A download may have completed while files were staged. Recheck contents
+    // and refuse the path switch if any newly visible file is still missing.
+    if let Some(latest) = plan_download_move(src, dst, DownloadMovePhase::Copy)? {
+        for entry in latest.entries {
+            if entry.source.is_some() && !latest.destination.join(&entry.relative).is_file() {
+                return Err(download_move_conflict(&entry.relative));
             }
         }
-        fs::remove_dir_all(&from).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
-
-/// Refuses a new downloads folder that a later `migrate_downloads` could not move into, before it is saved.
+/// Refuses a detected conflict for a new downloads folder that a later `migrate_downloads` could not migrate into, before it is saved.
 #[tauri::command]
 fn check_downloads_move(src: String, dst: String) -> Result<(), String> {
-    plan_download_move(Path::new(src.trim()), Path::new(dst.trim())).map(|_| ())
+    plan_download_move(
+        Path::new(src.trim()),
+        Path::new(dst.trim()),
+        DownloadMovePhase::Preflight,
+    )
+    .map(|_| ())
 }
 
-/// Moves Suwayomi's downloads from `src` into `dst`, emitting `migrate_progress` events: `{ done, total, current }`.
+/// Transfers copies of Suwayomi's downloads from `src` into `dst`, emitting `migrate_progress` events: `{ done, total, current }`.
 #[tauri::command]
 async fn migrate_downloads(app: tauri::AppHandle, src: String, dst: String) -> Result<(), String> {
     use tauri::Emitter;
@@ -4820,6 +5472,62 @@ mod download_folder_tests {
     }
 
     #[test]
+    fn offline_reader_prefers_the_exact_chapter_without_a_scanlator() {
+        let temp = tempfile::tempdir().unwrap();
+        let series = temp.path().join("mangas/Source/Series");
+        write(&series.join("1.cbz"), b"one");
+        write(&series.join("11.cbz"), b"eleven");
+        let root = temp.path().to_string_lossy();
+
+        let found = find_downloaded_chapter_archive(&root, "Source", "Series", "1", None, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(fs::read(found).unwrap(), b"one");
+
+        write(&series.join("1.1.cbz"), b"one point one");
+        let eleven = find_downloaded_chapter_archive(&root, "Source", "Series", "11", None, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(fs::read(eleven).unwrap(), b"eleven");
+
+        write(&series.join("Team_1.cbz"), b"group edition");
+        let unqualified =
+            find_downloaded_chapter_archive(&root, "Source", "Series", "1", None, None)
+                .unwrap()
+                .unwrap();
+        assert_eq!(fs::read(unqualified).unwrap(), b"one");
+        let qualified =
+            find_downloaded_chapter_archive(&root, "Source", "Series", "1", Some("Team"), None)
+                .unwrap()
+                .unwrap();
+        assert_eq!(fs::read(qualified).unwrap(), b"group edition");
+    }
+
+    #[test]
+    fn offline_reader_requires_a_boundary_for_a_prefixed_chapter() {
+        let temp = tempfile::tempdir().unwrap();
+        let series = temp.path().join("mangas/Source/Series");
+        write(&series.join("11.cbz"), b"eleven");
+        write(&series.join("Group_11.cbz"), b"group eleven");
+        write(&series.join("1.1.cbz"), b"one point one");
+        let root = temp.path().to_string_lossy();
+
+        for scanlator in [None, Some("Group")] {
+            assert_eq!(
+                find_downloaded_chapter_archive(&root, "Source", "Series", "1", scanlator, None)
+                    .unwrap(),
+                None,
+            );
+        }
+
+        write(&series.join("Edition - 1.cbz"), b"prefixed one");
+        let found = find_downloaded_chapter_archive(&root, "Source", "Series", "1", None, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(fs::read(found).unwrap(), b"prefixed one");
+    }
+
+    #[test]
     fn offline_reader_opens_chapters_in_the_folders_suwayomi_writes() {
         let temp = tempfile::tempdir().unwrap();
         let series = temp
@@ -4854,7 +5562,7 @@ mod download_folder_tests {
     }
 
     #[test]
-    fn migration_moves_only_download_folders_and_reports_each_file() {
+    fn migration_copies_only_download_folders_and_reports_each_file() {
         let temp = tempfile::tempdir().unwrap();
         let src = temp.path().join("old");
         let dst = temp.path().join("new").join("nested");
@@ -4886,10 +5594,284 @@ mod download_folder_tests {
             fs::read(dst.join("thumbnails").join("1.jpg")).unwrap(),
             b"cover"
         );
-        assert!(!src.join("mangas").exists());
-        assert!(!src.join("thumbnails").exists());
+        assert_eq!(
+            fs::read(src.join("mangas/Source/Series/Chapter 1.cbz")).unwrap(),
+            b"one"
+        );
+        assert_eq!(fs::read(src.join("thumbnails/1.jpg")).unwrap(), b"cover");
         assert_eq!(fs::read(src.join("notes.txt")).unwrap(), b"mine");
         assert!(!dst.join("notes.txt").exists());
+    }
+
+    #[test]
+    fn download_move_never_replaces_a_same_size_different_chapter() {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("old");
+        let dst = temp.path().join("new");
+        let chapter = Path::new("mangas/Source/Series/Chapter 1.cbz");
+        let cover = Path::new("thumbnails/1.jpg");
+        write(&src.join(chapter), b"origin");
+        write(&dst.join(chapter), b"target");
+        write(&src.join(cover), b"cover");
+
+        let conflict = |error: String| {
+            let path = error.strip_prefix("DOWNLOADS_MOVE_CONFLICT: ").unwrap();
+            assert_eq!(Path::new(path), chapter);
+        };
+        conflict(
+            check_downloads_move(src.to_string_lossy().into(), dst.to_string_lossy().into())
+                .unwrap_err(),
+        );
+        conflict(move_download_folders(&src, &dst, |_, _, _| {}).unwrap_err());
+        assert_eq!(fs::read(src.join(chapter)).unwrap(), b"origin");
+        assert_eq!(fs::read(dst.join(chapter)).unwrap(), b"target");
+        assert_eq!(fs::read(src.join(cover)).unwrap(), b"cover");
+        assert!(!dst.join(cover).exists());
+    }
+
+    #[test]
+    fn download_move_preflights_both_trees_before_publication() {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("old");
+        let dst = temp.path().join("new");
+        let chapter = Path::new("mangas/Chapter 1.cbz");
+        let cover = Path::new("thumbnails/1.jpg");
+        write(&src.join(chapter), b"chapter");
+        write(&src.join(cover), b"cover");
+        write(&dst.join("thumbnails"), b"existing non-directory");
+
+        let mut progress = Vec::new();
+        let err = move_download_folders(&src, &dst, |done, total, _| progress.push((done, total)))
+            .unwrap_err();
+        assert_eq!(err, "DOWNLOADS_MOVE_CONFLICT: thumbnails");
+        assert!(progress.is_empty());
+        assert_eq!(fs::read(src.join(chapter)).unwrap(), b"chapter");
+        assert_eq!(fs::read(src.join(cover)).unwrap(), b"cover");
+        assert_eq!(
+            fs::read(dst.join("thumbnails")).unwrap(),
+            b"existing non-directory"
+        );
+        assert!(!dst.join("mangas").exists());
+    }
+
+    #[test]
+    fn download_move_propagates_an_inventory_iterator_failure() {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("old");
+        let chapter = src.join("mangas/Chapter 1.cbz");
+        let cover = src.join("thumbnails/unreadable-fixture/1.jpg");
+        write(&chapter, b"chapter");
+        write(&cover, b"cover");
+        let mut inventory = Vec::new();
+
+        inventory_download_tree(
+            &src,
+            Path::new("mangas"),
+            WalkDir::new(src.join("mangas")),
+            &mut inventory,
+        )
+        .unwrap();
+        let err = inventory_download_tree(
+            &src,
+            Path::new("thumbnails"),
+            [Err::<walkdir::DirEntry, _>(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "synthetic enumeration failure",
+            ))],
+            &mut inventory,
+        )
+        .unwrap_err();
+        assert!(err.starts_with("DOWNLOADS_MOVE_IO: thumbnails:"));
+        assert_eq!(fs::read(chapter).unwrap(), b"chapter");
+        assert_eq!(fs::read(cover).unwrap(), b"cover");
+    }
+
+    #[test]
+    fn download_move_detects_a_chapter_completed_during_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("src");
+        let dst = temp.path().join("dst");
+        write(&src.join("mangas/one.cbz"), b"first");
+        let late = src.join("mangas/two.cbz");
+        let result = move_download_folders(&src, &dst, |done, _, _| {
+            if done == 1 {
+                write(&late, b"second");
+            }
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&late).unwrap(), b"second");
+        move_download_folders(&src, &dst, |_, _, _| {}).unwrap();
+        assert_eq!(fs::read(dst.join("mangas/two.cbz")).unwrap(), b"second");
+    }
+
+    #[test]
+    fn download_move_race_preserves_both_sources_and_can_resume() {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("old");
+        let dst = temp.path().join("new");
+        let chapter = Path::new("mangas/Chapter 1.cbz");
+        let cover = Path::new("thumbnails/1.jpg");
+        write(&src.join(chapter), b"chapter");
+        write(&src.join(cover), b"cover");
+
+        // Once the chapter was published, the cover is already staged. Simulate a different
+        // writer adding its own cover in the remaining publish window.
+        let err = move_download_folders(&src, &dst, |done, _, _| {
+            if done == 1 {
+                write(&dst.join(cover), b"other");
+            }
+        })
+        .unwrap_err();
+        let path = err.strip_prefix("DOWNLOADS_MOVE_CONFLICT: ").unwrap();
+        assert_eq!(Path::new(path), cover);
+        assert_eq!(fs::read(src.join(chapter)).unwrap(), b"chapter");
+        assert_eq!(fs::read(src.join(cover)).unwrap(), b"cover");
+        assert_eq!(fs::read(dst.join(chapter)).unwrap(), b"chapter");
+        assert_eq!(fs::read(dst.join(cover)).unwrap(), b"other");
+        assert!(!fs::read_dir(&dst).unwrap().flatten().any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".epigraph-downloads-")
+        }));
+
+        // Resolving the conflict externally makes retry safe: the completed chapter is reused.
+        fs::remove_file(dst.join(cover)).unwrap();
+        move_download_folders(&src, &dst, |_, _, _| {}).unwrap();
+        assert_eq!(fs::read(src.join(chapter)).unwrap(), b"chapter");
+        assert_eq!(fs::read(src.join(cover)).unwrap(), b"cover");
+        assert_eq!(fs::read(dst.join(chapter)).unwrap(), b"chapter");
+        assert_eq!(fs::read(dst.join(cover)).unwrap(), b"cover");
+    }
+
+    #[test]
+    fn download_copy_requires_an_available_source_even_if_preflight_succeeded() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let src = root.join("old");
+        let detached = root.join("detached");
+        let dst = root.join("new");
+        let rel = Path::new("mangas/chapter.cbz");
+        write(&src.join(rel), b"chapter");
+
+        check_downloads_move(src.to_string_lossy().into(), dst.to_string_lossy().into()).unwrap();
+        // Simulate the old volume going away after Settings offered Copy.
+        fs::rename(&src, &detached).unwrap();
+        let error = move_download_folders(&src, &dst, |_, _, _| panic!("unexpected copy"))
+            .unwrap_err();
+        assert!(error.starts_with("DOWNLOADS_MOVE_IO: source:"));
+        assert!(!dst.exists());
+        assert_eq!(fs::read(detached.join(rel)).unwrap(), b"chapter");
+
+        // Keep preflight permissive for the separate "use without copying" action.
+        check_downloads_move(src.to_string_lossy().into(), dst.to_string_lossy().into()).unwrap();
+
+        fs::rename(&detached, &src).unwrap();
+        move_download_folders(&src, &dst, |_, _, _| {}).unwrap();
+        assert_eq!(fs::read(src.join(rel)).unwrap(), b"chapter");
+        assert_eq!(fs::read(dst.join(rel)).unwrap(), b"chapter");
+    }
+
+    #[test]
+    fn download_move_refuses_the_switch_when_a_queued_chapter_finishes_mid_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("old");
+        let dst = temp.path().join("new");
+        let series = Path::new("mangas").join("Source").join("Series");
+        let done_chapter = series.join("Chapter 1.cbz");
+        let in_progress = series.join("Chapter 2_tmp");
+        let finished = series.join("Chapter 2");
+        let cover = Path::new("thumbnails").join("1.jpg");
+        write(&src.join(&done_chapter), b"chapter one");
+        write(&src.join(&in_progress).join("001.jpg"), b"page one");
+        write(&src.join(&in_progress).join("002.jpg"), b"page two");
+        write(&src.join(&cover), b"cover");
+
+        // The download queue keeps running in the old folder and completes chapter 2 while the
+        // copy publishes: Suwayomi renames its `_tmp` folder to the final chapter folder.
+        let mut renamed = false;
+        let error = move_download_folders(&src, &dst, |done, _, _| {
+            if done >= 1 && !renamed {
+                fs::rename(src.join(&in_progress), src.join(&finished)).unwrap();
+                renamed = true;
+            }
+        })
+        .unwrap_err();
+        assert!(renamed);
+        let path = error.strip_prefix("DOWNLOADS_MOVE_CONFLICT: ").unwrap();
+        assert!(Path::new(path).starts_with(&finished), "{error}");
+        // No switch can be confirmed, and the finished chapter is still whole in the old folder.
+        assert_eq!(fs::read(src.join(&finished).join("001.jpg")).unwrap(), b"page one");
+        assert_eq!(fs::read(src.join(&finished).join("002.jpg")).unwrap(), b"page two");
+        assert_eq!(fs::read(src.join(&done_chapter)).unwrap(), b"chapter one");
+        assert!(!dst.join(&finished).exists());
+
+        // Once the queue is idle, a retry resumes and the new folder holds every chapter.
+        move_download_folders(&src, &dst, |_, _, _| {}).unwrap();
+        for (relative, bytes) in [
+            (done_chapter.clone(), &b"chapter one"[..]),
+            (finished.join("001.jpg"), &b"page one"[..]),
+            (finished.join("002.jpg"), &b"page two"[..]),
+            (cover.clone(), &b"cover"[..]),
+        ] {
+            assert_eq!(fs::read(dst.join(&relative)).unwrap(), bytes, "{}", relative.display());
+            assert_eq!(fs::read(src.join(&relative)).unwrap(), bytes, "{}", relative.display());
+        }
+        // The first attempt's copy of the unfinished folder stays behind in the new folder.
+        assert!(dst.join(&in_progress).join("001.jpg").is_file());
+    }
+
+    #[test]
+    fn download_move_refuses_a_chapter_rewritten_after_staging_and_never_overwrites_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("old");
+        let dst = temp.path().join("new");
+        write(&src.join("mangas/Source/Series/Chapter 1.cbz"), b"partial");
+        write(&src.join("mangas/Source/Series/Chapter 2.cbz"), b"two");
+
+        // The archive being written by the queue grows after its copy was staged and published.
+        let mut grown: Option<PathBuf> = None;
+        let error = move_download_folders(&src, &dst, |done, _, current| {
+            if done >= 1 && grown.is_none() {
+                let relative = PathBuf::from(current);
+                let mut file = fs::OpenOptions::new()
+                    .append(true)
+                    .open(src.join(&relative))
+                    .unwrap();
+                std::io::Write::write_all(&mut file, b" and the rest").unwrap();
+                grown = Some(relative);
+            }
+        })
+        .unwrap_err();
+        let grown = grown.unwrap();
+        let path = error.strip_prefix("DOWNLOADS_MOVE_CONFLICT: ").unwrap();
+        assert_eq!(Path::new(path), grown);
+        let full = [fs::read(dst.join(&grown)).unwrap(), b" and the rest".to_vec()].concat();
+        assert_eq!(fs::read(src.join(&grown)).unwrap(), full);
+
+        // The stale copy is never replaced automatically: a retry keeps refusing until it is removed.
+        let retry = move_download_folders(&src, &dst, |_, _, _| {}).unwrap_err();
+        assert_eq!(retry, error);
+        fs::remove_file(dst.join(&grown)).unwrap();
+        move_download_folders(&src, &dst, |_, _, _| {}).unwrap();
+        assert_eq!(fs::read(dst.join(&grown)).unwrap(), full);
+        assert_eq!(fs::read(src.join(&grown)).unwrap(), full);
+    }
+
+    #[test]
+    fn download_staging_reports_a_vanished_chapter_without_a_partial_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let stage = temp.path().join("stage");
+        fs::create_dir_all(&stage).unwrap();
+        let relative = Path::new("mangas").join("Chapter 2_tmp").join("001.jpg");
+
+        let error = stage_download_file(&temp.path().join("old").join(&relative), &relative, &stage)
+            .unwrap_err();
+        assert!(
+            error.starts_with(&format!("DOWNLOADS_MOVE_IO: {}:", relative.display())),
+            "{error}"
+        );
+        assert_eq!(fs::read_dir(&stage).unwrap().count(), 0);
     }
 
     #[test]
@@ -4970,7 +5952,10 @@ mod download_folder_tests {
             .unwrap(),
             b"one"
         );
-        assert!(!src.join("mangas").exists());
+        assert_eq!(
+            fs::read(src.join("mangas/Source/Series/Chapter 1.cbz")).unwrap(),
+            b"one"
+        );
     }
 }
 
@@ -8245,6 +9230,31 @@ fn get_launch_target(state: tauri::State<'_, LaunchTarget>) -> LaunchTargetInfo 
 }
 
 #[tauri::command]
+fn is_gpu_acceleration_setting_supported() -> bool {
+    cfg!(windows)
+}
+
+#[tauri::command]
+fn set_gpu_acceleration_setting(enabled: bool) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        let Some(config_dir) = gpu_acceleration_config_dir() else {
+            return Err("Unable to locate the app config directory".to_string());
+        };
+        let path = gpu_acceleration_settings_path(&config_dir);
+        if read_gpu_acceleration_preference(&path) != enabled {
+            write_gpu_acceleration_preference(&path, enabled)?;
+        }
+        Ok(true)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Ok(false)
+    }
+}
+
+#[tauri::command]
 fn is_webdriver_automation() -> bool {
     std::env::var("TAURI_WEBVIEW_AUTOMATION")
         .map(|value| {
@@ -8370,6 +9380,10 @@ pub(crate) fn prepare_owned_desktop_shutdown(app: &tauri::AppHandle) -> Result<(
         stop_flaresolverr_local()?;
     }
     clear_suwayomi_lan_state();
+    // A restart or an installer handoff ends the process right after this.
+    if !command_lanes::wait_until_idle(command_lanes::CLOSE_WAIT) {
+        eprintln!("[desktop shutdown] closing with commands still running");
+    }
     DESKTOP_EXIT_CONFIRMED.store(true, std::sync::atomic::Ordering::Release);
     Ok(())
 }
@@ -8452,6 +9466,7 @@ pub fn run() {
     compat::promote_legacy_environment();
     apply_automation_launch_overrides();
     ensure_process_rustls_crypto_provider();
+    ensure_webview2_gpu_acceleration();
     ensure_dev_webview2_debug_port();
     let isolated_instance = has_isolated_launch_instance();
     let mut builder = tauri::Builder::default();
@@ -8468,8 +9483,18 @@ pub fn run() {
     }
     let app = builder
         .plugin(tauri_plugin_deep_link::init())
-        .register_uri_scheme_protocol("book", |_ctx, request| serve_book_asset(request))
-        .register_uri_scheme_protocol("cover", |_ctx, request| serve_library_cover_asset(request))
+        // A plain protocol handler runs on the window's thread, where a wall of covers would hold
+        // up scrolling and input while it reads the disk.
+        .register_asynchronous_uri_scheme_protocol("book", |_ctx, request, responder| {
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(serve_book_asset(request))
+            });
+        })
+        .register_asynchronous_uri_scheme_protocol("cover", |_ctx, request, responder| {
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(serve_library_cover_asset(request))
+            });
+        })
         .register_asynchronous_uri_scheme_protocol("offline-page", |ctx, request, responder| {
             let trusted = offline_chapter::may_read_pages(ctx.webview_label());
             tauri::async_runtime::spawn_blocking(move || {
@@ -8492,7 +9517,7 @@ pub fn run() {
         .manage(syncd_desktop::SyncdDesktopState::default())
         .manage(syncd_replication::SyncdReplicationState::default())
         .manage(syncd_sidecar::SyncdState::default())
-        .invoke_handler(main_window_commands_only(tauri::generate_handler![
+        .invoke_handler(main_window_commands_only(command_lanes::in_lanes(tauri::generate_handler![
             restore_commands::restore_context,
             cloudflare_solver::builtin_cloudflare_solver_url,
             desktop_background::set_close_to_background,
@@ -8510,6 +9535,8 @@ pub fn run() {
             restore_commands::restore_operation_settle_terminal,
             session_control::session_page_attestation,
             get_launch_target,
+            is_gpu_acceleration_setting_supported,
+            set_gpu_acceleration_setting,
             get_builtin_server_ports,
             is_webdriver_automation,
             record_media_audit_event,
@@ -8562,6 +9589,11 @@ pub fn run() {
             get_storage_info,
             get_default_downloads_path,
             offline_chapter::open_downloaded_chapter,
+            reader_comments_webview::reader_comments_open,
+            reader_comments_webview::reader_comments_resize,
+            reader_comments_webview::reader_comments_focus,
+            reader_comments_webview::reader_comments_close,
+            reader_comments_count::reader_comments_count,
             check_path_exists,
             create_directory,
             check_downloads_move,
@@ -8607,6 +9639,7 @@ pub fn run() {
             write_book_asset,
             write_book_cover,
             remove_book_assets,
+            reveal_book_file,
             spawn_server,
             configure_local_server_runtime,
             prepare_managed_server_startup,
@@ -8619,6 +9652,7 @@ pub fn run() {
             open_flaresolverr_local_folder,
             open_flaresolverr_local_logs,
             open_app_logs,
+            read_app_log_tail,
             get_flaresolverr_docker_status,
             start_flaresolverr_docker,
             stop_flaresolverr_docker,
@@ -8631,6 +9665,7 @@ pub fn run() {
             begin_suwayomi_runtime_operation,
             end_suwayomi_runtime_operation,
             suwayomi_update::create_suwayomi_update_snapshot,
+            suwayomi_update::release_suwayomi_extension_file,
             suwayomi_update::stage_suwayomi_runtime_update,
             suwayomi_update::promote_suwayomi_runtime_update,
             suwayomi_update::install_suwayomi_runtime_update,
@@ -8641,7 +9676,7 @@ pub fn run() {
             get_local_runtime_status,
             restart_app,
             relaunch_with_args,
-        ]))
+        ])))
         .setup(move |app| {
             // Do not hold the first paint hostage to a potentially large legacy
             // data tree. The merge is idempotent and conflict-safe; running it
@@ -8720,6 +9755,9 @@ pub fn run() {
         .expect("error while building epigraph");
 
     app.run(|app_handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            command_lanes::wait_until_idle(command_lanes::CLOSE_WAIT);
+        }
         if let tauri::RunEvent::ExitRequested { api, .. } = &event {
             if !DESKTOP_EXIT_CONFIRMED.load(std::sync::atomic::Ordering::Acquire) {
                 api.prevent_exit();

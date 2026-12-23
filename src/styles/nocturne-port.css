@@ -514,9 +514,9 @@ html[data-epigraph-reduced-motion="true"] .epigraph-port--splash .line span {
 }
 
 .epigraph-app-shell {
-  background: var(--component-app-bg);
-  color: var(--component-app-fg);
-  font-family: var(--component-app-font);
+  background: var(--ep-bg-base, var(--component-app-bg));
+  color: var(--ep-ink-1, var(--component-app-fg));
+  font-family: var(--ep-font-ui, var(--component-app-font));
 }
 
 .epigraph-app-shell::after {
@@ -1839,6 +1839,7 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   --settings-card-radius: calc(18px * var(--hud-scale));
   --settings-card-padding: calc(18px * var(--hud-scale));
   --font-ui: var(--component-settings-font);
+  --font-sans: var(--component-settings-font);
   --accent-fg: var(--component-settings-accent-fg);
   --accent-bright: var(--component-settings-accent-bright);
   --accent-muted: var(--component-settings-accent-muted);
@@ -2616,52 +2617,64 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   gap: calc(8px * var(--hud-scale));
 }
 
+/* Same line and dot as components/ui/Switch.svelte. */
 .epigraph-port--settings .settings-toggle {
   position: relative;
-  width: calc(40px * var(--hud-scale));
-  height: calc(22px * var(--hud-scale));
-  border: none;
-  border-radius: 999px;
-  background: var(--component-settings-toggle-bg);
-  cursor: pointer;
+  width: 30px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: default;
   flex: 0 0 auto;
-  transition: background 180ms ease, opacity 140ms ease, transform 90ms ease, box-shadow 180ms ease;
-  box-shadow: var(--component-settings-toggle-shadow);
+  transition: opacity 140ms ease;
+}
+
+.epigraph-port--settings .settings-toggle::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: color-mix(in oklch, var(--ep-ink-1) 22%, transparent);
+  transition: background-color 160ms ease;
 }
 
 .epigraph-port--settings .settings-toggle::after {
   content: "";
   position: absolute;
-  top: calc(2px * var(--hud-scale));
-  left: calc(2px * var(--hud-scale));
-  width: calc(18px * var(--hud-scale));
-  height: calc(18px * var(--hud-scale));
-  border-radius: 999px;
-  background: var(--component-settings-toggle-knob-bg);
-  transition: transform 180ms ease, background 180ms ease;
+  top: 4px;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: color-mix(in oklch, var(--ep-ink-1) 58%, var(--ep-bg-canvas));
+  transition: transform 180ms ease, background-color 160ms ease;
 }
 
-.epigraph-port--settings .settings-toggle.is-on {
-  background: var(--component-settings-toggle-on-bg);
-}
-
-.epigraph-port--settings .settings-toggle:hover:not(:disabled):not([aria-disabled="true"]) {
-  box-shadow: var(--component-settings-toggle-hover-shadow);
-}
-
-.epigraph-port--settings .settings-toggle:active:not(:disabled):not([aria-disabled="true"]) {
-  transform: scale(0.97);
+.epigraph-port--settings .settings-toggle.is-on::before {
+  background: var(--ep-accent);
 }
 
 .epigraph-port--settings .settings-toggle.is-on::after {
-  transform: translateX(calc(18px * var(--hud-scale)));
-  background: var(--component-settings-toggle-on-knob-bg);
+  transform: translateX(20px);
+  background: var(--ep-accent);
+}
+
+.epigraph-port--settings .settings-toggle:hover:not(:disabled):not([aria-disabled="true"])::after {
+  background: color-mix(in oklch, var(--ep-ink-1) 85%, var(--ep-bg-canvas));
+}
+
+.epigraph-port--settings .settings-toggle.is-on:hover:not(:disabled):not([aria-disabled="true"])::before,
+.epigraph-port--settings .settings-toggle.is-on:hover:not(:disabled):not([aria-disabled="true"])::after {
+  background: color-mix(in oklch, var(--ep-accent) 70%, var(--ep-ink-1));
 }
 
 .epigraph-port--settings .settings-toggle:disabled,
 .epigraph-port--settings .settings-toggle[aria-disabled="true"] {
   cursor: default;
-  opacity: 0.72;
+  opacity: 0.38;
 }
 
 .epigraph-port--settings .settings-chip-list {
@@ -2886,7 +2899,7 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   background: color-mix(in srgb, var(--component-settings-density-readout-source) 78%, transparent);
   border: 1px solid color-mix(in srgb, var(--border-strong) 22%, transparent);
   color: color-mix(in srgb, var(--text-primary) 82%, transparent);
-  font-family: "Manrope", var(--font-sans);
+  font-family: var(--font-sans);
   font-size: calc(10px * var(--hud-scale));
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -2941,43 +2954,6 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
 
 .epigraph-port--settings .settings-reset-card {
   align-self: start;
-}
-
-.epigraph-port--settings .settings-reset-card__surface {
-  margin-top: calc(6px * var(--hud-scale));
-}
-
-.epigraph-port--settings .settings-reset-all-btn {
-  min-height: calc(36px * var(--hud-scale));
-  padding-inline: calc(16px * var(--hud-scale));
-  border-radius: calc(16px * var(--hud-scale));
-  border: 1px solid var(--component-settings-chip-active-border);
-  background: var(--component-settings-chip-active-bg);
-  color: var(--component-settings-nav-active-fg);
-  font-family: var(--component-settings-font);
-  font-size: calc(11px * var(--hud-scale));
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  transition:
-    transform 90ms ease,
-    border-color var(--duration-normal) ease,
-    background var(--duration-normal) ease,
-    box-shadow var(--duration-normal) ease;
-}
-
-.epigraph-port--settings .settings-reset-all-btn:hover:not(:disabled) {
-  border-color: var(--component-settings-button-border-hover);
-  background: var(--component-settings-button-bg-hover);
-  box-shadow: var(--component-settings-button-shadow-hover);
-}
-
-.epigraph-port--settings .settings-reset-all-btn:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-.epigraph-port--settings .settings-reset-all-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--component-focus-ring);
 }
 
 .epigraph-port--settings .settings-text-input {
@@ -3711,11 +3687,6 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
 [data-theme="light"] .searchRecommendationCard .source-metric-downloaded,
 [data-theme="light-contrast"] .searchRecommendationCard .source-metric-downloaded {
   color: var(--component-sources-metric-recommendation-ink-source);
-}
-
-/* Nocturne success state theme override for Settings */
-.epigraph-port--settings .n-state--success {
-  --state-accent: var(--accent-bright);
 }
 
 /* Premium Text Inputs for Nocturne Settings */

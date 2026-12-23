@@ -1,9 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Layout from "./components/layout/Layout.svelte";
+import * as motion from "./lib/motion/motion";
 import { createFirstRunState, FIRST_RUN_REOPENED_EVENT, FIRST_RUN_STORAGE_KEY } from "./lib/firstRun";
 import { FIRST_RUN_CONTENT_PROFILES_KEY, reopenFirstRun } from "./lib/firstRunCleanInstall";
 import { DEFAULT_SETTINGS, store } from "./store/state.svelte";
+
+// jsdom has no ResizeObserver; the tracker map measures its names with it.
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
 
 vi.mock("./components/layout/Sidebar.svelte", () => import("./test/fixtures/FirstRunSurface.svelte"));
 vi.mock("./components/pages/Home.svelte", () => import("./test/fixtures/FirstRunSurface.svelte"));
@@ -100,9 +104,13 @@ describe("first-run startup gate", () => {
 
   it("opens the normal shell after completing setup and keeps it on the next mount", async () => {
     resolveRuntime();
+    localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify({ ...createFirstRunState(), welcomePending: true }));
     render(Layout);
+    await fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
+    expect(JSON.parse(localStorage.getItem(FIRST_RUN_STORAGE_KEY) ?? "null")?.welcomePending).toBe(false);
     await fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Set up from scratch" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Start fresh" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     const install = await screen.findByRole("button", { name: "Install Test extension" });
     await waitFor(() => expect(install.hasAttribute("disabled")).toBe(false));
     expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(true);
@@ -115,13 +123,61 @@ describe("first-run startup gate", () => {
     store.books = [{ id: "book-1" } as (typeof store.books)[number]];
     await waitFor(() => expect(screen.getByRole("button", { name: "Finish setup" }).hasAttribute("disabled")).toBe(false));
     await fireEvent.click(screen.getByRole("button", { name: "Finish setup" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Get started" }));
+    const openLibrary = screen.getByRole("button", { name: "Open library" });
+    await waitFor(() => expect(openLibrary.hasAttribute("disabled")).toBe(false));
+    await fireEvent.click(openLibrary);
+    expect(store.navPage).toBe("library");
     await waitFor(() => expect(document.querySelector(".epigraph-app-shell")).not.toBeNull());
 
     cleanup();
     render(Layout);
     expect(document.querySelector(".first-run-shell")).toBeNull();
     expect(document.querySelector(".epigraph-app-shell")).not.toBeNull();
+  });
+
+  it("keeps the outgoing library out of the Tab order and hidden once Home settles", async () => {
+    localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify({ ...createFirstRunState(), status: "complete", step: "complete" }));
+    const { container } = render(Layout);
+    const front = (page: string) => container.querySelector<HTMLElement>(`.is-front[data-keepalive-page="${page}"]`);
+    await waitFor(() => expect(front("home")).toBeTruthy());
+    store.navPage = "library";
+    await waitFor(() => expect(front("library")).toBeTruthy());
+    const library = front("library")!;
+    const exit: { finish: (() => void) | null } = { finish: null };
+    const exitAnim = {
+      cancel: vi.fn(),
+      set onfinish(cb: (() => void) | null) { exit.finish = cb; },
+    } as unknown as Animation;
+    library.animate = vi.fn(() => exitAnim);
+    // jsdom has no Web Animations; Home is the page that leaves on the second round.
+    container.querySelector<HTMLElement>('[data-keepalive-page="home"]')!.animate = vi.fn(() => exitAnim);
+    const reduced = vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(false);
+    const arrival = vi.spyOn(motion, "playRouteArrival").mockReturnValue({
+      cancel: vi.fn(),
+      onfinish: null,
+      oncancel: null,
+    } as unknown as Animation);
+    try {
+      store.navPage = "home";
+      await waitFor(() => expect(arrival).toHaveBeenCalledWith(front("home"), expect.anything()));
+      expect(library.getAttribute("aria-hidden")).toBe("true");
+      // Inherited, so it would restyle every card of the page on each switch.
+      expect(library.inert).toBeFalsy();
+      expect(library.hasAttribute("data-route-outgoing")).toBe(true);
+      expect(library.animate).toHaveBeenCalledTimes(1);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+      expect(library.hasAttribute("data-route-outgoing")).toBe(false);
+
+      store.navPage = "library";
+      await waitFor(() => expect(front("library")).toBeTruthy());
+      store.navPage = "home";
+      await waitFor(() => expect(library.hasAttribute("data-route-outgoing")).toBe(true));
+      exit.finish?.();
+      expect(library.hasAttribute("data-route-outgoing")).toBe(false);
+    } finally {
+      reduced.mockRestore();
+      arrival.mockRestore();
+    }
   });
 
   it("keeps the existing manga detail reachable during first-run discovery", async () => {
@@ -195,33 +251,50 @@ describe("first-run startup gate", () => {
     resolveRuntime();
     render(Layout);
     await waitFor(() => expect(document.querySelector(".first-run-shell")).not.toBeNull());
-    expect(document.querySelector(".first-run-notice")?.textContent).toContain("Server not responding");
+    // The first start of the server is slow by nature; it is not reported as a fault.
+    expect(document.querySelector(".first-run-notice")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Skip setup" }));
     await waitFor(() => expect(document.querySelector(".epigraph-app-shell")).not.toBeNull());
     expect(JSON.parse(localStorage.getItem(FIRST_RUN_STORAGE_KEY) ?? "null")?.status).toBe("complete");
   });
+
+  it("says the server is not responding once it has been silent for a minute", async () => {
+    localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify(createFirstRunState()));
+    cleanInstall.fail = true;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      resolveRuntime();
+      render(Layout);
+      await screen.findByRole("button", { name: "Skip setup" });
+      await vi.advanceTimersByTimeAsync(55_000);
+      expect(document.querySelector(".first-run-notice")).toBeNull();
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(document.querySelector(".first-run-notice")?.textContent).toContain("Server not responding");
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 12000);
 
   it("keeps checking while the server does not answer and leaves setup once it answers with data", async () => {
     localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify(createFirstRunState()));
     cleanInstall.fail = true;
     resolveRuntime();
     render(Layout);
-    await waitFor(() => expect(document.querySelector(".first-run-notice")).not.toBeNull());
+    await screen.findByRole("button", { name: "Skip setup" });
     cleanInstall.fail = false;
     cleanInstall.counts = [2, 0, 0, 0];
     await waitFor(() => expect(document.querySelector(".epigraph-app-shell")).not.toBeNull(), { timeout: 8000 });
     expect(JSON.parse(localStorage.getItem(FIRST_RUN_STORAGE_KEY) ?? "null")?.status).toBe("complete");
   }, 12000);
 
-  it("drops the notice once the server answers with an empty app", async () => {
+  it("drops the way to skip once the server answers with an empty app", async () => {
     localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify(createFirstRunState()));
     cleanInstall.fail = true;
     resolveRuntime();
     render(Layout);
-    await waitFor(() => expect(document.querySelector(".first-run-notice")).not.toBeNull());
+    await screen.findByRole("button", { name: "Skip setup" });
     cleanInstall.fail = false;
-    await waitFor(() => expect(document.querySelector(".first-run-notice")).toBeNull(), { timeout: 8000 });
-    expect(screen.queryByRole("button", { name: "Skip setup" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Skip setup" })).toBeNull(), { timeout: 8000 });
     expect(document.querySelector(".first-run-shell")).not.toBeNull();
   }, 12000);
 
@@ -230,7 +303,7 @@ describe("first-run startup gate", () => {
     cleanInstall.fail = true;
     resolveRuntime();
     render(Layout);
-    await waitFor(() => expect(document.querySelector(".first-run-notice")).not.toBeNull());
+    await screen.findByRole("button", { name: "Skip setup" });
     cleanInstall.fail = false;
     cleanInstall.counts = [0, 0, 0, 3];
     await waitFor(() => expect(document.querySelector(".first-run-notice")).toBeNull(), { timeout: 8000 });

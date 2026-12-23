@@ -5,6 +5,7 @@ import {
   type NovelRepositoryRecord,
   type NovelTrustState,
 } from "./contracts";
+import { translate } from "../i18n/runtime";
 
 export const LNREADER_REPOSITORY_MANIFEST_BASENAME = "plugins.min.json";
 
@@ -84,7 +85,7 @@ export function validateNovelRepositoryUrl(url: string): NovelRepositoryUrlValid
     return {
       ok: false,
       normalizedUrl: null,
-      reason: "Repository URL is required.",
+      reason: translate("sources.repositoryUrlRequired"),
     };
   }
 
@@ -95,7 +96,7 @@ export function validateNovelRepositoryUrl(url: string): NovelRepositoryUrlValid
     return {
       ok: false,
       normalizedUrl: null,
-      reason: "Repository URL must be a valid absolute URL.",
+      reason: translate("sources.repositoryUrlAbsolute"),
     };
   }
 
@@ -103,7 +104,7 @@ export function validateNovelRepositoryUrl(url: string): NovelRepositoryUrlValid
     return {
       ok: false,
       normalizedUrl: null,
-      reason: "Repository URL must use http or https.",
+      reason: translate("sources.repositoryUrlProtocol"),
     };
   }
 
@@ -112,7 +113,7 @@ export function validateNovelRepositoryUrl(url: string): NovelRepositoryUrlValid
     return {
       ok: false,
       normalizedUrl: null,
-      reason: `Repository URL must point to ${LNREADER_REPOSITORY_MANIFEST_BASENAME}.`,
+      reason: translate("sources.repositoryUrlManifest", { manifest: LNREADER_REPOSITORY_MANIFEST_BASENAME }),
     };
   }
 
@@ -132,10 +133,10 @@ export function resolveNovelRepositoryInputUrl(value: string): string {
   try {
     parsed = new URL(value.trim());
   } catch {
-    throw new Error(direct.reason ?? "Repository URL must be a valid absolute URL.");
+    throw new Error(direct.reason ?? translate("sources.repositoryUrlAbsolute"));
   }
   if (parsed.protocol !== "https:") {
-    throw new Error(direct.reason ?? "Repository URL must use https.");
+    throw new Error(direct.reason ?? translate("sources.repositoryUrlProtocol"));
   }
 
   const parts = parsed.pathname.split("/").filter(Boolean);
@@ -163,13 +164,13 @@ export function resolveNovelRepositoryInputUrl(value: string): string {
     }
   }
 
-  throw new Error(direct.reason ?? `Repository URL must point to ${LNREADER_REPOSITORY_MANIFEST_BASENAME}.`);
+  throw new Error(direct.reason ?? translate("sources.repositoryUrlManifest", { manifest: LNREADER_REPOSITORY_MANIFEST_BASENAME }));
 }
 
 export function createNovelRepositoryRecord(input: CreateNovelRepositoryRecordInput): NovelRepositoryRecord {
   const validation = validateNovelRepositoryUrl(input.url);
   if (!validation.ok || !validation.normalizedUrl) {
-    throw new Error(validation.reason ?? "Invalid LNReader repository URL.");
+    throw new Error(validation.reason ?? translate("sources_runtime_invalidRepositoryUrl"));
   }
 
   const nowMs = input.nowMs ?? Date.now();

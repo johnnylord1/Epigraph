@@ -290,7 +290,10 @@ internal class V4BookDomainBridge(
             } else {
                 val progress = (payload["progressPercent"] as? JsonPrimitive)?.doubleOrNull ?: 0.0
                 require(progress.isFinite() && progress in 0.0..1.0)
-                query.upsertConfirmedProgress(id, locator(payload, "locator", book), progress, payload.long("lastReadAtMs") ?: updated)
+                // A read can still be pending locally when the phone receives a Core record.
+                // Compare read times, not the time at which the record was delivered.
+                val lastRead = payload.long("lastReadAtMs")?.takeIf { it > 0L } ?: 0L
+                query.upsertProgress(id, locator(payload, "locator", book), progress, lastRead)
             }
             BOOKMARK -> if (record.deleted) {
                 query.deleteBookmark(child)

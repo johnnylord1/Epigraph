@@ -365,7 +365,6 @@
     <string name="restore_duration">%1$02d min i %2$02d s</string>
     <string name="badges">Icones</string>
     <string name="last_used">Utilitzada per darrer cop</string>
-    <string name="unofficial_extension_message">Aquesta extensió no pertany a la llista d’extensions oficials del Tachiyomi.</string>
     <string name="nsfw_short">+18</string>
     <string name="unofficial">No oficial</string>
     <string name="may_contain_nsfw">Pot contenir contingut NSFW (+18)</string>
@@ -434,7 +433,7 @@
     <string name="hide_notification_content">Amaga el contingut de les notificacions</string>
     <string name="log_out">Tancar sessió</string>
     <string name="log_out_from_">Voleu tancar la sessió a %1$s\?</string>
-    <string name="webview_is_required">El Tachiyomi requereix el WebView</string>
+    <string name="webview_is_required">El Epigraph requereix el WebView</string>
     <string name="include_">Inclou: %s</string>
     <string name="name">Nom</string>
     <string name="date_fetched">Data obtinguda</string>
@@ -472,7 +471,7 @@
     <string name="already_in_category">El manga ja és a la categoria</string>
     <string name="restore_miui_warning">És possible que la còpia de seguretat i la restauració no funcionin correctament si l’Optimització del MIUI està desactivada.</string>
     <string name="about_dont_kill_my_app">Alguns fabricants tenen restriccions addicionals per a les aplicacions que finalitzen els serveis en segon pla. Aquest lloc web té més informació de com solucionar-ho.</string>
-    <string name="download_queue_size_warning">Advertència: Les baixades massa grosses poden fer que les fonts es tornin més lentes i/o bloquin el Tachiyomi. Premeu per a obtenir-ne més informació.</string>
+    <string name="download_queue_size_warning">Advertència: Les baixades massa grosses poden fer que les fonts es tornin més lentes i/o bloquin el Epigraph.</string>
     <string name="no_matches_for_filters">No s’ha trobat cap coincidència amb els vostres filtres actuals</string>
     <string name="backup_in_progress">Ja s’està fent una còpia de seguretat</string>
     <string name="help_translate">Ajudeu a traduir</string>
@@ -714,7 +713,7 @@
     <string name="update_tracking_after_reading">Actualitza el seguiment després de llegir</string>
     <string name="global_updates">Actualitzacions globals</string>
     <string name="certain_buttons_can_be_found">Alguns botons es poden trobar en altres llocs si els desactiveu aquí</string>
-    <string name="notification_size_warning">Les actualitzacions grosses poden fer un ús més elevat de la bateria i fer que les fonts es tornin lentes. Premeu aquí per a més informació.</string>
+    <string name="notification_size_warning">Les actualitzacions grosses poden fer un ús més elevat de la bateria i fer que les fonts es tornin lentes.</string>
     <string name="pref_update_only_completely_read_summary">Actualitza els mangues només si no hi ha capítols no llegits (llegits completament)</string>
     <string name="restrictions_">Restriccions: %1$s</string>
     <string name="display_buttons_bottom_reader">Botons sota el lector</string>

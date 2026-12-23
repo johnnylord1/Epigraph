@@ -74,7 +74,7 @@ export function createMangaRestoreDependencySession(deps: {
 
 export async function createProductionMangaDependencySession(file: File, format: "native" | "epigraph") {
   const [{ store, bumpContentSetupVersion }, { getManagedSourceRuntime }, { invoke }, { gql }, { GET_TRACKERS }] = await Promise.all([
-    import("../../store/state.svelte"), import("../manga/runtime"), import("@tauri-apps/api/core"), import("../client"), import("../startupQueries"),
+    import("../../store/state.svelte"), import("../manga/runtime"), import("../bridge"), import("../client"), import("../startupQueries"),
   ]);
   const profileId = store.runtimeResolvedLocalProfileId;
   const target = () => JSON.stringify([store.runtimeResolvedLocalProfileId, store.runtimeServerUrl]);

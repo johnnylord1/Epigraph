@@ -1,6 +1,11 @@
 // Taste tags are folded to English tokens ("acao" -> "action") so sources in
 // different languages agree. These are the reader-facing names of the common ones.
 const GENRE_LABELS: Record<string, Record<string, string>> = {
+  // English tokens read as names already; these two are written differently.
+  en: {
+    "sci fi": "Sci-fi",
+    "slice of life": "Slice of life",
+  },
   "pt-BR": {
     action: "Ação",
     adventure: "Aventura",
@@ -23,6 +28,9 @@ const GENRE_LABELS: Record<string, Record<string, string>> = {
     survival: "Sobrevivência",
     "super power": "Superpoderes",
     revenge: "Vingança",
+    music: "Música",
+    cooking: "Culinária",
+    medical: "Medicina",
   },
   es: {
     action: "Acción",
@@ -46,6 +54,9 @@ const GENRE_LABELS: Record<string, Record<string, string>> = {
     survival: "Supervivencia",
     "super power": "Superpoderes",
     revenge: "Venganza",
+    music: "Música",
+    cooking: "Cocina",
+    medical: "Medicina",
   },
   ja: {
     action: "アクション",
@@ -69,6 +80,12 @@ const GENRE_LABELS: Record<string, Record<string, string>> = {
     survival: "サバイバル",
     "super power": "超能力",
     revenge: "復讐",
+    music: "音楽",
+    cooking: "料理",
+    medical: "医療",
+    romance: "恋愛",
+    drama: "ドラマ",
+    isekai: "異世界",
   },
   "zh-CN": {
     action: "动作",
@@ -92,12 +109,19 @@ const GENRE_LABELS: Record<string, Record<string, string>> = {
     survival: "生存",
     "super power": "超能力",
     revenge: "复仇",
+    music: "音乐",
+    cooking: "美食",
+    medical: "医疗",
+    romance: "恋爱",
+    drama: "剧情",
+    isekai: "异世界",
   },
 };
 
-/** "sci fi" -> "Sci Fi" in English, "Ficção científica" in Portuguese, and so on. */
+/** "sci fi" -> "Sci-fi" in English, "Ficção científica" in Portuguese, "Martial Arts" when unnamed, and so on. */
 export function tasteTagLabel(tag: string, locale: string): string {
-  const localized = GENRE_LABELS[locale]?.[tag];
+  // "en-US" and "en-GB" read the "en" names.
+  const localized = (GENRE_LABELS[locale] ?? GENRE_LABELS[locale.split("-")[0]])?.[tag];
   if (localized) return localized;
   return tag
     .split(/[\s_-]+/)

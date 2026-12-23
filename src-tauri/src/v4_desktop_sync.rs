@@ -6,7 +6,8 @@
 //! 2. Persistent SSE stream (`GET /v4/events?sinceSeq=...`) applying remote `novels` & `books`
 //!    deltas directly into `library_sqlite` in $O(N)$ time (< 5 ms) and notifying the UI.
 //! 3. Immediate delta push (`POST /v4/deltas`) whenever the Desktop UI saves `novels` or `books`
-//!    (including real delete tombstones when an item is removed on Desktop).
+//!    (including real delete tombstones when an item is removed on Desktop). Edits pass through
+//!    `v4_desktop_outbox`, so those made while the Core is out of reach go out on reconnect.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -44,6 +45,7 @@ use crate::syncd_desktop::desktop_state_dir;
 use crate::syncd_replication::{
     apply_v4_novel_dependency_records, note_v4_novel_dependency_deletes,
 };
+use crate::v4_desktop_outbox as outbox;
 use crate::{
     book_library_state_path_for_profile, novel_library_state_path_for_profile,
     novel_library_state_path_for_target, novel_plugin_settings_path_for_target,
@@ -51,8 +53,16 @@ use crate::{
 };
 
 const RECONNECT_DELAY: Duration = Duration::from_secs(3);
+/// How long an edit the Core did not take waits while the event stream itself stays up.
+const OUTBOX_RETRY_DELAY: Duration = Duration::from_secs(30);
+const OUTBOX_BATCH_ITEMS: usize = 15_000;
 const MAX_SYNCED_BOOK_ASSET_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const V4_EVENT_LIBRARY_UPDATED: &str = "epigraph:v4-library-updated";
+/// Comics changed on another device. A joined computer's window brings them in through the comic
+/// bridge; the hosting one's looks for what this Core puts into its Suwayomi.
+const EVENT_COMIC_LIBRARY_CHANGED: &str = "syncd-comic-library-changed";
+/// A phone can send thousands of changes in a row; the window hears of them at most this often.
+const COMIC_ANNOUNCE_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
 struct ActiveV4Connection {
@@ -60,6 +70,18 @@ struct ActiveV4Connection {
     base_url: String,
     access_token: String,
     device_id: String,
+    /// Set for another computer's Core, whose certificate is pinned at pairing. The local Core
+    /// listens on loopback and is reached without pinning.
+    tls_cert_sha256: Option<String>,
+}
+
+impl ActiveV4Connection {
+    fn http_client(&self) -> Result<reqwest::Client, String> {
+        match self.tls_cert_sha256.as_deref() {
+            Some(pin) => crate::syncd_desktop::build_pinned_http_client(pin),
+            None => build_local_v4_client(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -80,8 +102,10 @@ static LIBRARY_LOCKS: OnceLock<StdMutex<HashMap<String, Arc<StdMutex<()>>>>> = O
 static LIBRARY_REVISIONS: OnceLock<StdMutex<HashMap<String, (u64, u64)>>> = OnceLock::new();
 static PROFILE_DEVICES: OnceLock<StdMutex<HashMap<String, String>>> = OnceLock::new();
 static PROFILE_HLCS: OnceLock<StdMutex<HashMap<String, (i64, i64)>>> = OnceLock::new();
-static PUBLISH_QUEUES: OnceLock<StdMutex<HashMap<String, mpsc::UnboundedSender<PublishBatch>>>> =
+/// Wakes the sender of a profile's outbox.
+static PUBLISH_QUEUES: OnceLock<StdMutex<HashMap<String, mpsc::UnboundedSender<()>>>> =
     OnceLock::new();
+static OUTBOX_SENDS: OnceLock<StdMutex<HashMap<String, Arc<Mutex<()>>>>> = OnceLock::new();
 static BOOK_ASSET_RETRIES: OnceLock<StdMutex<HashMap<String, (u32, Instant)>>> = OnceLock::new();
 static BOOK_ASSET_VERIFIED: OnceLock<StdMutex<HashMap<String, VerifiedBookAsset>>> =
     OnceLock::new();
@@ -280,12 +304,6 @@ fn synced_book_asset_candidates(doc: &Value) -> Vec<(String, Value, RemoteBookAs
     candidates
 }
 
-struct PublishBatch {
-    profile_id: String,
-    domain: &'static str,
-    items: Vec<V4IncomingItem>,
-}
-
 fn registry() -> &'static Arc<Mutex<V4DesktopRegistry>> {
     REGISTRY.get_or_init(|| Arc::new(Mutex::new(V4DesktopRegistry::default())))
 }
@@ -322,7 +340,7 @@ fn profile_hlcs() -> &'static StdMutex<HashMap<String, (i64, i64)>> {
     PROFILE_HLCS.get_or_init(|| StdMutex::new(HashMap::new()))
 }
 
-fn publish_queues() -> &'static StdMutex<HashMap<String, mpsc::UnboundedSender<PublishBatch>>> {
+fn publish_queues() -> &'static StdMutex<HashMap<String, mpsc::UnboundedSender<()>>> {
     PUBLISH_QUEUES.get_or_init(|| StdMutex::new(HashMap::new()))
 }
 
@@ -466,12 +484,7 @@ fn enqueue_stamped_diff(
         }
     }
 
-    let device_id = profile_devices()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(profile_id)
-        .cloned();
-    let Some(device_id) = device_id else {
+    let Some(device_id) = publishing_device_id(profile_id) else {
         return Ok(());
     };
     let loaded = match domain {
@@ -542,66 +555,189 @@ fn enqueue_stamped_diff(
             tracing::debug!(profile = %profile_id, error = %error, "V4 novel dependency delete note failed");
         }
     }
-    let sender = {
-        let mut queues = publish_queues().lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(sender) = queues.get(profile_id) {
-            sender.clone()
-        } else {
-            let (sender, mut receiver) = mpsc::unbounded_channel::<PublishBatch>();
-            let queue_profile = profile_id.to_owned();
-            tauri::async_runtime::spawn(async move {
-                while let Some(batch) = receiver.recv().await {
-                    let conn = registry()
-                        .lock()
-                        .await
-                        .connections
-                        .get(&queue_profile)
-                        .cloned();
-                    let Some(conn) = conn else { continue };
-                    let work_type = match batch.domain {
-                        DOC_BOOKS => Some("book.work"),
-                        DOC_NOVELS => Some("novel.work"),
-                        _ => None,
-                    };
-                    let deleted: HashSet<String> = batch
-                        .items
-                        .iter()
-                        .filter(|item| item.deleted && Some(item.entity_type.as_str()) == work_type)
-                        .map(|item| item.entity_key.clone())
-                        .collect();
-                    let domain = batch.domain;
-                    let profile_id = batch.profile_id.clone();
-                    let published: HashSet<String> = if domain == DOC_BOOKS {
-                        batch
-                            .items
-                            .iter()
-                            .filter(|item| !item.deleted && item.entity_type == "book.work")
-                            .filter_map(|item| canonical_book_sha(&item.entity_key))
-                            .collect()
-                    } else {
-                        HashSet::new()
-                    };
-                    if let Err(error) = push_v4_items(&conn, batch.items).await {
-                        tracing::debug!(profile = %queue_profile, error = %error, "V4 desktop queued publish failed");
-                    } else if domain == DOC_BOOKS {
-                        forget_published_books(Some(&profile_id), &deleted);
-                        schedule_book_asset_uploads(&conn, published);
-                    } else if domain == DOC_NOVELS {
-                        forget_published_novels(Some(&profile_id), &deleted);
-                    }
+    // The library is saved by now, so an outbox that cannot be written must not fail the save.
+    if let Err(error) = outbox::add(profile_id, &items) {
+        tracing::warn!(profile = %profile_id, error = %error, "V4 desktop edit could not be queued");
+        return Ok(());
+    }
+    wake_outbox(profile_id);
+    Ok(())
+}
+
+/// The device this profile's edits are stamped with. Before its worker first starts, as after
+/// opening the app with sync paused, only a profile that already caught up with a Core has one:
+/// any other uploads its whole library when it first connects.
+fn publishing_device_id(profile_id: &str) -> Option<String> {
+    let mut devices = profile_devices()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(device_id) = devices.get(profile_id) {
+        return Some(device_id.clone());
+    }
+    let cursors = std::fs::read_to_string(cursor_file_path().ok()?).ok()?;
+    let cursors = serde_json::from_str::<V4DesktopCursorFile>(&cursors).ok()?;
+    let suffix = format!("::{profile_id}");
+    cursors
+        .cursors
+        .iter()
+        .find(|(key, seq)| key.ends_with(&suffix) && **seq > 0)?;
+    let device_id = crate::syncd_desktop::load_persisted_state().ok()?.device_id;
+    if device_id.trim().is_empty() {
+        return None;
+    }
+    devices.insert(profile_id.to_owned(), device_id.clone());
+    Some(device_id)
+}
+
+fn wake_outbox(profile_id: &str) {
+    let mut queues = publish_queues().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(sender) = queues.get(profile_id) {
+        let _ = sender.send(());
+        return;
+    }
+    let (sender, mut receiver) = mpsc::unbounded_channel::<()>();
+    let _ = sender.send(());
+    queues.insert(profile_id.to_owned(), sender);
+    drop(queues);
+    let profile_id = profile_id.to_owned();
+    tauri::async_runtime::spawn(async move {
+        while receiver.recv().await.is_some() {
+            loop {
+                while receiver.try_recv().is_ok() {}
+                let conn = registry()
+                    .lock()
+                    .await
+                    .connections
+                    .get(&profile_id)
+                    .cloned();
+                // Paused or not connected yet: connecting sends what waits here.
+                let Some(conn) = conn else { break };
+                let Err(error) = send_outbox(&conn).await else {
+                    break;
+                };
+                tracing::debug!(profile = %profile_id, error = %error, "V4 desktop edits wait for the Core");
+                let _ = tokio::time::timeout(OUTBOX_RETRY_DELAY, receiver.recv()).await;
+            }
+        }
+    });
+}
+
+async fn with_outbox<T: Send + 'static>(
+    operation: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(operation)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Sends every waiting edit of the profile, or fails with the first reason they have to wait.
+async fn send_outbox(conn: &ActiveV4Connection) -> Result<(), String> {
+    let turn = OUTBOX_SENDS
+        .get_or_init(|| StdMutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .entry(conn.profile_id.clone())
+        .or_default()
+        .clone();
+    let _turn = turn.lock().await;
+    let profile = conn.profile_id.clone();
+    for domain in with_outbox(move || outbox::domains(&profile)).await? {
+        loop {
+            let (profile, of) = (conn.profile_id.clone(), domain.clone());
+            let items =
+                with_outbox(move || outbox::batch(&profile, &of, OUTBOX_BATCH_ITEMS)).await?;
+            if items.is_empty() {
+                break;
+            }
+            let sent = push_v4_items(conn, &items).await;
+            match &sent {
+                Ok(()) => note_published(conn, &items),
+                Err(error) if error.contains("HTTP 403") => {
+                    // This domain was not shared with this computer; the others still go through.
+                    tracing::warn!(profile = %conn.profile_id, domain = %domain, "V4 desktop edits are not allowed by the Core");
+                    break;
                 }
-            });
-            queues.insert(profile_id.to_owned(), sender.clone());
-            sender
+                Err(error)
+                    if ["HTTP 400", "HTTP 413", "HTTP 422"]
+                        .iter()
+                        .any(|status| error.contains(status)) =>
+                {
+                    // Sending the same edits again would get the same answer.
+                    tracing::warn!(profile = %conn.profile_id, domain = %domain, error = %error, "V4 desktop edits were refused and dropped");
+                }
+                Err(error) => return Err(error.clone()),
+            }
+            let profile = conn.profile_id.clone();
+            with_outbox(move || outbox::remove(&profile, &items)).await?;
+        }
+    }
+    Ok(())
+}
+
+/// The Core answered but did not take the edits; reaching it again is not the problem, and its
+/// changes can still be read. A refused sign-in is, so that one stops the cycle.
+fn outbox_failure_allows_receiving(error: &str) -> bool {
+    error.contains("HTTP ") && !error.contains("HTTP 401")
+}
+
+/// Leaves out records a waiting local edit is newer than, so a catch-up does not undo an edit the
+/// Core has yet to take. Once it does, the Core's copy is at least as new and applies normally.
+fn records_behind_pending_edits_removed<'a>(
+    profile_id: &str,
+    records: &'a [V4WireRecord],
+) -> std::borrow::Cow<'a, [V4WireRecord]> {
+    let pending = match outbox::pending_times(profile_id) {
+        Ok(pending) if !pending.is_empty() => pending,
+        Ok(_) => return std::borrow::Cow::Borrowed(records),
+        Err(error) => {
+            tracing::debug!(profile = %profile_id, error = %error, "V4 desktop outbox could not be read");
+            return std::borrow::Cow::Borrowed(records);
         }
     };
-    sender
-        .send(PublishBatch {
-            profile_id: profile_id.to_owned(),
-            domain,
-            items,
-        })
-        .map_err(|error| error.to_string())
+    let behind = |record: &V4WireRecord| {
+        pending
+            .get(&(
+                record.domain.clone(),
+                record.entity_type.clone(),
+                record.entity_key.clone(),
+            ))
+            .is_some_and(|&waiting| waiting > (record.hlc.ts_ms, record.hlc.counter))
+    };
+    if !records.iter().any(behind) {
+        return std::borrow::Cow::Borrowed(records);
+    }
+    std::borrow::Cow::Owned(
+        records
+            .iter()
+            .filter(|record| !behind(record))
+            .cloned()
+            .collect(),
+    )
+}
+
+fn note_published(conn: &ActiveV4Connection, items: &[V4IncomingItem]) {
+    let deleted = |entity_type: &str| -> HashSet<String> {
+        items
+            .iter()
+            .filter(|item| item.deleted && item.entity_type == entity_type)
+            .map(|item| item.entity_key.clone())
+            .collect()
+    };
+    forget_published_books(Some(&conn.profile_id), &deleted("book.work"));
+    forget_published_novels(Some(&conn.profile_id), &deleted("novel.work"));
+    let published = items
+        .iter()
+        .filter(|item| !item.deleted && item.entity_type == "book.work")
+        .filter_map(|item| canonical_book_sha(&item.entity_key))
+        .collect();
+    schedule_book_asset_uploads(conn, published);
+}
+
+/// Forgets the edits waiting for the Core a profile is leaving.
+pub fn clear_pending_edits(profile_id: &str) {
+    if let Err(error) = outbox::clear(&profile_key(Some(profile_id))) {
+        tracing::warn!(profile = %profile_id, error = %error, "V4 desktop outbox could not be cleared");
+    }
 }
 
 fn library_state_key(profile_id: Option<&str>, domain: &str) -> String {
@@ -640,6 +776,8 @@ pub fn note_library_loaded(profile_id: Option<&str>, domain: &str) -> u64 {
 }
 
 /// True when a queued frontend document was read before a remote SQLite apply.
+/// Production callers pass a revision token; this tokenless form only backs the revision tests.
+#[cfg(test)]
 pub fn frontend_write_is_stale(profile_id: Option<&str>, domain: &str) -> bool {
     frontend_write_is_stale_for_revision(profile_id, domain, None)
 }
@@ -1423,6 +1561,73 @@ fn is_desktop_handled_domain(domain: &str) -> bool {
     matches!(domain, "novels" | "books" | "extensions" | "preferences")
 }
 
+/// Comics are not written here: this Core or, on a joined computer, the window does it. A bulk commit does not say what it holds, so it counts.
+fn stream_event_may_change_comics(event: &str, record: Option<&V4WireRecord>) -> bool {
+    match event {
+        "delta" => record.is_some_and(|record| {
+            record.domain == "comics"
+                || (record.domain == "extensions" && record.entity_key.starts_with("comic:"))
+        }),
+        "bulk_committed" | "catchup_required" => true,
+        _ => false,
+    }
+}
+
+/// The profiles announced within the last interval, and whether more changed since.
+fn comic_announcements() -> &'static StdMutex<HashMap<String, bool>> {
+    static ANNOUNCEMENTS: OnceLock<StdMutex<HashMap<String, bool>>> = OnceLock::new();
+    ANNOUNCEMENTS.get_or_init(|| StdMutex::new(HashMap::new()))
+}
+
+/// The first change is announced at once, later ones when the interval ends.
+fn comic_change_starts_interval(profile_id: &str) -> bool {
+    let mut announcements = comic_announcements()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    match announcements.get_mut(profile_id) {
+        Some(changed_again) => {
+            *changed_again = true;
+            false
+        }
+        None => {
+            announcements.insert(profile_id.to_string(), false);
+            true
+        }
+    }
+}
+
+/// Whether changes came during the interval that ended, which starts another one.
+fn comic_interval_continues(profile_id: &str) -> bool {
+    let mut announcements = comic_announcements()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some(changed_again @ true) = announcements.get_mut(profile_id) {
+        *changed_again = false;
+        return true;
+    }
+    announcements.remove(profile_id);
+    false
+}
+
+fn announce_comic_change(app: &AppHandle, profile_id: &str) {
+    if !comic_change_starts_interval(profile_id) {
+        return;
+    }
+    let (app, profile_id) = (app.clone(), profile_id.to_string());
+    tokio::spawn(async move {
+        loop {
+            let _ = app.emit(
+                EVENT_COMIC_LIBRARY_CHANGED,
+                json!({ "localProfileId": profile_id }),
+            );
+            tokio::time::sleep(COMIC_ANNOUNCE_INTERVAL).await;
+            if !comic_interval_continues(&profile_id) {
+                break;
+            }
+        }
+    });
+}
+
 fn build_snapshot_url(base_url: &str, after_seq: Option<i64>, as_of_seq: Option<i64>) -> String {
     let mut url = format!(
         "{base_url}/v4/snapshot?domains={DESKTOP_V4_DOMAINS}&includeTombstones=true&limit={V4_PAGE_LIMIT}"
@@ -1547,13 +1752,15 @@ impl SseCursorFlusher {
     }
 }
 
-/// Registers the local Core V4 session for `profile_id` and spawns at most one live SSE worker.
+/// Registers the V4 session for `profile_id` and spawns at most one live SSE worker. The session is
+/// this desktop's own Core, or another computer's Core the profile joined (`tls_cert_sha256` set).
 pub async fn start_local_worker(
     app: AppHandle,
     profile_id: String,
     base_url: String,
     access_token: String,
     device_id: String,
+    tls_cert_sha256: Option<String>,
 ) {
     let profile_id = profile_key(Some(&profile_id));
     let normalized_base = base_url.trim_end_matches('/').to_string();
@@ -1562,6 +1769,7 @@ pub async fn start_local_worker(
         base_url: normalized_base,
         access_token,
         device_id,
+        tls_cert_sha256,
     };
     profile_devices()
         .lock()
@@ -1617,13 +1825,31 @@ async fn run_profile_v4_loop(app: AppHandle, profile_id: String) {
             break;
         };
 
-        let Ok(client) = build_local_v4_client() else {
+        let Ok(client) = conn.http_client() else {
             tokio::time::sleep(RECONNECT_DELAY).await;
             continue;
         };
 
-        if let Err(err) = sync_and_stream_once(&app, &client, &conn).await {
+        let result = sync_and_stream_once(&app, &client, &conn).await;
+        if let Err(err) = &result {
             tracing::debug!(profile = %conn.profile_id, error = %err, "V4 desktop SSE loop reconnecting");
+        }
+        // A newer session may have replaced this one while it ran; only the current one reports.
+        let current = registry()
+            .lock()
+            .await
+            .connections
+            .get(&profile_id)
+            .is_some_and(|active| active.base_url == conn.base_url);
+        if current && conn.tls_cert_sha256.is_some() {
+            crate::syncd_replication::note_joined_v4_worker_stopped(
+                &app,
+                &profile_id,
+                result
+                    .err()
+                    .unwrap_or_else(|| "V4 event stream ended.".to_string()),
+            )
+            .await;
         }
         tokio::time::sleep(RECONNECT_DELAY).await;
     }
@@ -1637,6 +1863,23 @@ async fn sync_and_stream_once(
     client: &reqwest::Client,
     conn: &ActiveV4Connection,
 ) -> Result<(), String> {
+    // Pausing or leaving the profile flips this, which ends the open event stream right away
+    // instead of letting it apply changes until the Core drops the connection.
+    let mut stopped = profile_asset_transfer_cancellation_receiver(&conn.profile_id);
+    if *stopped.borrow() {
+        return Ok(());
+    }
+    // Edits made while disconnected go first. One the Core keeps refusing must not stop this
+    // computer from receiving: it waits for the background sender, and the catch-up leaves the
+    // records it changed alone until then.
+    if let Err(error) = send_outbox(conn).await {
+        if !outbox_failure_allows_receiving(&error) {
+            return Err(error);
+        }
+        tracing::warn!(profile = %conn.profile_id, error = %error, "V4 desktop edits wait while changes keep coming in");
+        wake_outbox(&conn.profile_id);
+    }
+
     let cursor_key = format!("{}::{}", conn.base_url, conn.profile_id);
     let mut cursor = load_cursor(&cursor_key).await;
     let mut full_snapshot_applied = cursor == 0;
@@ -1719,6 +1962,11 @@ async fn sync_and_stream_once(
     if !resp.status().is_success() {
         return Err(format!("V4 SSE rejected with HTTP {}", resp.status()));
     }
+    if conn.tls_cert_sha256.is_some() {
+        crate::syncd_replication::note_joined_v4_worker_live(app, &conn.profile_id).await;
+        // The catch-up above leaves comics out, so what changed while disconnected is looked for now.
+        announce_comic_change(app, &conn.profile_id);
+    }
 
     let mut stream = resp.bytes_stream();
     let mut line_buf = String::new();
@@ -1727,10 +1975,16 @@ async fn sync_and_stream_once(
     let mut flusher = SseCursorFlusher::new(cursor);
 
     let stream_res: Result<(), String> = async {
-        while let Some(chunk) = stream.next().await {
+        loop {
+            let chunk = tokio::select! {
+                chunk = stream.next() => chunk,
+                _ = stopped.wait_for(|stop| *stop) => None,
+            };
+            let Some(chunk) = chunk else { break };
             let bytes = chunk.map_err(|err| err.to_string())?;
             let text = String::from_utf8_lossy(&bytes);
             line_buf.push_str(&text);
+            let mut comics_changed = false;
 
             while let Some(nl) = line_buf.find('\n') {
                 let line = line_buf[..nl].trim_end_matches('\r').to_string();
@@ -1744,6 +1998,8 @@ async fn sync_and_stream_once(
                             "delta" => {
                                 if let Ok(record) = serde_json::from_str::<V4WireRecord>(&payload) {
                                     if record.server_seq > cursor {
+                                        comics_changed |=
+                                            stream_event_may_change_comics(&ev, Some(&record));
                                         let relevant = is_desktop_handled_domain(&record.domain);
                                         if relevant {
                                             apply_remote_records_to_sqlite(
@@ -1762,6 +2018,7 @@ async fn sync_and_stream_once(
                                 }
                             }
                             "bulk_committed" | "catchup_required" => {
+                                comics_changed |= stream_event_may_change_comics(&ev, None);
                                 match pull_changes_paged(app, client, conn, cursor).await {
                                     Ok(next_seq) => {
                                         cursor = next_seq;
@@ -1789,6 +2046,9 @@ async fn sync_and_stream_once(
                     }
                     data_buf.push_str(data.trim_start());
                 }
+            }
+            if comics_changed {
+                announce_comic_change(app, &conn.profile_id);
             }
             // Heartbeats also wake the asset lane so files can appear without a record change.
             schedule_synced_book_asset_downloads(app, client, conn);
@@ -1929,7 +2189,7 @@ async fn seed_existing_novel_category_assignments(app: &AppHandle, conn: &Active
         let now = now_ms();
         restamp_repaired_novel_category_items(&conn.profile_id, &conn.device_id, now, &mut items);
     }
-    if let Err(error) = push_v4_items(conn, items).await {
+    if let Err(error) = push_v4_items(conn, &items).await {
         tracing::debug!(profile = %conn.profile_id, error = %error, "V4 existing novel category assignments could not be seeded");
     }
 }
@@ -2230,6 +2490,8 @@ fn apply_remote_records_to_sqlite(
     records: &[V4WireRecord],
     preserve_local_work_tombstones: bool,
 ) -> Result<(), String> {
+    let kept = records_behind_pending_edits_removed(profile_id, records);
+    let records: &[V4WireRecord] = &kept;
     let has_novels = records.iter().any(|r| r.domain == "novels");
     let has_books = records.iter().any(|r| r.domain == "books");
     let mut safe_novel_records = records.to_vec();
@@ -2986,7 +3248,7 @@ async fn upload_book_assets(conn: &ActiveV4Connection, only: Option<&HashSet<Str
             return;
         }
     };
-    let client = match build_local_v4_client() {
+    let client = match conn.http_client() {
         Ok(client) => client,
         Err(error) => {
             tracing::warn!(profile = %conn.profile_id, error = %error, "V4 book asset upload skipped: no HTTP client");
@@ -3017,9 +3279,26 @@ async fn upload_book_assets(conn: &ActiveV4Connection, only: Option<&HashSet<Str
     }
 }
 
-/// Books whose local cover file has no recorded fingerprint yet, with the fingerprint filled in.
-/// Keyed by book SHA-256; each value keeps the cover path it was computed from.
-async fn books_missing_cover_metadata(doc: &Value) -> HashMap<String, (String, Value)> {
+/// Asset fields a book is still missing, filled from its local files.
+#[derive(Debug, Clone)]
+struct FilledBookMetadata {
+    /// Cover path the cover fingerprint came from, when the cover was fingerprinted.
+    cover_path: Option<String>,
+    /// File size read from the book file, when the library had none.
+    byte_size: Option<u64>,
+    updated: Value,
+}
+
+fn has_positive_byte_size(book: &Value) -> bool {
+    book.get("byteSize")
+        .and_then(Value::as_i64)
+        .is_some_and(|size| size > 0)
+}
+
+/// Books whose local cover file has no recorded fingerprint yet, or whose book file has no
+/// recorded size, with the missing fields filled in. Keyed by book SHA-256. Other devices need
+/// the file size to know the book file can be downloaded.
+async fn books_missing_cover_metadata(doc: &Value) -> HashMap<String, FilledBookMetadata> {
     let mut filled = HashMap::new();
     for book in doc
         .get("books")
@@ -3027,55 +3306,86 @@ async fn books_missing_cover_metadata(doc: &Value) -> HashMap<String, (String, V
         .into_iter()
         .flatten()
     {
-        if book
+        let Some(sha) = book_sha(book) else { continue };
+        let mut entry = FilledBookMetadata {
+            cover_path: None,
+            byte_size: None,
+            updated: book.clone(),
+        };
+        let asset_path = book
+            .get("assetPath")
+            .and_then(Value::as_str)
+            .filter(|path| !path.trim().is_empty());
+        if let (false, Some(asset_path)) = (has_positive_byte_size(book), asset_path) {
+            match tokio::fs::metadata(asset_path).await {
+                Ok(meta) if meta.is_file() && meta.len() > 0 => {
+                    entry.byte_size = Some(meta.len());
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(book = %sha, error = %error, "V4 book file size unavailable");
+                }
+            }
+        }
+        let cover_missing = !book
             .get("coverAssetSha256")
             .and_then(Value::as_str)
-            .is_some_and(|sha| !sha.trim().is_empty())
-        {
-            continue;
-        }
+            .is_some_and(|sha| !sha.trim().is_empty());
         let cover_path = book
             .get("coverPath")
             .and_then(Value::as_str)
             .filter(|path| !path.trim().is_empty());
-        let (Some(sha), Some(cover_path)) = (book_sha(book), cover_path) else {
-            continue;
-        };
-        let mut updated = book.clone();
-        match crate::syncd_replication::refresh_local_book_cover_metadata(&mut updated).await {
-            Ok(true) => {
-                filled.insert(sha, (cover_path.to_owned(), updated));
+        if let (true, Some(cover_path)) = (cover_missing, cover_path) {
+            match crate::syncd_replication::refresh_local_book_cover_metadata(&mut entry.updated)
+                .await
+            {
+                Ok(true) => entry.cover_path = Some(cover_path.to_owned()),
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(book = %sha, error = %error, "V4 book cover fingerprint failed");
+                }
             }
-            Ok(false) => {}
-            Err(error) => {
-                tracing::warn!(book = %sha, error = %error, "V4 book cover fingerprint failed");
-            }
+        }
+        if entry.cover_path.is_some() || entry.byte_size.is_some() {
+            filled.insert(sha, entry);
         }
     }
     filled
 }
 
-/// Copies the computed cover fields into `doc` for books whose cover path is still the one the
-/// fingerprint came from and that still have no fingerprint. Returns true when `doc` changed.
-fn apply_filled_cover_metadata(doc: &mut Value, filled: &HashMap<String, (String, Value)>) -> bool {
+/// Copies the computed fields into `doc`: cover fields for books whose cover path is still the
+/// one the fingerprint came from and that still have no fingerprint, and the file size for books
+/// that still have none. Returns true when `doc` changed.
+fn apply_filled_cover_metadata(
+    doc: &mut Value,
+    filled: &HashMap<String, FilledBookMetadata>,
+) -> bool {
     let mut changed = false;
     let Some(books) = doc.get_mut("books").and_then(Value::as_array_mut) else {
         return false;
     };
     for book in books.iter_mut() {
         let Some(sha) = book_sha(book) else { continue };
-        let Some((cover_path, updated)) = filled.get(&sha) else {
+        let Some(entry) = filled.get(&sha) else {
             continue;
         };
-        let same_cover = book.get("coverPath").and_then(Value::as_str) == Some(cover_path.as_str());
-        let already_set = book
+        let same_cover = entry
+            .cover_path
+            .as_deref()
+            .is_some_and(|path| book.get("coverPath").and_then(Value::as_str) == Some(path));
+        let cover_already_set = book
             .get("coverAssetSha256")
             .and_then(Value::as_str)
             .is_some_and(|sha| !sha.trim().is_empty());
+        let size_missing = !has_positive_byte_size(book);
         let Some(object) = book.as_object_mut() else {
             continue;
         };
-        if !same_cover || already_set {
+        if let (Some(size), true) = (entry.byte_size, size_missing) {
+            object.insert("byteSize".to_owned(), json!(size));
+            changed = true;
+        }
+        if !same_cover || cover_already_set {
             continue;
         }
         for field in [
@@ -3084,7 +3394,7 @@ fn apply_filled_cover_metadata(doc: &mut Value, filled: &HashMap<String, (String
             "coverAssetMimeType",
             "hasCover",
         ] {
-            if let Some(value) = updated.get(field) {
+            if let Some(value) = entry.updated.get(field) {
                 object.insert(field.to_owned(), value.clone());
             }
         }
@@ -3093,9 +3403,10 @@ fn apply_filled_cover_metadata(doc: &mut Value, filled: &HashMap<String, (String
     changed
 }
 
-/// Gives books with a local cover file but no recorded cover fingerprint their fingerprint, so
-/// the cover is published with the book. Cover files are hashed outside the library lock; the
-/// result is saved only for books whose cover did not change meanwhile.
+/// Gives books with a local cover file but no recorded cover fingerprint their fingerprint, and
+/// books with no recorded file size their size, so the cover and the book file are published
+/// with the book. Files are read outside the library lock; a cover fingerprint is saved only for
+/// books whose cover did not change meanwhile.
 pub async fn fill_missing_book_cover_metadata(
     app: &AppHandle,
     profile_id: Option<&str>,
@@ -3288,11 +3599,8 @@ fn diff_v4_items_with_work_delete_gate(
     delta
 }
 
-async fn push_v4_items(
-    conn: &ActiveV4Connection,
-    items: Vec<V4IncomingItem>,
-) -> Result<(), String> {
-    let client = build_local_v4_client()?;
+async fn push_v4_items(conn: &ActiveV4Connection, items: &[V4IncomingItem]) -> Result<(), String> {
+    let client = conn.http_client()?;
     if items.len() <= 250 {
         let url = format!("{}/v4/deltas", conn.base_url);
         let resp = apply_v4_headers(client.post(&url), &conn.access_token)
@@ -3307,10 +3615,14 @@ async fn push_v4_items(
             ));
         }
     } else {
-        post_bulk_chunks(&client, conn, &items, "V4 desktop bulk push failed").await?;
+        post_bulk_chunks(&client, conn, items, "V4 desktop bulk push failed").await?;
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "v4_native_sync_e2e_tests.rs"]
+mod native_sync_e2e_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3463,6 +3775,7 @@ mod tests {
             base_url: format!("http://{}", listener.local_addr().unwrap()),
             access_token: "test-token".into(),
             device_id: "desktop-test".into(),
+            tls_cert_sha256: None,
         };
         let test_server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let client = reqwest::Client::new();
@@ -3760,6 +4073,7 @@ mod tests {
             base_url: origin,
             access_token: "test-token".into(),
             device_id: "desktop-test".into(),
+            tls_cert_sha256: None,
         };
         let lane = RemoteBookAssetLane {
             kind: BookAssetKind::File,
@@ -3837,6 +4151,45 @@ mod tests {
         );
         // A second pass finds nothing left to fill.
         assert!(books_missing_cover_metadata(&doc).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn book_without_a_file_size_gets_one_that_reaches_the_v4_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("book.epub");
+        std::fs::write(&file, b"epub bytes").unwrap();
+        let sha = "a".repeat(64);
+        let mut doc = json!({
+            "books": [
+                { "id": "new", "assetFingerprint": sha, "title": "New", "subtype": "epub",
+                  "assetPath": file.to_string_lossy(), "byteSize": null },
+                { "id": "sized", "assetFingerprint": "b".repeat(64), "title": "Sized",
+                  "subtype": "epub", "assetPath": file.to_string_lossy(), "byteSize": 3 },
+                { "id": "gone", "assetFingerprint": "c".repeat(64), "title": "Gone",
+                  "subtype": "epub", "assetPath": dir.path().join("missing.epub").to_string_lossy() }
+            ]
+        });
+
+        let filled = books_missing_cover_metadata(&doc).await;
+        assert_eq!(filled.keys().collect::<Vec<_>>(), vec![&sha]);
+        assert!(apply_filled_cover_metadata(&mut doc, &filled));
+        assert_eq!(doc["books"][0]["byteSize"], json!(10));
+        assert_eq!(doc["books"][1]["byteSize"], json!(3));
+        assert!(doc["books"][0].get("coverAssetSha256").is_none());
+
+        let exported = export_desktop_books_to_v4(&doc, "desktop-1", 1_000);
+        let record = exported
+            .iter()
+            .find(|item| item.entity_type == "book.work" && item.entity_key == sha)
+            .expect("book.work record");
+        assert_eq!(record.payload["byteSize"], json!(10));
+        assert_eq!(remote_book_asset_lanes(&doc["books"][0]).len(), 1);
+        assert!(books_missing_cover_metadata(&doc).await.is_empty());
+        // A size already set while the file was read is kept.
+        let mut raced = doc.clone();
+        raced["books"][0]["byteSize"] = json!(7);
+        assert!(!apply_filled_cover_metadata(&mut raced, &filled));
+        assert_eq!(raced["books"][0]["byteSize"], json!(7));
     }
 
     #[tokio::test]
@@ -4291,32 +4644,192 @@ mod tests {
         assert_eq!(delta[0].entity_key, format!("{sha_loaded}|bm-loaded"));
     }
 
-    #[test]
-    fn fifo_publish_queue_preserves_batch_order_and_monotonic_hlc() {
-        let profile = "test-fifo-queue-order";
-        let (tx, mut rx) = mpsc::unbounded_channel::<PublishBatch>();
-        publish_queues()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(profile.to_owned(), tx);
+    fn queued_book_doc(title: &str) -> String {
+        json!({ "books": [{ "id": "b1", "assetFingerprint": "f".repeat(64), "title": title, "subtype": "epub" }] }).to_string()
+    }
+
+    fn queued_profile(profile: &str) {
         profile_devices()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(profile.to_owned(), "desktop-fifo".to_owned());
+            .insert(profile.to_owned(), "desktop-outbox".to_owned());
+    }
 
-        let sha = "f".repeat(64);
-        let doc0 = json!({ "books": [{ "id": "b1", "assetFingerprint": sha, "title": "v0", "subtype": "epub" }] }).to_string();
-        let doc1 = json!({ "books": [{ "id": "b1", "assetFingerprint": sha, "title": "v1", "subtype": "epub" }] }).to_string();
-        let doc2 = json!({ "books": [{ "id": "b1", "assetFingerprint": sha, "title": "v2", "subtype": "epub" }] }).to_string();
+    #[tokio::test]
+    async fn offline_edits_wait_and_go_out_once_with_their_own_time() {
+        use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
 
-        enqueue_books_diff(Some(profile), Some(&doc0), &doc1).unwrap();
-        enqueue_books_diff(Some(profile), Some(&doc1), &doc2).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let _state = crate::syncd_desktop::DesktopStateDirTestGuard::override_with(dir.path());
+        let profile = "test-outbox-offline";
+        queued_profile(profile);
 
-        let first = rx.try_recv().unwrap();
-        let second = rx.try_recv().unwrap();
-        assert_eq!(first.items[0].payload["title"], json!("v1"));
-        assert_eq!(second.items[0].payload["title"], json!("v2"));
-        assert!(second.items[0].hlc > first.items[0].hlc);
+        // Nothing is connected: the paused desktop keeps the latest edit of the record.
+        enqueue_books_diff(
+            Some(profile),
+            Some(&queued_book_doc("v0")),
+            &queued_book_doc("v1"),
+        )
+        .unwrap();
+        let first = outbox::batch(profile, "books", 10).unwrap();
+        enqueue_books_diff(
+            Some(profile),
+            Some(&queued_book_doc("v1")),
+            &queued_book_doc("v2"),
+        )
+        .unwrap();
+        let waiting = outbox::batch(profile, "books", 10).unwrap();
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(waiting[0].payload["title"], json!("v2"));
+        assert!(waiting[0].hlc > first[0].hlc);
+
+        // A send that finished after the second edit leaves that edit waiting.
+        outbox::remove(profile, &first).unwrap();
+        assert_eq!(outbox::batch(profile, "books", 10).unwrap().len(), 1);
+
+        // The Core fails once, then takes it.
+        type Seen = Arc<StdMutex<Vec<Value>>>;
+        let seen: Seen = Arc::default();
+        let app = Router::new()
+            .route(
+                "/v4/deltas",
+                post(
+                    |State(seen): State<Seen>, Json(body): Json<Value>| async move {
+                        let mut seen = seen.lock().unwrap();
+                        seen.push(body);
+                        if seen.len() == 1 {
+                            StatusCode::SERVICE_UNAVAILABLE
+                        } else {
+                            StatusCode::OK
+                        }
+                    },
+                ),
+            )
+            .with_state(seen.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let conn = ActiveV4Connection {
+            profile_id: profile.to_owned(),
+            base_url,
+            access_token: "token".to_owned(),
+            device_id: "desktop-outbox".to_owned(),
+            tls_cert_sha256: None,
+        };
+
+        assert!(send_outbox(&conn).await.is_err());
+        assert_eq!(outbox::batch(profile, "books", 10).unwrap().len(), 1);
+        send_outbox(&conn).await.unwrap();
+        assert!(outbox::domains(profile).unwrap().is_empty());
+        send_outbox(&conn).await.unwrap();
+        server.abort();
+
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2, "an empty outbox sends nothing");
+        assert_eq!(seen[0], seen[1]);
+        assert_eq!(
+            seen[1]["items"][0]["hlc"],
+            serde_json::to_value(&waiting[0].hlc).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_catch_up_keeps_records_with_a_newer_waiting_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let _state = crate::syncd_desktop::DesktopStateDirTestGuard::override_with(dir.path());
+        let profile = "test-outbox-catch-up";
+        let edit = |key: &str, ts_ms: i64| V4IncomingItem {
+            client_mutation_id: None,
+            domain: "books".into(),
+            entity_type: "book.progress".into(),
+            entity_key: key.into(),
+            deleted: false,
+            hlc: Hlc::new(ts_ms, 0, "desktop"),
+            payload: json!({"totalProgression": 0.6}),
+        };
+        outbox::add(profile, &[edit("newer-here", 200), edit("older-here", 50)]).unwrap();
+        let record = |key: &str, ts_ms: i64| V4WireRecord {
+            server_seq: ts_ms,
+            domain: "books".into(),
+            entity_type: "book.progress".into(),
+            entity_key: key.into(),
+            deleted: false,
+            hlc: Hlc::new(ts_ms, 0, "phone"),
+            origin_device_id: "phone".into(),
+            payload: json!({"totalProgression": 0.1}),
+            updated_at_ms: ts_ms,
+        };
+        let incoming = [
+            record("newer-here", 100),
+            record("older-here", 100),
+            record("not-waiting", 100),
+        ];
+
+        let kept = records_behind_pending_edits_removed(profile, &incoming);
+        let keys: Vec<_> = kept.iter().map(|r| r.entity_key.as_str()).collect();
+        assert_eq!(keys, ["older-here", "not-waiting"]);
+        assert!(matches!(
+            records_behind_pending_edits_removed("test-outbox-other", &incoming),
+            std::borrow::Cow::Borrowed(_)
+        ));
+    }
+
+    #[test]
+    fn only_a_core_answer_other_than_sign_in_lets_changes_come_in() {
+        assert!(outbox_failure_allows_receiving(
+            "V4 desktop delta push failed: HTTP 500 Internal Server Error"
+        ));
+        assert!(outbox_failure_allows_receiving(
+            "V4 desktop bulk push failed: HTTP 409 Conflict"
+        ));
+        assert!(!outbox_failure_allows_receiving(
+            "V4 desktop delta push failed: HTTP 401 Unauthorized"
+        ));
+        assert!(!outbox_failure_allows_receiving(
+            "error sending request for url (http://127.0.0.1:4877/v4/deltas)"
+        ));
+    }
+
+    #[test]
+    fn leaving_a_core_forgets_only_that_profiles_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let _state = crate::syncd_desktop::DesktopStateDirTestGuard::override_with(dir.path());
+        for profile in ["test-outbox-leaving", "test-outbox-staying"] {
+            queued_profile(profile);
+            enqueue_books_diff(
+                Some(profile),
+                Some(&queued_book_doc("v0")),
+                &queued_book_doc("v1"),
+            )
+            .unwrap();
+        }
+        clear_pending_edits("test-outbox-leaving");
+        assert!(outbox::domains("test-outbox-leaving").unwrap().is_empty());
+        assert_eq!(outbox::domains("test-outbox-staying").unwrap(), ["books"]);
+    }
+
+    #[test]
+    fn edits_before_the_worker_starts_queue_only_for_a_profile_that_already_synced() {
+        let dir = tempfile::tempdir().unwrap();
+        let _state = crate::syncd_desktop::DesktopStateDirTestGuard::override_with(dir.path());
+        assert_eq!(publishing_device_id("test-outbox-restart"), None);
+        std::fs::write(
+            cursor_file_path().unwrap(),
+            json!({ "cursors": { "https://other::test-outbox-restart": 7 } }).to_string(),
+        )
+        .unwrap();
+        crate::syncd_desktop::save_persisted_state(
+            &crate::syncd_desktop::SyncdDesktopPersistedState {
+                device_id: "desktop-restart".to_owned(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            publishing_device_id("test-outbox-restart").as_deref(),
+            Some("desktop-restart")
+        );
+        assert_eq!(publishing_device_id("test-outbox-never"), None);
     }
 
     #[test]
@@ -4477,6 +4990,40 @@ mod tests {
         let parsed: Value = serde_json::from_str(&decompressed).unwrap();
         assert_eq!(parsed["finalBatch"], json!(true));
         assert_eq!(parsed["items"].as_array().unwrap().len(), 100);
+    }
+
+    #[test]
+    fn comic_changes_on_the_stream_wake_the_window() {
+        let record = |domain: &str, entity_key: &str| V4WireRecord {
+            server_seq: 7,
+            domain: domain.to_string(),
+            entity_type: "entry".to_string(),
+            entity_key: entity_key.to_string(),
+            deleted: false,
+            hlc: Hlc::new(1, 0, "host".to_string()),
+            origin_device_id: "host".to_string(),
+            payload: json!({}),
+            updated_at_ms: 1,
+        };
+        let wakes = |record: V4WireRecord| stream_event_may_change_comics("delta", Some(&record));
+        assert!(wakes(record("comics", "1|/manga/1")));
+        assert!(wakes(record("extensions", "comic:eu.source")));
+        assert!(!wakes(record("extensions", "novel:source")));
+        assert!(!wakes(record("novels", "1")));
+        assert!(stream_event_may_change_comics("bulk_committed", None));
+        assert!(!stream_event_may_change_comics("clock", None));
+    }
+
+    #[test]
+    fn a_burst_of_comic_changes_is_announced_once_per_interval() {
+        let profile = "comic-announce-burst";
+        assert!(comic_change_starts_interval(profile));
+        assert!(!comic_change_starts_interval(profile));
+        assert!(!comic_change_starts_interval(profile));
+        assert!(comic_interval_continues(profile));
+        assert!(!comic_interval_continues(profile));
+        assert!(comic_change_starts_interval(profile));
+        assert!(!comic_interval_continues(profile));
     }
 
     #[test]

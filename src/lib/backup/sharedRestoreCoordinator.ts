@@ -43,6 +43,18 @@ export function createSharedRestoreCoordinator(options: {
     observe(observer: (state: SharedRestoreSnapshot) => void) { observers.add(observer); observer(snapshot()); return () => observers.delete(observer); },
     detach() { observers.clear(); },
     cancel() { state.cancelled = true; publish(); },
+    // Only a new user action can resume a cancelled plan. A delayed run after
+    // dependency installation must still honor cancellation of the current attempt.
+    resumeCancelled() {
+      if (state.running) throw Error("RESTORE_CONFLICT");
+      assertTarget();
+      if (!state.cancelled) return;
+      state.cancelled = false;
+      for (const [id, status] of Object.entries(state.units)) {
+        if (status === "cancelled") state.units[id] = "pending";
+      }
+      publish();
+    },
     async run(requested: readonly DomainInvocation[]) {
       const units = Object.freeze(requested.map(unit => Object.freeze({ ...unit })));
       assertTarget();
@@ -57,7 +69,14 @@ export function createSharedRestoreCoordinator(options: {
       let release: (() => Promise<void>) | undefined;
       try {
         release = await options.admit?.();
-        if (!await options.ready(units)) throw Error("RESTORE_WAITING_FOR_DEPENDENCIES");
+        if (!state.cancelled) {
+          try {
+            if (!await options.ready(units)) throw Error("RESTORE_WAITING_FOR_DEPENDENCIES");
+          } catch (error) {
+            // A late readiness result cannot replace cancellation when no domain has started.
+            if (!state.cancelled) throw error;
+          }
+        }
         assertTarget();
         for (const unit of units) {
           assertTarget();

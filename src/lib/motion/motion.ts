@@ -16,6 +16,15 @@ let animationPreference: boolean | null = null;
 
 export function setAnimationPreference(enabled: boolean | null | undefined) {
   animationPreference = typeof enabled === "boolean" ? enabled : null;
+  if (typeof document !== "undefined") {
+    if (animationPreference === true) {
+      document.documentElement.dataset.epigraphReducedMotion = "false";
+    } else if (animationPreference === false) {
+      document.documentElement.dataset.epigraphReducedMotion = "true";
+    } else {
+      delete document.documentElement.dataset.epigraphReducedMotion;
+    }
+  }
 }
 
 /** True when the system asks for less motion, regardless of the app setting. */
@@ -230,7 +239,9 @@ export function fadeOutView(outgoing: Element | null | undefined, incoming?: Ele
  */
 export function leaveView(node: HTMLElement): TransitionConfig {
   if (prefersReducedMotion()) return { duration: 0 };
-  Object.assign(node.style, { position: "absolute", inset: "0", zIndex: "var(--component-app-leaving-page-z-index)", pointerEvents: "none" });
+  // The layout styles `[data-leaves][inert]`. Svelte keeps `inert` for the length of the outro and takes it back when
+  // the page returns before the fade ends; an inline style stayed on that page and left it dead to the mouse.
+  node.setAttribute("data-leaves", "");
   leaving += 1;
   setTimeout(() => (leaving -= 1), LEAVE_MS);
   return { duration: LEAVE_MS, easing: cubicOut, css: (t) => `opacity:${t}` };
@@ -276,32 +287,17 @@ const PRESSABLE = [
   ".n-popover-item", ".n-sidebar-btn", "[data-ripple]",
   ".series-primary", ".series-action", ".series-utility", ".series-icon", ".series-toolbar-btn",
 ].join(", ");
-/**
- * First-run primary actions that lean slightly toward the pointer. App buttons stay put: the pull grows
- * with the button's size, so wide in-app actions (Home's "Resume") visibly chased the cursor.
- */
-const MAGNETIC = ".fr-btn--primary";
-/** Farthest a magnetic button moves, in pixels, with the pointer at its edge. */
-const MAGNETIC_PULL_X = 3;
-const MAGNETIC_PULL_Y = 2;
-const clampUnit = (value: number) => Math.max(-1, Math.min(1, value));
 /** Fields whose focus underline grows from the click position. */
 const FIELD = ".fr-field, .n-field, .n-search";
 /** Nested roots (the first run inside the app shell) handle each pointer event once, innermost first. */
 const handledEvents = new WeakSet<Event>();
 
 /**
- * Pointer effects delegated from a root: press ripples, a slight magnetic pull on first-run primary actions,
- * tilt on `[data-tilt]` tiles, a spotlight on `[data-spotlight]` surfaces and field underlines that
- * grow from the click position. One set of listeners serves the whole subtree.
+ * Pointer effects delegated from a root: press ripples and field underlines that grow from the click position.
+ * One listener serves the whole subtree, and nothing listens to pointer movement.
  */
 export function pointerEffects(root: HTMLElement) {
   const reduced = prefersReducedMotion();
-  let magnetized: HTMLElement | null = null;
-  const release = () => {
-    if (magnetized) magnetized.style.translate = "";
-    magnetized = null;
-  };
   const onDown = (event: PointerEvent) => {
     if (handledEvents.has(event)) return;
     handledEvents.add(event);
@@ -339,56 +335,76 @@ export function pointerEffects(root: HTMLElement) {
     if (animation) animation.onfinish = remove;
     setTimeout(remove, 900);
   };
-  const onMove = (event: PointerEvent) => {
-    if (reduced || handledEvents.has(event)) return;
-    handledEvents.add(event);
-    const target = event.target as Element | null;
-    const primary = target?.closest<HTMLElement>(MAGNETIC);
-    if (primary !== magnetized) release();
-    if (primary && !(primary as HTMLButtonElement).disabled) {
-      // The pull follows where the pointer sits on the button, not its size, so a wide button
-      // drifts no further than a small one.
-      const rect = primary.getBoundingClientRect();
-      const x = clampUnit((event.clientX - rect.left) / rect.width * 2 - 1);
-      const y = clampUnit((event.clientY - rect.top) / rect.height * 2 - 1);
-      primary.style.translate = `${(x * MAGNETIC_PULL_X).toFixed(2)}px ${(y * MAGNETIC_PULL_Y).toFixed(2)}px`;
-      magnetized = primary;
-    }
-    const tilt = target?.closest<HTMLElement>("[data-tilt]");
-    if (tilt) {
-      const rect = tilt.getBoundingClientRect();
-      const x = (event.clientX - rect.left) / rect.width;
-      const y = (event.clientY - rect.top) / rect.height;
-      tilt.style.setProperty("--fr-tilt-y", `${(x - 0.5) * 14}deg`);
-      tilt.style.setProperty("--fr-tilt-x", `${(0.5 - y) * 12}deg`);
-      tilt.style.setProperty("--fr-glare-x", `${x * 100}%`);
-      tilt.style.setProperty("--fr-glare-y", `${y * 100}%`);
-    }
-    const spot = target?.closest<HTMLElement>("[data-spotlight]");
-    if (spot) {
-      const rect = spot.getBoundingClientRect();
-      spot.style.setProperty("--fr-spot-x", `${event.clientX - rect.left}px`);
-      spot.style.setProperty("--fr-spot-y", `${event.clientY - rect.top}px`);
-    }
-  };
-  const onOut = (event: PointerEvent) => {
-    const tilt = (event.target as Element | null)?.closest<HTMLElement>("[data-tilt]");
-    if (tilt && !tilt.contains(event.relatedTarget as Node | null)) {
-      tilt.style.setProperty("--fr-tilt-x", "0deg");
-      tilt.style.setProperty("--fr-tilt-y", "0deg");
-    }
-    if (magnetized && !magnetized.contains(event.relatedTarget as Node | null)) release();
-  };
   root.addEventListener("pointerdown", onDown);
-  root.addEventListener("pointermove", onMove);
-  root.addEventListener("pointerout", onOut);
   return {
     destroy() {
       root.removeEventListener("pointerdown", onDown);
-      root.removeEventListener("pointermove", onMove);
-      root.removeEventListener("pointerout", onOut);
-      release();
     },
+  };
+}
+
+type RouteSurfaceOptions = { direction?: -1 | 1; axis?: "x" | "y"; opacity?: number; distance?: number; duration?: number };
+
+/** Arrivals still on screen. Asking each ancestor with `getAnimations()` would flush style mid-navigation. */
+const routeArrivals = new Map<Animation, Element>();
+
+/** The approved desktop page arrival. It does not gate input or move persistent shell chrome. */
+export function playRouteArrival(
+  node: Element | null | undefined,
+  { direction = 1, axis = "x", opacity = 0, distance = 28, duration = 280 }: RouteSurfaceOptions = {},
+): Animation | null {
+  if (!node || prefersReducedMotion()) return null;
+  // Rapid navigation from a shell route into its own subpage uses the new intent's motion,
+  // not two inherited transforms/opacity curves applied at once.
+  for (const [arrival, element] of [...routeArrivals]) {
+    if (arrival.playState !== "running") routeArrivals.delete(arrival);
+    else if (element !== node && element.contains(node)) {
+      routeArrivals.delete(arrival);
+      arrival.cancel();
+    }
+  }
+  const offset = distance * direction;
+  const fromTransform = axis === "y"
+    ? `translate3d(0, ${offset}px, 0)`
+    : `translate3d(${offset}px, 0, 0)`;
+  const animation = animate(node, [
+    { opacity, transform: fromTransform },
+    { opacity: 1, transform: "none" },
+  ], { duration, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "backwards" });
+  if (animation) {
+    animation.id = "epigraph-route-arrive";
+    routeArrivals.set(animation, node);
+    const forget = () => routeArrivals.delete(animation);
+    animation.addEventListener?.("finish", forget);
+    animation.addEventListener?.("cancel", forget);
+  }
+  return animation;
+}
+
+type RouteSurfaceKey = { key: string; order: number; enabled: boolean };
+
+/** Replace an in-place subpage, not a control inside it. The initial mount belongs to its parent. */
+export function routeArrivalOnChange(node: HTMLElement, initial: RouteSurfaceKey) {
+  let before = initial;
+  let animation: Animation | null = null;
+  return {
+    update(next: RouteSurfaceKey) {
+      const previous = before;
+      before = next;
+      if (previous.key === next.key && previous.enabled === next.enabled) return;
+      animation?.cancel();
+      const subpage = previous.key.startsWith(next.key + "/") || next.key.startsWith(previous.key + "/");
+      const reverse = previous.key.startsWith(next.key + "/") || next.order < previous.order;
+      animation = previous.enabled && next.enabled
+        ? playRouteArrival(node, {
+            direction: reverse ? -1 : 1,
+            axis: subpage ? "x" : "y",
+            distance: subpage ? 24 : 16,
+            duration: 240,
+          })
+        : null;
+    },
+    destroy() { animation?.cancel(); },
   };
 }
 
@@ -623,43 +639,64 @@ function forwardClicksDuring(transition: ViewTransition) {
 }
 
 const THEME_REVEAL_MS = 900;
+type ThemeChoice = { apply: () => void | Promise<void>; origin: { x: number; y: number } };
 let themeReveal: { transition: ViewTransition; apply: () => void | Promise<void> } | null = null;
-let themeRevealStartedAt = -Infinity;
+let nextThemeReveal: ThemeChoice | null = null;
+
+/** Plays one reveal; when it ends, early or not, the choice that arrived meanwhile plays from its own click. */
+function playThemeReveal(doc: ViewTransitionDocument & { startViewTransition: NonNullable<ViewTransitionDocument["startViewTransition"]> }, { apply, origin }: ThemeChoice) {
+  const reveal = { transition: null as unknown as ViewTransition, apply };
+  try {
+    reveal.transition = doc.startViewTransition(() => reveal.apply());
+  } catch {
+    themeReveal = null;
+    void apply();
+    return;
+  }
+  const { transition } = reveal;
+  themeReveal = reveal;
+  const settle = () => {
+    if (themeReveal !== reveal) return;
+    themeReveal = null;
+    const next = nextThemeReveal;
+    nextThemeReveal = null;
+    if (next) playThemeReveal(doc, next);
+  };
+  transition.finished.then(settle, settle);
+  forwardClicksDuring(transition);
+  const radius = Math.hypot(Math.max(origin.x, innerWidth - origin.x), Math.max(origin.y, innerHeight - origin.y));
+  transition.ready.then(() => {
+    document.documentElement.animate(
+      { clipPath: [`circle(0 at ${origin.x}px ${origin.y}px)`, `circle(${radius}px at ${origin.x}px ${origin.y}px)`] },
+      { duration: THEME_REVEAL_MS, easing: OUT_EASING, pseudoElement: "::view-transition-new(root)" },
+    );
+  }).catch(() => {});
+}
 
 /**
  * Applies a theme change as a circle that grows from the pointer; falls back to an instant swap.
- * Choices made within a reveal of the last one swap at once: view transitions started at click
- * speed pile up, and a burst of them crashed the WebView2 renderer.
+ * A choice made during a reveal ends that reveal at once (its theme lands whole) and grows from its own
+ * click. Only one view transition runs at a time: transitions started on top of each other at click
+ * speed piled up, and a burst of them crashed the WebView2 renderer.
  */
 export function revealThemeChange(apply: () => void | Promise<void>, origin?: { x: number; y: number }) {
   const doc = document as ViewTransitionDocument;
-  const revealing = performance.now() - themeRevealStartedAt < THEME_REVEAL_MS;
-  if (!doc.startViewTransition || prefersReducedMotion() || !origin || revealing) {
-    // A skipped reveal still runs its update; it must not put the older choice back afterwards.
+  if (!doc.startViewTransition || prefersReducedMotion() || !origin) {
+    nextThemeReveal = null;
     if (themeReveal) {
+      // The skipped reveal still runs its update; it must not put its older choice back afterwards.
       themeReveal.apply = () => {};
       themeReveal.transition.skipTransition();
     }
     void apply();
     return;
   }
-  try {
-    const reveal = { transition: null as unknown as ViewTransition, apply };
-    reveal.transition = doc.startViewTransition(() => reveal.apply());
-    themeReveal = reveal;
-    themeRevealStartedAt = performance.now();
-    const clear = () => { if (themeReveal === reveal) themeReveal = null; };
-    reveal.transition.finished.then(clear, clear);
-    forwardClicksDuring(reveal.transition);
-    const radius = Math.hypot(Math.max(origin.x, innerWidth - origin.x), Math.max(origin.y, innerHeight - origin.y));
-    reveal.transition.ready.then(() => {
-      document.documentElement.animate(
-        { clipPath: [`circle(0 at ${origin.x}px ${origin.y}px)`, `circle(${radius}px at ${origin.x}px ${origin.y}px)`] },
-        { duration: THEME_REVEAL_MS, easing: OUT_EASING, pseudoElement: "::view-transition-new(root)" },
-      );
-    }).catch(() => {});
-  } catch {
-    themeReveal = null;
-    void apply();
+  const choice = { apply, origin };
+  if (themeReveal) {
+    // A later choice replaces one still waiting, so a burst plays at most the current reveal and the last.
+    nextThemeReveal = choice;
+    themeReveal.transition.skipTransition();
+    return;
   }
+  playThemeReveal(doc as Parameters<typeof playThemeReveal>[0], choice);
 }

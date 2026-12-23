@@ -7,7 +7,7 @@ import {
   type SyncdPairedDeviceView,
   type SyncdSyncProgress,
 } from "../syncdDesktop";
-import { firstRunSyncReadinessKey, refreshFirstRunSyncLibrary } from "./firstRunSyncReadiness";
+import { bringJoinedComics, firstRunSyncReadinessKey, refreshFirstRunSyncLibrary } from "./firstRunSyncReadiness";
 import { notifyInBackground } from "../backgroundNotifications";
 import { createSyncEta, syncEtaText } from "./syncEta";
 import { translate } from "../i18n/runtime";
@@ -179,6 +179,8 @@ function follow(marker: Marker) {
   const finish = async () => {
     // Recommendations read the library store; it is read again so they see every imported work.
     try {
+      if (marker.waitForReplication) await bringJoinedComics();
+      if (id !== runId) return;
       await refreshFirstRunSyncLibrary(marker.profileId, () => id === runId);
     } catch (error) {
       console.warn("First-run background sync could not read the library back.", error);

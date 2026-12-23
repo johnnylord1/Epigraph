@@ -143,9 +143,16 @@ const TRANSIENT_NOVEL_QUERY_PARAMS = new Set([
 ]);
 
 /** Mirrors the portable URL rules used by Sync V4 when matching local plugin paths. */
+/** Relative path the URL parser would hand back unchanged; parsing one costs a thrown error each time. */
+const PLAIN_NOVEL_PATH = /^\/?[\w~-][\w.~-]*(?:\/[\w~-][\w.~-]*)*\/?$/;
+
 export function normalizeNovelPath(value: string): string {
   const trimmed = value.trim();
   if (!trimmed) return "";
+  if (PLAIN_NOVEL_PATH.test(trimmed)) {
+    const path = trimmed.endsWith("/") ? trimmed.slice(0, -1) : trimmed;
+    return path.startsWith("/") ? path : `/${path}`;
+  }
 
   let parsed: URL | null = null;
   try {

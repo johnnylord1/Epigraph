@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { BooksSectionVM } from "../../lib/library/contracts";
 import type { BookEntry } from "../../lib/books/types";
@@ -20,6 +20,8 @@ vi.mock("../../lib/books/importFile", async (importOriginal) => ({
 }));
 
 vi.mock("@tauri-apps/api/window", () => ({
+  availableMonitors: async () => [],
+  currentMonitor: async () => null,
   getCurrentWindow: () => ({
     onDragDropEvent: async (callback: typeof dragHandler) => {
       dragHandler = callback;
@@ -182,12 +184,14 @@ describe("BooksLibraryBody", () => {
   test("keeps a broken source novel cover on the placeholder and allows sharing without plugin metadata", async () => {
     const { default: BooksLibraryBody } = await import("./BooksLibraryBody.svelte");
 
+    // A cover that loads: an address that fails on its own could break before the test looks.
+    const coverUrl = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
     const novel: PersistedNovelLibraryEntry = {
       id: "novel-1",
       title: "Source Novel",
       author: "Author",
       description: null,
-      coverUrl: "https://example.test/cover.jpg",
+      coverUrl,
       path: "/novel/1",
       status: "Ongoing",
       tags: [],
@@ -247,7 +251,7 @@ describe("BooksLibraryBody", () => {
     });
 
     const img = await screen.findByAltText("Source Novel");
-    expect(img).toHaveAttribute("src", "https://example.test/cover.jpg");
+    expect(img).toHaveAttribute("src", coverUrl);
 
     await fireEvent.error(img);
 
@@ -265,7 +269,7 @@ describe("BooksLibraryBody", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Share" }));
     const shareDialog = await screen.findByRole("dialog");
-    expect(shareDialog.querySelector(".share-list")?.textContent).toBe("- Source Novel");
+    expect(shareDialog.querySelector("pre")?.textContent).toBe("- Source Novel");
   });
 
   test("renders large source novel shelves through the virtual grid lazy resolver", async () => {
@@ -417,6 +421,87 @@ describe("BooksLibraryBody", () => {
     await vi.waitFor(() => expect(store.books.some((book) => book.id === "book-picked")).toBe(true));
   });
 
+  test("removes a selected novel from the library after asking", async () => {
+    const { default: BooksLibraryBody } = await import("./BooksLibraryBody.svelte");
+    const onRemoveNovels = vi.fn(async () => {});
+
+    const novel: PersistedNovelLibraryEntry = {
+      id: "novel-1",
+      title: "Source Novel",
+      author: "Author",
+      description: null,
+      coverUrl: "https://example.test/cover.jpg",
+      path: "/novel/1",
+      status: "Ongoing",
+      tags: [],
+      chapterCount: 4,
+      addedAt: 1,
+      updatedAt: 2,
+      source: {
+        repositoryUrl: "https://example.test/plugins.json",
+        repositoryName: "Test",
+        pluginId: null,
+        pluginName: null,
+        pluginVersion: "1.0.0",
+        sourceId: null,
+        sourceName: null,
+        lang: null,
+      },
+    };
+
+    const vm: BooksSectionVM = {
+      kind: "books",
+      sectionTabs: [],
+      collections: [],
+      toolbar: {
+        searchValue: "",
+        searchPlaceholder: "Search books",
+        sortMode: "recentlyAdded",
+        sortDir: "desc",
+        sortOptions: [],
+        filterValue: "ALL",
+        filterOptions: [],
+      },
+      loading: false,
+      error: null,
+      emptyMessage: "Empty",
+      cards: [],
+      typeOptions: [],
+      activeCategoryId: null,
+      activeType: "all",
+      activeStatus: "all",
+      dragDropEnabled: false,
+      importing: false,
+      dropActive: false,
+    };
+
+    render(BooksLibraryBody, {
+      props: {
+        vm,
+        books: [],
+        totalBooks: 0,
+        novelEntries: [novel],
+        viewKey: "novels",
+        viewMode: "grid",
+        preferredColumns: "auto",
+        showProgress: true,
+        showOutline: true,
+        onRemoveNovels,
+      },
+    });
+
+    const cardBtn = await screen.findByRole("button", { name: /Source Novel/i });
+    await fireEvent.pointerDown(cardBtn, { button: 0 });
+    await screen.findByText("1 selected");
+    await fireEvent.pointerUp(cardBtn, { button: 0 });
+    await fireEvent.click(cardBtn);
+    await fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Your place and bookmarks in it are deleted too.");
+    await fireEvent.click(within(dialog).getByRole("button", { name: /^Remove/ }));
+    await waitFor(() => expect(onRemoveNovels).toHaveBeenCalledWith(["novel-1"]));
+  });
+
   test("supports multi-selection and sharing local books without external links", async () => {
     const { default: BooksLibraryBody } = await import("./BooksLibraryBody.svelte");
 
@@ -486,6 +571,6 @@ describe("BooksLibraryBody", () => {
     await fireEvent.click(shareBtn);
 
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.querySelector(".share-list")?.textContent).toBe("- Omniscient Reader's Viewpoint");
+    expect(dialog.querySelector("pre")?.textContent).toBe("- Omniscient Reader's Viewpoint");
   });
 });

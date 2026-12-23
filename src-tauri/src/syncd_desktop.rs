@@ -43,7 +43,7 @@ const CLIENT_PROTOCOL_VERSION: u32 = 1;
 const EVENT_DESKTOP_STATE: &str = "syncd-desktop-state";
 const EVENT_PAIRING_STATUS: &str = "syncd-pairing-status";
 const EVENT_RECONNECT_STATUS: &str = "syncd-reconnect-status";
-const DISCOVERY_BROWSE_TIMEOUT: Duration = Duration::from_secs(5);
+const DISCOVERY_BROWSE_TIMEOUT: Duration = Duration::from_secs(3);
 const DISCOVERY_CONTRACT_TIMEOUT: Duration = Duration::from_secs(4);
 const HOST_DECISION_TIMEOUT: Duration = Duration::from_secs(8);
 const PAIRING_LISTENER_RETRY_DELAY: Duration = Duration::from_millis(500);
@@ -346,8 +346,6 @@ impl ServerCertVerifier for FingerprintVerifier {
 pub async fn syncd_list_discovery_candidates(
     app: AppHandle,
 ) -> Result<Vec<SyncdDesktopDiscoveryCandidate>, String> {
-    // This computer's own Core advertises itself on the same network; it is never a peer.
-    let own_server_id = syncd_sidecar::current_server_id(&app);
     // Browsing waits on the network; keep it off the async workers.
     let services = tokio::task::spawn_blocking(|| -> Result<Vec<ResolvedService>, String> {
         let browser = ServiceDaemon::new().map_err(|error| error.to_string())?;
@@ -357,8 +355,10 @@ pub async fn syncd_list_discovery_candidates(
         let legacy_receiver = browser
             .browse(LEGACY_SYNCD_DISCOVERY_SERVICE_NAME)
             .map_err(|error| error.to_string())?;
-        let mut services = browse_mdns_services(receiver)?;
-        services.extend(browse_mdns_services(legacy_receiver)?);
+        // Both names are searched during the same wait: each receiver keeps what arrived meanwhile.
+        let deadline = std::time::Instant::now() + DISCOVERY_BROWSE_TIMEOUT;
+        let mut services = browse_mdns_services(receiver, deadline)?;
+        services.extend(browse_mdns_services(legacy_receiver, deadline)?);
         let _ = browser.shutdown();
         Ok(services)
     })
@@ -390,9 +390,17 @@ pub async fn syncd_list_discovery_candidates(
     }))
     .await;
 
+    // This computer's own Core advertises itself on the same network; it is never a peer. Its
+    // identity is read only now: the Core may still be starting when browsing begins.
+    let own_server_id = syncd_sidecar::current_server_id(&app);
+    let own_manifest = syncd_sidecar::own_core_manifest_identity();
     let mut candidates = Vec::new();
     for (service, origin, tls_cert_sha256, contract) in contracts.into_iter().flatten() {
-        if own_server_id.as_deref() == Some(contract.server_id.as_str()) {
+        let own_manifest_match = own_manifest.as_ref().is_some_and(|(server_id, fingerprint)| {
+            server_id == &contract.server_id
+                || fingerprint.eq_ignore_ascii_case(tls_cert_sha256.trim())
+        });
+        if own_server_id.as_deref() == Some(contract.server_id.as_str()) || own_manifest_match {
             continue;
         }
         candidates.push(SyncdDesktopDiscoveryCandidate {
@@ -2102,14 +2110,14 @@ fn build_attempt_plans(guidance: &SyncdClientDiscoveryGuidanceContract) -> Vec<S
     plans
 }
 
-fn browse_mdns_services(receiver: Receiver<ServiceEvent>) -> Result<Vec<ResolvedService>, String> {
-    let deadline = std::time::Instant::now() + DISCOVERY_BROWSE_TIMEOUT;
+fn browse_mdns_services(
+    receiver: Receiver<ServiceEvent>,
+    deadline: std::time::Instant,
+) -> Result<Vec<ResolvedService>, String> {
     let mut services = BTreeMap::<String, ResolvedService>::new();
     loop {
+        // Past the deadline this still empties what is already waiting, then stops.
         let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-        if remaining.is_zero() {
-            break;
-        }
         match receiver.recv_timeout(remaining) {
             Ok(ServiceEvent::ServiceResolved(service)) if service.is_valid() => {
                 services.insert(service.get_fullname().to_string(), (*service).clone());

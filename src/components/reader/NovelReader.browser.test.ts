@@ -45,7 +45,11 @@ vi.mock("../../lib/novels/sources", async (importOriginal) => ({
   readInstalledNovelChapter: readChapter,
   loadInstalledNovelSources: async () => [],
 }));
-vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onCloseRequested: async () => () => {}, close: vi.fn() }) }));
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({ onCloseRequested: async () => () => {}, close: vi.fn() }),
+  availableMonitors: async () => [],
+  currentMonitor: async () => null,
+}));
 vi.mock("../../lib/novels/offlineChapters", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../lib/novels/offlineChapters")>(),
   loadCachedNovelChapter: async () => null,
@@ -63,9 +67,17 @@ import NovelReader from "./NovelReader.svelte";
 import NovelDetail from "../pages/NovelDetail.svelte";
 const content = Array.from({ length: 80 }, (_, index) => `<p>Reading paragraph ${index}. A quiet afternoon in the library.</p>`).join("");
 
+// The chapter's text sits between the two chapter edges, and reading progress is measured over the text alone.
+function chapterTextRange(viewer: HTMLElement) {
+  const start = viewer.querySelector<HTMLElement>(".chapter-edge--start")?.offsetHeight ?? 0;
+  const end = viewer.querySelector<HTMLElement>(".chapter-edge--end")?.offsetHeight ?? 0;
+  return { start, length: viewer.scrollHeight - viewer.clientHeight - start - end };
+}
+
 async function scrollTo(viewer: HTMLElement, fraction: number) {
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  viewer.scrollTop = (viewer.scrollHeight - viewer.clientHeight) * fraction;
+  const { start, length } = chapterTextRange(viewer);
+  viewer.scrollTop = start + length * fraction;
   await fireEvent.scroll(viewer);
 }
 
@@ -120,13 +132,19 @@ describe("novel reader progress lifecycle", () => {
     return state;
   }
 
+  /** The detail page's continue ribbon: the chapter on its line, then "Continue reading". */
+  async function continueRibbonAt(chapter: string) {
+    await waitFor(() => expect(document.querySelector(".ep-rib__at")?.textContent).toContain(chapter));
+    return screen.getByRole("button", { name: "Continue reading" });
+  }
+
   test("refreshes the Continue button and opens the latest position after sync", async () => {
     const state = seedDetailWithUnreadGap();
     disk.state = updateNovelReadingProgress(state, {
       novelId: "novel", chapterId: "chapter-107", chapterTitle: "Chapter 107", chapterProgress: 0.4, updatedAt: 2,
     });
     render(NovelDetail);
-    await screen.findByRole("button", { name: "Continue ch. 107" });
+    await continueRibbonAt("Chapter 107");
 
     disk.state = updateNovelReadingProgress(disk.state, {
       novelId: "novel", chapterId: "chapter-148", chapterTitle: "Chapter 148", chapterProgress: 0.85, updatedAt: 3,
@@ -134,14 +152,14 @@ describe("novel reader progress lifecycle", () => {
     await reloadNovelLibraryState({ profileId: "test" });
     store.bumpContentSetupVersion();
 
-    await fireEvent.click(await screen.findByRole("button", { name: "Continue ch. 148" }));
+    await fireEvent.click(await continueRibbonAt("Chapter 148"));
     expect(store.activeNovelReader?.chapterId).toBe("chapter-148");
   });
 
   test("resumes from synced partial chapter progress past an earlier unread gap", async () => {
     seedDetailWithUnreadGap();
     const detail = render(NovelDetail);
-    await fireEvent.click(await screen.findByRole("button", { name: "Continue ch. 148" }));
+    await fireEvent.click(await continueRibbonAt("Chapter 148"));
     expect(store.activeNovelReader?.chapterId).toBe("chapter-148");
     detail.unmount();
 
@@ -149,13 +167,14 @@ describe("novel reader progress lifecycle", () => {
     await waitFor(() => {
       const viewer = container.querySelector<HTMLElement>(".novel-viewer");
       expect(viewer?.scrollTop).toBeGreaterThan(0);
-      expect(viewer!.scrollTop / (viewer!.scrollHeight - viewer!.clientHeight)).toBeCloseTo(0.85, 2);
+      const { start, length } = chapterTextRange(viewer!);
+      expect((viewer!.scrollTop - start) / length).toBeCloseTo(0.85, 2);
     });
   });
 
   async function openFontMenu() {
     await fireEvent.click(screen.getByTitle("Settings"));
-    await fireEvent.click(screen.getByRole("button", { name: /^Typography/ }));
+    expect(screen.getByRole("button", { name: "Text", pressed: true })).toBeVisible();
     return screen.getByRole<HTMLSelectElement>("combobox", { name: "Font" });
   }
 
@@ -178,6 +197,25 @@ describe("novel reader progress lifecycle", () => {
     }
   });
 
+  test("preloads only once at the chosen threshold and advances only past the end screen", async () => {
+    store.settings.novelAutoNextChapter = true;
+    store.settings.novelLoadNextAt = 90;
+    const { container } = render(NovelReader);
+    const viewer = container.querySelector<HTMLElement>(".novel-viewer")!;
+    await waitFor(() => expect(viewer.scrollTop).toBeGreaterThan(0));
+    await scrollTo(viewer, 0.85);
+    expect(readChapter).toHaveBeenCalledTimes(1);
+    await scrollTo(viewer, 0.92);
+    await scrollTo(viewer, 0.96);
+    await waitFor(() => expect(readChapter).toHaveBeenCalledTimes(2));
+    expect(store.activeNovelReader?.chapterId).toBe("chapter-0");
+    viewer.scrollTop = viewer.scrollHeight;
+    await fireEvent.scroll(viewer);
+    await waitFor(() => expect(store.activeNovelReader?.chapterId).toBe("chapter-1"));
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Reading paragraph"));
+    expect(readChapter).toHaveBeenCalledTimes(2);
+  });
+
   test("applies a new font choice to the current chapter", async () => {
     const { container } = render(NovelReader);
     const select = await openFontMenu();
@@ -185,6 +223,11 @@ describe("novel reader progress lifecycle", () => {
     await fireEvent.change(select, { target: { value: cambria.value } });
 
     expect(store.settings.proseReaderFontFamily).toBe(cambria.value);
+    const font = container.querySelector(".rp-type .rp-pick")!.getBoundingClientRect();
+    const size = container.querySelector(".rp-type .rp-num")!.getBoundingClientRect();
+    expect(font.width).toBeGreaterThan(0);
+    expect(font.right).toBeLessThanOrEqual(size.left);
+    expect(Math.abs((font.top + font.bottom - size.top - size.bottom) / 2)).toBeLessThan(1);
     await waitFor(() => {
       const article = container.querySelector("article");
       expect(article && getComputedStyle(article).fontFamily).toContain("Cambria");
@@ -210,7 +253,7 @@ describe("novel reader progress lifecycle", () => {
       const expectedBackground = cssColor(PROSE_READER_PALETTES[palette].surface);
       const expectedText = cssColor(PROSE_READER_PALETTES[palette].text);
       await waitFor(() => {
-        expect(getComputedStyle(article).backgroundColor).toBe(expectedBackground);
+        expect(getComputedStyle(viewer).backgroundColor).toBe(expectedBackground);
         expect(getComputedStyle(article).color).toBe(expectedText);
         expect(getComputedStyle(viewer).color).toBe(expectedText);
       });
@@ -219,11 +262,89 @@ describe("novel reader progress lifecycle", () => {
     store.settings.proseReaderTextColor = "#203040";
     store.settings.proseReaderBackgroundColor = "#f0e0d0";
     await waitFor(() => {
-      expect(getComputedStyle(article).backgroundColor).toBe("rgb(240, 224, 208)");
+      expect(getComputedStyle(viewer).backgroundColor).toBe("rgb(240, 224, 208)");
       expect(getComputedStyle(article).color).toBe("rgb(32, 48, 64)");
     });
     expect(disk.state.progress).toEqual([]);
     expect(disk.state.chapters.every((chapter: { unread: boolean }) => chapter.unread)).toBe(true);
+  });
+
+  test("custom colors belong to Nocturne, and another theme keeps its own", async () => {
+    const { container } = render(NovelReader);
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Reading paragraph"));
+    const article = container.querySelector("article")!;
+    const viewer = container.querySelector<HTMLElement>(".novel-viewer")!;
+    store.settings.proseReaderTheme = "light";
+    store.settings.proseReaderTextColor = "#203040";
+    store.settings.proseReaderBackgroundColor = "#f0e0d0";
+
+    await waitFor(() => {
+      expect(getComputedStyle(article).color).toBe("rgb(25, 21, 29)");
+      expect(getComputedStyle(viewer).backgroundColor).toBe("rgb(248, 244, 236)");
+    });
+
+    store.settings.novelCustomColors = true;
+    await Promise.resolve();
+    expect(getComputedStyle(article).color).toBe("rgb(25, 21, 29)");
+
+    store.settings.proseReaderTheme = "nocturne";
+    await waitFor(() => {
+      expect(getComputedStyle(article).color).toBe("rgb(32, 48, 64)");
+      expect(getComputedStyle(viewer).backgroundColor).toBe("rgb(240, 224, 208)");
+    });
+
+    store.settings.novelCustomColors = false;
+    await waitFor(() => {
+      expect(getComputedStyle(article).color).not.toBe("rgb(32, 48, 64)");
+      expect(getComputedStyle(viewer).backgroundColor).not.toBe("rgb(240, 224, 208)");
+    });
+  });
+
+  test("applies and removes the novel color filter and custom tint", async () => {
+    const { container } = render(NovelReader);
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Reading paragraph"));
+    // The paper changes with the text, so an inverted page stays readable.
+    const viewer = container.querySelector<HTMLElement>(".novel-viewer")!;
+    const tint = () => container.querySelector<HTMLElement>(".novel-tint");
+    expect(getComputedStyle(viewer).filter).toBe("none");
+    expect(tint()).toBeNull();
+
+    store.settings.novelColorFilter = "gray";
+    store.settings.novelCustomTint = true;
+    store.settings.novelCustomTintColor = "#E8A23C";
+    store.settings.novelCustomTintOpacity = 0.4;
+    store.settings.novelCustomTintBlend = "multiply";
+    await waitFor(() => {
+      expect(getComputedStyle(viewer).filter).toBe("grayscale(1)");
+      expect(getComputedStyle(tint()!).backgroundColor).toBe("rgb(232, 162, 60)");
+      expect(getComputedStyle(tint()!).opacity).toBe("0.4");
+      expect(getComputedStyle(tint()!).mixBlendMode).toBe("multiply");
+    });
+    // Covers the page without catching its clicks.
+    expect(getComputedStyle(tint()!).pointerEvents).toBe("none");
+    expect(tint()!.getBoundingClientRect().height).toBe(viewer.getBoundingClientRect().height);
+
+    store.settings.novelColorFilter = "off";
+    store.settings.novelCustomTint = false;
+    await waitFor(() => {
+      expect(getComputedStyle(viewer).filter).toBe("none");
+      expect(tint()).toBeNull();
+    });
+  });
+
+  test("lets source fonts through by default and can force the selected novel font", async () => {
+    readChapter.mockResolvedValue({ content: '<p style="font-family: \'Courier New\'">Source font fixture</p>' });
+    const { container } = render(NovelReader);
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Source font fixture"));
+    const article = container.querySelector<HTMLElement>("article")!;
+    const paragraph = article.querySelector<HTMLElement>("p")!;
+    store.settings.proseReaderFontFamily = "Georgia, serif";
+
+    await waitFor(() => expect(getComputedStyle(paragraph).fontFamily).toContain("Courier New"));
+    store.settings.novelSourceFonts = false;
+    await waitFor(() => expect(getComputedStyle(paragraph).fontFamily).toContain("Georgia"));
+    store.settings.novelSourceFonts = true;
+    await waitFor(() => expect(getComputedStyle(paragraph).fontFamily).toContain("Courier New"));
   });
 
   test("does not mark the next chapter as read while its content is loading", async () => {
@@ -234,7 +355,7 @@ describe("novel reader progress lifecycle", () => {
     await waitFor(() => expect(disk.state.progress[0]?.progressPercent).toBeCloseTo(0.2, 1));
     let finishLoad!: (value: { content: string }) => void;
     readChapter.mockImplementationOnce(() => new Promise((resolve) => { finishLoad = resolve; }));
-    await fireEvent.click(screen.getByTitle("Next"));
+    await fireEvent.click(screen.getByRole("button", { name: "Next chapter" }));
     await waitFor(() => expect(finishLoad).toBeTypeOf("function"));
     await fireEvent.scroll(viewer);
     await new Promise((resolve) => setTimeout(resolve, 550));
@@ -244,12 +365,17 @@ describe("novel reader progress lifecycle", () => {
 
   test("scrolling past a chapter end completes it and advances without clicking next", async () => {
     const { viewer } = await mountedReader();
+    // the seam under the text is part of the chapter's end: only its very bottom moves on
     await scrollTo(viewer, 0.995);
+    await fireEvent.wheel(viewer, { deltaY: 120 });
+    expect(store.activeNovelReader?.chapterId).toBe("chapter-0");
+    viewer.scrollTop = viewer.scrollHeight;
     await fireEvent.wheel(viewer, { deltaY: 120 });
     await waitFor(() => expect(store.activeNovelReader?.chapterId).toBe("chapter-1"));
     expect(disk.state.chapters.find((chapter: { id: string }) => chapter.id === "chapter-0")?.unread).toBe(false);
     await waitFor(() => expect(document.querySelector(".center-overlay")).toBeNull());
     await scrollTo(viewer, 0);
+    viewer.scrollTop = 0;
     await fireEvent.wheel(viewer, { deltaY: -120 });
     await waitFor(() => expect(store.activeNovelReader?.chapterId).toBe("chapter-0"));
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -265,6 +391,51 @@ describe("novel reader progress lifecycle", () => {
     viewer.dispatchEvent(new Event("scroll"));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(store.activeNovelReader?.chapterId).toBe("chapter-0");
+  });
+
+  test("marks a chapter that fits on screen read when it opens, unless that is turned off", async () => {
+    readChapter.mockResolvedValue({ content: "<p>Short chapter</p>" });
+    const first = render(NovelReader);
+    await waitFor(() => expect(disk.state.chapters[0].unread).toBe(false));
+    first.unmount();
+    resetNovelLibraryStateCacheForTests();
+    disk.state.chapters[0].unread = true;
+    disk.state.progress = [];
+    disk.state.history = [];
+    store.settings = { ...store.settings, novelMarkShortRead: false };
+    const { container } = render(NovelReader);
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Short chapter"));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(disk.state.chapters[0].unread).toBe(true);
+  });
+
+  test("cleans the chapter text as set: long paragraphs, stylized letters, images", async () => {
+    const long = Array.from({ length: 30 }, (_, index) => `Sentence number ${index} has a few more words in it.`).join(" ");
+    readChapter.mockResolvedValue({ content: `<p>${long}</p><p>𝓕𝓪𝓷𝓬𝔂 ｔｅｘｔ</p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="art">` });
+    const { container } = render(NovelReader);
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Fancy text"));
+    const article = () => container.querySelector<HTMLElement>("article")!;
+    expect(article().querySelectorAll("p")).toHaveLength(2);
+    expect(article().querySelector("img")).not.toBeNull();
+    store.settings = { ...store.settings, novelSplitParagraphs: true, novelSplitAfter: 100, novelBlockImages: true, novelPlainLetters: false };
+    await waitFor(() => expect(article().querySelectorAll("p").length).toBeGreaterThan(2));
+    expect(article().querySelector("img")).toBeNull();
+    expect(article().textContent).toContain("𝓕𝓪𝓷𝓬𝔂");
+  });
+
+  test("next chapter passes over read chapters and other copies of the same chapter when set", async () => {
+    disk.state.chapters = [1, 2, 2, 3].map((chapterNumber, order) => ({
+      id: `chapter-${order}`, novelId: "novel", path: `/chapter-${order}`, title: `Chapter ${chapterNumber}`,
+      chapterNumber, order, releaseTime: null, unread: order !== 3,
+    }));
+    disk.state.chapters.push({ id: "chapter-4", novelId: "novel", path: "/chapter-4", title: "Chapter 4", chapterNumber: 4, order: 4, releaseTime: null, unread: true });
+    disk.state.entries[0].chapterCount = 5;
+    store.activeNovelReader = { novelId: "novel", chapterId: "chapter-1", chapterPath: "/chapter-1", chapterTitle: "Chapter 2", sourceId: "fixture" };
+    store.settings = { ...store.settings, novelSkipRead: true };
+    const { container } = render(NovelReader);
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Reading paragraph"));
+    await fireEvent.click(screen.getByRole("button", { name: "Next chapter" }));
+    await waitFor(() => expect(store.activeNovelReader?.chapterId).toBe("chapter-4"));
   });
 
   test("restores a chapter position from the latest history when aggregate progress has no locator", async () => {
@@ -362,7 +533,8 @@ describe("novel reader progress lifecycle", () => {
     openDetached.mockImplementation(async () => { progressWhenOpened = disk.state.progress[0]?.progressPercent; });
     const { viewer } = await mountedReader();
     await scrollTo(viewer, 0.6);
-    await fireEvent.click(screen.getByTitle("Open in a new window"));
+    await fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Open in a new window" }));
     await waitFor(() => expect(store.activeNovelReader).toBeNull());
     expect(openDetached).toHaveBeenCalledOnce();
     expect(openDetached).toHaveBeenCalledWith({
@@ -383,7 +555,8 @@ describe("novel reader progress lifecycle", () => {
       const { container, viewer } = await mountedReader();
       expect(screen.queryByTitle("Open in a new window")).toBeNull();
       await scrollTo(viewer, 0.6);
-      await fireEvent.click(container.querySelector<HTMLButtonElement>("button[title='Bookmark']")!);
+      await fireEvent.click(screen.getByRole("button", { name: "More" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Bookmark chapter" }));
       await waitFor(() => expect(saveChanges).toHaveBeenCalled());
       await fireEvent.click(container.querySelector(".reader-back-link")!);
       await waitFor(() => expect(store.activeNovelReader).toBeNull());
@@ -413,7 +586,7 @@ describe("novel reader progress lifecycle", () => {
         viewer.scrollTop = (viewer.scrollHeight - viewer.clientHeight) * ((index % 80) / 100);
         viewer.dispatchEvent(new Event("scroll"));
       }
-      await fireEvent.click(container.querySelector<HTMLButtonElement>("button[title='Next']")!);
+      await fireEvent.click(screen.getByRole("button", { name: "Next chapter" }));
       await waitFor(() => expect(store.activeNovelReader?.chapterId).toBe("chapter-1"));
       expect(saveChanges.mock.calls.every(([, changes]) => changes.length <= 1000)).toBe(true);
 
@@ -449,7 +622,8 @@ describe("novel reader progress lifecycle", () => {
     const { component, container } = await mountedReader();
     let release!: () => void;
     disk.pending = new Promise<void>((resolve) => { release = resolve; });
-    const bookmark = container.querySelector<HTMLButtonElement>("button[title='Bookmark']")!;
+    await fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const bookmark = screen.getByRole<HTMLButtonElement>("button", { name: "Bookmark chapter" });
     expect(bookmark).not.toBeNull();
     await fireEvent.click(bookmark);
     await waitFor(() => expect(disk.writes).toBe(1));

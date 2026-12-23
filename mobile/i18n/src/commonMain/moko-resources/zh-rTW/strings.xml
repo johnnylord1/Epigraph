@@ -353,7 +353,6 @@
     <string name="no_chapters_error">沒有章節</string>
     <string name="badges">標籤</string>
     <string name="last_used">最近使用</string>
-    <string name="unofficial_extension_message">這個擴充套件不是由 Tachiyomi 所提供。</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">非官方</string>
     <string name="may_contain_nsfw">可能包含未滿十八歲之人不宜觀賞的內容</string>
@@ -465,7 +464,7 @@
     <string name="disabled">已停用</string>
     <string name="app_info">程式資訊</string>
     <string name="reading_mode">閱讀模式</string>
-    <string name="webview_is_required">WebView 為 Tachiyomi 的必要元件</string>
+    <string name="webview_is_required">WebView 為 Epigraph 的必要元件</string>
     <string name="create_new_category">建立新分類</string>
     <string name="log_in">登入</string>
     <string name="update_all">全部更新</string>
@@ -505,7 +504,7 @@
     <string name="extension_updates">擴充套件的更新內容</string>
     <string name="next">下一頁</string>
     <string name="every_3_days">每 3 日</string>
-    <string name="download_queue_size_warning">警告：大量批次下載可能壅塞來源並 (或) 使其封鎖 Tachiyomi。輕觸以瞭解詳情。</string>
+    <string name="download_queue_size_warning">警告：大量批次下載可能壅塞來源並 (或) 使其封鎖 Epigraph。</string>
     <string name="confirm_category_deletion_message">這些項目將會被自動移到「預設分類」。</string>
     <string name="manage_category">管理分類</string>
     <string name="already_in_category">已存在於分類中的項目</string>
@@ -580,7 +579,7 @@
     <string name="new_beta_version_available">有新測試版可用！</string>
     <string name="category_hopper_long_press">分類漏斗長按動作</string>
     <string name="expand_collapse_all_categories">展開/收合所有分類</string>
-    <string name="notification_size_warning">大量更新可能會導致電池用量增加、來源速度變緩慢，點擊了解更多。</string>
+    <string name="notification_size_warning">大量更新可能會導致電池用量增加、來源速度變緩慢。</string>
     <string name="reset_chapter_question">重設章節？</string>
     <string name="a_while_ago">不久前</string>
     <string name="show_updated_time">顯示更新時間</string>
@@ -803,7 +802,6 @@
     <string name="use_last_saved_migration_preferences">使用上次保存的遷移前偏好設定和來源進行大量遷移</string>
     <string name="you_can_migrate_in_library">你也可以透過選擇「我的收藏」中的漫畫來進行資料遷移</string>
     <string name="whats_new_this_release">本次版本更新內容</string>
-    <string name="helpful_translation_links">有用的翻譯連結</string>
     <string name="username_must_not_be_blank">使用者名稱和密碼不能空白</string>
     <string name="remove_downloads">移除下載</string>
     <string name="manage_whats_downloading">管理正在下載的項目</string>
@@ -852,7 +850,6 @@
     <string name="only_enable_pinned_for_migration">僅為遷移啟用您的固定來源</string>
     <string name="language_requires_app_restart">某些語言可能需要重新啟動應用程式以正確顯示</string>
     <string name="clean_read_manga_not_in_library">清除未收藏漫畫項目</string>
-    <string name="learn_why">瞭解原因</string>
     <string name="most_entries">最多條目</string>
     <string name="match_pinned_sources">匹配固定的來源</string>
     <string name="previous">上一頁</string>

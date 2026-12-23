@@ -1,0 +1,608 @@
+/* Shared boxless primitives and shell chrome for the Epigraph Desktop redesign.
+   All colors resolve through --ep-* semantic tokens (zero direct color literals). */
+
+html[data-epigraph-blur-dialogs="false"] .ep-scrim,
+html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.ep-shell {
+  color: var(--ep-ink-1);
+  background: var(--ep-bg-base);
+  font-family: var(--ep-font-ui);
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: -0.003em;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  cursor: default;
+  -webkit-font-smoothing: antialiased;
+}
+
+:root[data-theme="light"],
+:root[data-theme="mist"],
+:root[data-theme="sepia"],
+:root[data-theme="light-contrast"] {
+  --ep-glow-blend: normal;
+  --ep-glow-opacity: 0.16;
+  --ep-cover-title-channels: 0.42 0.07;
+  --ep-cover-halo-channels: 0.52 0.11;
+  --ep-cover-halo-alpha: 0.28;
+  --ep-cover-dlg-channels: 0.55 0.1;
+  --ep-cover-dlg-alpha: 0.11;
+}
+
+.ep-shell button,
+.ep-shell [role="button"],
+.ep-shell [role="tab"] {
+  cursor: default;
+}
+
+.ep-shell input,
+.ep-shell textarea,
+.ep-shell [contenteditable="true"] {
+  cursor: text;
+  user-select: text;
+}
+
+/* Typography utilities */
+.ep-h1 {
+  font-family: var(--ep-font-ui);
+  font-weight: 600;
+  font-size: 24px;
+  line-height: 30px;
+  letter-spacing: -0.022em;
+  color: var(--ep-ink-1);
+}
+
+.ep-h2 {
+  font-family: var(--ep-font-ui);
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 22px;
+  letter-spacing: -0.015em;
+  color: var(--ep-ink-1);
+}
+
+.ep-h3 {
+  font-family: var(--ep-font-ui);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+  color: var(--ep-ink-1);
+}
+
+/* Display serif reserved for work titles, author names, and the Home greeting */
+.ep-work-title {
+  font-family: var(--ep-font-display);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  color: var(--ep-ink-1);
+}
+
+.ep-author-italic {
+  font-family: var(--ep-font-display);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ep-ink-2);
+}
+
+.ep-eyebrow {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ep-ink-3);
+}
+
+.ep-meta {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ep-ink-2);
+}
+
+.ep-trunc {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* Kagikakko: Japanese corner brackets framing spoken Home greeting */
+.ep-kk {
+  font-family: var(--ep-font-kagikakko);
+  font-weight: 300;
+  font-style: normal;
+  color: var(--ep-ink-3);
+  font-feature-settings: "halt";
+}
+
+.ep-kk--open {
+  margin-left: -0.48em;
+}
+
+.ep-kkw {
+  font-family: var(--ep-font-greeting);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--ep-ink-1);
+}
+
+/* Controls are text: ink at rest, accent when pointed at. No fill, frame or pill marks a button; the height stays as its
+   hit area. */
+.ep-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--ep-radius-sm);
+  font-family: var(--ep-font-ui);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--ep-ink-1);
+  background: transparent;
+  white-space: nowrap;
+  flex: none;
+  transition: color 140ms var(--ep-ease-out);
+}
+
+.ep-btn:hover {
+  color: var(--ep-accent);
+}
+
+/* Two text buttons in a row read apart without a frame around either. */
+.ep-btn + .ep-btn {
+  margin-left: 12px;
+}
+
+/* controls.html: pressed is a step past hover; keyboard focus is a 2px ring outside the label; disabled sits at 38%.
+   A control that is disabled because it is busy (aria-busy) keeps full strength so its progress stays readable. */
+.ep-btn:active {
+  color: var(--ep-accent-deep);
+}
+
+.ep-btn:focus-visible,
+.ep-link:focus-visible,
+.ep-ib:focus-visible {
+  outline: 2px solid var(--ep-accent);
+  outline-offset: 2px;
+}
+
+.ep-btn:focus-visible {
+  outline-offset: 4px;
+}
+
+.ep-btn:disabled:not([aria-busy="true"]),
+.ep-link:disabled:not([aria-busy="true"]) {
+  opacity: 0.38;
+  pointer-events: none;
+}
+
+.ep-btn--primary {
+  color: var(--ep-accent);
+  font-weight: 600;
+}
+
+.ep-btn--primary:hover {
+  color: var(--ep-accent-hover);
+}
+
+.ep-btn--primary:active {
+  color: var(--ep-accent-deep);
+}
+
+.ep-btn--ghost {
+  color: var(--ep-ink-2);
+}
+
+.ep-btn--ghost:hover,
+.ep-btn--ghost:active {
+  color: var(--ep-ink-1);
+}
+
+.ep-btn--danger {
+  color: var(--ep-danger);
+}
+
+.ep-btn--danger:hover,
+.ep-btn--danger:active {
+  color: color-mix(in oklch, var(--ep-danger) 75%, var(--ep-ink-1));
+}
+
+.ep-btn--lg {
+  height: 38px;
+  font-size: 13.5px;
+  gap: 10px;
+}
+
+.ep-ib {
+  position: relative;
+  width: var(--ep-ib-size, 30px);
+  height: var(--ep-ib-size, 30px);
+  display: grid;
+  place-items: center;
+  border-radius: var(--ep-radius-md);
+  color: var(--ep-ink-2);
+  background: transparent;
+  flex: none;
+  transition: color 140ms var(--ep-ease-out);
+}
+
+.ep-ib:hover {
+  color: var(--ep-ink-1);
+}
+
+.ep-ib.is-active,
+.ep-ib:active {
+  color: var(--ep-accent);
+}
+
+.ep-ib--sm {
+  width: 26px;
+  height: 26px;
+}
+
+.ep-ib:disabled {
+  color: var(--ep-ink-3);
+  opacity: 0.38;
+  pointer-events: none;
+}
+
+.ep-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ep-ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: transparent;
+  border-radius: var(--ep-radius-sm);
+  transition: color 140ms var(--ep-ease-out);
+}
+
+.ep-link:hover {
+  color: var(--ep-ink-1);
+}
+
+.ep-link--accent {
+  color: var(--ep-accent);
+}
+
+.ep-link--accent:hover {
+  color: var(--ep-ink-1);
+}
+
+.ep-link--danger {
+  color: var(--ep-danger);
+}
+
+/* Status dot (6px circle, one of the five explicit round exceptions in DESIGN.md) */
+.ep-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+  background: var(--ep-ink-3);
+}
+
+.ep-dot--ok { background: var(--ep-ok); }
+.ep-dot--warn { background: var(--ep-warn); }
+.ep-dot--danger { background: var(--ep-danger); }
+.ep-dot--accent { background: var(--ep-accent); }
+
+/* sources.html .mono: a letter on its own hue, set with --h, where a source ships no icon */
+.ep-mono {
+  background: oklch(0.42 0.09 var(--h));
+  color: oklch(0.95 0.03 var(--h));
+}
+
+/* 2px hairline progress track */
+.ep-line {
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ep-track);
+  overflow: hidden;
+}
+
+.ep-line__fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ep-accent);
+  transition: width 200ms var(--ep-ease-out);
+}
+
+.ep-line--ok .ep-line__fill { background: var(--ep-ok); }
+.ep-line--warn .ep-line__fill { background: var(--ep-warn); }
+.ep-line--danger .ep-line__fill { background: var(--ep-danger); }
+
+/* Floating window layer: one calm surface for popovers, menus, dialogs */
+.ep-layer {
+  position: absolute;
+  z-index: 30;
+  border-radius: var(--ep-radius-layer);
+  background: var(--ep-win-hair), var(--ep-win-fill);
+  box-shadow: var(--ep-win-shadow);
+  color: var(--ep-ink-1);
+}
+
+.ep-layer--titled {
+  border-radius: var(--ep-radius-sheet);
+  background: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-fill);
+}
+
+.ep-layer--frost {
+  background: var(--ep-win-hair), var(--ep-win-frost);
+  backdrop-filter: blur(30px) saturate(1.25);
+  -webkit-backdrop-filter: blur(30px) saturate(1.25);
+}
+
+.ep-layer--titled.ep-layer--frost {
+  background: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-frost);
+}
+
+.ep-layer--reader-frost {
+  border-radius: var(--ep-radius-layer);
+  background: var(--ep-reader-frost);
+  backdrop-filter: blur(32px);
+  -webkit-backdrop-filter: blur(32px);
+  box-shadow: var(--ep-shadow-overlay);
+}
+
+.ep-layer--dlg,
+.mg-modal.mgd {
+  position: relative;
+  border-radius: var(--ep-radius-sheet);
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    var(--ep-win-hair),
+    radial-gradient(circle, color-mix(in oklch, var(--ep-star) 50%, transparent) 0 0.9px, transparent 1.4px) right 72px top 20px / 4px 4px no-repeat,
+    radial-gradient(circle, color-mix(in oklch, var(--ep-star) 30%, transparent) 0 0.7px, transparent 1.2px) right 128px top 44px / 4px 4px no-repeat,
+    radial-gradient(circle, color-mix(in oklch, var(--ep-star) 35%, transparent) 0 0.8px, transparent 1.3px) right 176px top 14px / 4px 4px no-repeat,
+    radial-gradient(circle, color-mix(in oklch, var(--ep-star) 22%, transparent) 0 0.7px, transparent 1.2px) right 98px top 70px / 4px 4px no-repeat,
+    radial-gradient(circle, color-mix(in oklch, var(--ep-star-glow) 75%, transparent) 0 1.1px, transparent 1.8px) right 150px top 30px / 5px 5px no-repeat,
+    var(--ep-win-fill);
+  box-shadow: var(--ep-win-shadow);
+}
+
+.ep-layer--dlg.is-lit::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: -50px;
+  top: -60px;
+  width: 260px;
+  height: 220px;
+  pointer-events: none;
+  background: var(--ep-lit-dlg-glow);
+}
+
+/* Dialogs (ui/Dialog.svelte): one quiet surface a step above the page. No dividers and no close button:
+   Esc or a click outside closes, and the foot holds only a decision or a secondary action.
+   The overlay lives in <body> while open, so it restates the shell's type. */
+.ep-dlg-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--component-library-modal-z-index, 1000);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: var(--ep-ink-1);
+  font-family: var(--ep-font-ui);
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: -0.003em;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ep-dlg-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--ep-scrim);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  cursor: default;
+  animation: ep-dlg-scrim-in 160ms var(--ui-out) both;
+}
+
+html[data-epigraph-blur-dialogs="false"] .ep-dlg-backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.ep-dlg {
+  --ep-dlg-zoom: 1;
+  display: flex;
+  flex-direction: column;
+  width: 520px;
+  max-width: calc((100vw - 48px) / var(--ep-dlg-zoom));
+  max-height: calc((100vh - 48px) / var(--ep-dlg-zoom));
+  padding: 30px 32px 26px;
+  /* Not `both`: a held translate would keep the dialog a containing block and clip the menus that float over it. */
+  animation: ep-dlg-in 160ms var(--ui-out) backwards;
+}
+
+.ep-dlg:focus { outline: none; }
+.ep-dlg--s { width: 440px; }
+.ep-dlg--l { width: 600px; }
+.ep-dlg--wide { width: 880px; }
+
+/* Wide windows: every dialog grows a tenth, so it keeps its weight against the page. */
+@media (min-width: 1600px) {
+  .ep-dlg {
+    --ep-dlg-zoom: 1.1;
+    zoom: 1.1;
+  }
+}
+
+@keyframes ep-dlg-scrim-in { from { opacity: 0; } }
+@keyframes ep-dlg-in { from { opacity: 0; translate: 0 6px; } }
+
+.ep-dlg button { cursor: default; }
+.ep-dlg__head { flex: none; }
+
+.ep-dlg h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+  letter-spacing: -0.018em;
+  text-wrap: pretty;
+}
+
+.ep-dlg__lede {
+  margin: 6px 0 0;
+  color: var(--ep-ink-2);
+  font-size: 14px;
+  line-height: 21px;
+  text-wrap: pretty;
+}
+
+/* The body takes the scroll of a long dialog, out to the dialog's own edges. */
+.ep-dlg__body {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0 -32px;
+  padding: 0 32px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.ep-dlg.is-gliding .ep-dlg__body { overflow-y: hidden; }
+
+/* A long list fades out while more is below. Not while a menu floats past it: the mask would cut the menu. */
+.ep-dlg:not(.is-gliding) .ep-dlg__body.is-clipped:not(:has(.mg-menu)) { mask-image: var(--component-migration-list-fade); }
+
+.ep-dlg__foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 24px;
+  margin-top: 26px;
+}
+
+.ep-dlg__foot .ep-btn {
+  height: 36px;
+  margin-left: 0;
+  font-size: 14px;
+}
+
+.ep-dlg__foot .ep-btn--ghost:first-child:not(:last-child).is-start { margin-right: auto; }
+
+.ep-dlg__note {
+  margin: 0 auto 0 0;
+  color: var(--ep-ink-3);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.ep-dlg__foot kbd {
+  margin-left: 4px;
+  color: inherit;
+  font: 500 11px/1 var(--ep-font-ui);
+  opacity: 0.5;
+}
+
+.ep-dlg .ep-btn--danger { font-weight: 600; }
+
+/* ask: a centred question, with the faint light behind the covers above it */
+.ep-dlg.is-ask { text-align: center; }
+.ep-dlg.is-ask.is-lit::before { left: 50%; top: -70px; margin-left: -130px; }
+.ep-dlg.is-ask .ep-dlg__foot { justify-content: center; }
+
+/* A choice with its box: the whole row is the target. */
+.ep-dlg-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  color: var(--ep-ink-1);
+  background: transparent;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+}
+
+.ep-dlg-check__n {
+  margin-left: auto;
+  color: var(--ep-ink-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.ep-dlg-check:focus-visible {
+  outline: 2px solid var(--ep-accent);
+  outline-offset: 2px;
+  border-radius: 5px;
+}
+
+.ep-check {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1.5px var(--ep-ink-3);
+  color: var(--ep-on-accent);
+}
+
+.ep-check svg { width: 11px; height: 11px; }
+:hover > .ep-check { box-shadow: inset 0 0 0 1.5px var(--ep-ink-2); }
+
+[aria-checked="true"] > .ep-check {
+  background: var(--ep-accent);
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-epigraph-reduced-motion="false"]) :is(.ep-dlg, .ep-dlg-backdrop) { animation-duration: 1ms; }
+}
+
+html[data-epigraph-reduced-motion="true"] :is(.ep-dlg, .ep-dlg-backdrop) { animation-duration: 1ms; }
+
+.ep-lit-title {
+  width: fit-content;
+  max-width: 100%;
+  background: var(--ep-lit-title);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.ep-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: var(--ep-scrim);
+  backdrop-filter: blur(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-epigraph-reduced-motion="false"]) .ep-shell *,
+  html:not([data-epigraph-reduced-motion="false"]) .ep-shell *::before,
+  html:not([data-epigraph-reduced-motion="false"]) .ep-shell *::after {
+    transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+  }
+}
+
+html[data-epigraph-reduced-motion="true"] .ep-shell *,
+html[data-epigraph-reduced-motion="true"] .ep-shell *::before,
+html[data-epigraph-reduced-motion="true"] .ep-shell *::after {
+  transition-duration: 1ms !important;
+  animation-duration: 1ms !important;
+}

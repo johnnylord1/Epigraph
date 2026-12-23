@@ -1,32 +1,44 @@
 <script lang="ts">
   import { translate } from "../../lib/i18n/runtime";
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { afterPaint, arrive, enterView, playEnter } from "../../lib/motion/motion";
+  import type { Attachment } from "svelte/attachments";
+  import { SvelteMap } from "svelte/reactivity";
+  import { afterPaint, enterView, playRouteArrival, popIn, popOut, prefersReducedMotion } from "../../lib/motion/motion";
+  import { ArrowClockwise, Books, CaretDown, CaretLeft, CaretRight, Check, Funnel, FunnelSimple, MagnifyingGlass, Plus, PuzzlePiece, Sparkle, Star, Target, WarningCircle, X } from "phosphor-svelte";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import { resumeLibraryAniListLookup } from "../../lib/recommendations/anilistLibraryLookup";
-  import { libraryLookupsWaitForSync } from "../../lib/recommendations/libraryLookupGate.svelte";
+  import { libraryLookupsWaitForSync, requestLibraryAnalysis } from "../../lib/recommendations/libraryLookupGate.svelte";
+  import { hasTasteSignal, preferenceWeight } from "../../lib/recommendations/tasteProfile";
+  import type { RecommendationContentType } from "../../lib/recommendations/types";
+  import { shellPane } from "../../lib/shell/shellPane.svelte";
   import { railScroll } from "../../lib/railScroll";
   import { cachedLibraryTitleMatch, cachedLibraryTitleMatches } from "../../lib/recommendations/titleProviders";
   import { ANILIST_PRIORITY, requestAniList } from "../../lib/recommendations/anilistGate";
   import { _ } from "../../lib/i18n/runtime";
-  import { currentAppLocale, formatAppList, formatWorkStatus } from "../../lib/i18n/format";
+  import { currentAppLocale, formatAppList, formatRelativeTime, formatWorkStatus } from "../../lib/i18n/format";
   import { tasteTagLabel } from "../../lib/recommendations/genreLabels";
-  import { recommendationTagTokens } from "../../lib/recommendations/metadata";
+  import { isRecommendationMetadataTag, recommendationTagTokens } from "../../lib/recommendations/metadata";
   import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
-  import { GET_SOURCES, GET_TRACKERS, SEARCH_TRACKER, GET_LIBRARY, GET_ALL_TRACKER_RECORDS } from "../../lib/queries";
+  import { GET_SOURCES, GET_TRACKERS, SEARCH_TRACKER, GET_LIBRARY, GET_ALL_TRACKER_RECORDS, GET_CHAPTERS, UPDATE_MANGA } from "../../lib/queries";
   import { fetchSourceMangaSearchWithFallback } from "../../lib/manga/sourceSearch";
   import { fetchSourceFilters, searchSourceManga, type SourceFilter, type SourceFilterChange } from "../../lib/manga/runtime";
   import { setNavigationPresence, setSearchingPresence } from "../../lib/discord";
   import { cache, CACHE_GROUPS, CACHE_KEYS, DEFAULT_TTL_MS, getPageSet } from "../../lib/cache";
   import { loadLibrarySnapshot } from "../../lib/library/snapshot";
-  import { dedupeSources, dedupeMangaById, dedupeMangaByTitle, shouldHideNsfw, shouldHideSource } from "../../lib/util";
-  import { store, updateSettings, setSearchPrefill, engageSearch, disengageSearch, openSearchPalette, setSearchQuery, setExtensionsPanelHint, addToast, setSearchTabHint, setSearchBrowseHint, setSearchSourcesPaneHint, setActiveNovelDetail, setActiveBookId, setActiveManga, openMangaDetail, setNavPage } from "../../store/state.svelte";
-  import type { Manga, Source, Tracker, TrackRecord, TrackSearch } from "../../lib/types";
+  import { filterBrowseLanguages, dedupeSources, dedupeMangaById, dedupeMangaByTitle, normalizeTitle, visibleManga, shouldHideSource } from "../../lib/util";
+  import { store, updateSettings, setSearchPrefill, disengageSearch, setExtensionsPanelHint, addToast, setSearchTabHint, setSearchBrowseHint, setSearchSourcesPaneHint, setActiveNovelDetail, setActiveBookId, setActiveManga, openMangaDetail, openReader, setNavPage, setSettingsOpen, setRuntimeSettingsTab, showProgressToast, finishProgressToast, clearProgressToast } from "../../store/state.svelte";
+  import type { Chapter, Manga, Source, Tracker, TrackRecord, TrackSearch } from "../../lib/types";
   import NocturneState from "../shared/NocturneState.svelte";
   import SetupStatusCard from "../shared/SetupStatusCard.svelte";
   import SourcesView from "./SourcesView.svelte";
+  import BrowseQuickPreviewModal from "./BrowseQuickPreviewModal.svelte";
   import TasteInsightsModal from "./TasteInsightsModal.svelte";
+  import Switch from "../ui/Switch.svelte";
+  import SegmentTrack from "../ui/SegmentTrack.svelte";
+  import LangFlag from "../ui/LangFlag.svelte";
+  import { numberFormatter } from "../../lib/i18n/intlCache";
+  import { languageFlagName } from "../../lib/i18n/languageFlags";
   import { detectSetupState, isSuwayomiSchemaInitializingError, type SetupState } from "../../lib/setupState";
   import { SERVER_READY_EVENT } from "../../lib/serverLifecycle";
   import AppTopbar from "../layout/AppTopbar.svelte";
@@ -44,6 +56,7 @@
     searchKitsuNovels,
     type KitsuNovel,
   } from "../../lib/recommendations/kitsuNovels";
+  import { readableErrorText } from "../../lib/i18n/networkErrorText";
   import { classifySourceAccessError, isConfirmedAntibotChallengeMessage, isSourceChallengeMessage, sourceAccessErrorMessage } from "../../lib/sourceAccess";
   import {
     getHardcoverUserBooks,
@@ -63,6 +76,7 @@
   import type { TrackedOpinion } from "../../lib/recommendations/engine";
   import {
     buildSearchRecommendations,
+    buildSearchTasteProfile,
     comicOriginKey,
     comicTypeFromCountry,
     dedupeRecommendationItems,
@@ -95,32 +109,61 @@
   } from "../../lib/recommendations";
   import hardcoverLogo from "../../assets/service-icons/hardcover.png";
 
-  // Switching between search, discover and sources (or comics and novels) plays the view arrival;
-  // the first render is left to the page transition.
+  // Sources is a desktop page even though it shares the Browse keep-alive shell.
+  // Keyword/Discover and content type controls retain their separate in-page behavior.
   let browseRoot = $state<HTMLDivElement>();
   let enteredBrowseView = "";
+  let sourcePageMotion: Animation | null = null;
   $effect(() => {
-    const view = `${activeBrowseTab}:${activeContentType}`;
-    if (view === enteredBrowseView) return;
-    const first = enteredBrowseView === "";
+    const sources = activeBrowseTab === "source";
+    const view = (sources ? "source" : activeBrowseTab) + ":" + activeContentType;
+    const previous = enteredBrowseView;
+    if (presentation === "page" && store.frontPage !== "search") {
+      enteredBrowseView = view;
+      sourcePageMotion?.cancel();
+      sourcePageMotion = null;
+      return;
+    }
+    if (view === previous) return;
     enteredBrowseView = view;
-    if (first) return;
-    void tick().then(() => enterView(browseRoot, { y: 8 }));
+    if (!previous) return;
+    sourcePageMotion?.cancel();
+    sourcePageMotion = null;
+    void tick().then(() => {
+      if (view !== enteredBrowseView) return;
+      if (presentation === "page" && sources !== previous.startsWith("source:")) {
+        sourcePageMotion = playRouteArrival(browseRoot?.querySelector(":scope > :is(.searchLanding, .kwPanel, .discoverPage, .browseShell--sources)"), { direction: sources ? 1 : -1 });
+      } else {
+        enterView(browseRoot, { y: 8 });
+      }
+    });
   });
+  onDestroy(() => sourcePageMotion?.cancel());
 
   // Section copy lives in the catalogs; the ranking only decides which sections exist.
-  const RECOMMENDATION_SECTION_COPY: Record<string, { title: string; reason: string }> = {
-    becauseYouRatedHighly: { title: "recommendations.sections.profile.title", reason: "recommendations.sections.profile.reason" },
-    highConfidence: { title: "recommendations.sections.confidence.title", reason: "recommendations.sections.confidence.reason" },
-    trendingNearYourTaste: { title: "recommendations.sections.trending.title", reason: "recommendations.sections.trending.reason" },
-    freshInYourSources: { title: "recommendations.sections.fresh.title", reason: "recommendations.sections.fresh.reason" },
-    outsideYourUsualReads: { title: "recommendations.sections.outside.title", reason: "recommendations.sections.outside.reason" },
+  // `short` names the section in the filter line above the rails ("Library profile"), as in browse.html.
+  const RECOMMENDATION_SECTION_COPY: Record<string, { title: string; short: string; reason: string }> = {
+    highConfidence: { title: "recommendations.sections.confidence.title", short: "recommendations.sections.confidence.short", reason: "recommendations.sections.confidence.reason" },
+    becauseYouRatedHighly: { title: "recommendations.sections.profile.title", short: "recommendations.sections.profile.short", reason: "recommendations.sections.profile.reason" },
+    trendingNearYourTaste: { title: "recommendations.sections.trending.title", short: "recommendations.sections.trending.short", reason: "recommendations.sections.trending.reason" },
+    freshInYourSources: { title: "recommendations.sections.fresh.title", short: "recommendations.sections.fresh.short", reason: "recommendations.sections.fresh.reason" },
+    outsideYourUsualReads: { title: "recommendations.sections.outside.title", short: "recommendations.sections.outside.short", reason: "recommendations.sections.outside.reason" },
   };
   function recommendationSectionTitle(section: { key: string; title: string }) {
+    const open = searchOpenSectionCopy?.[section.key];
+    if (open) return open.title;
     const copy = RECOMMENDATION_SECTION_COPY[section.key];
     return copy ? $_(copy.title) : section.title;
   }
+  function recommendationSectionShort(section: { key: string; title: string }) {
+    const open = searchOpenSectionCopy?.[section.key];
+    if (open) return open.short;
+    const copy = RECOMMENDATION_SECTION_COPY[section.key];
+    return copy ? $_(copy.short) : section.title;
+  }
   function recommendationSectionReason(section: { key: string; reason: string }) {
+    const open = searchOpenSectionCopy?.[section.key];
+    if (open) return open.reason;
     const copy = RECOMMENDATION_SECTION_COPY[section.key];
     return copy ? $_(copy.reason) : section.reason;
   }
@@ -130,7 +173,7 @@
   type SearchTab  = "keyword" | "browse" | "source";
   type BrowseTab  = "featured" | "tag";
   type TagMode    = "AND" | "OR";
-  type CatalogFeed = "all" | "popular" | "latest";
+  type CatalogFeed = "popular" | "latest";
 
   interface SourceResult {
     source:  Source;
@@ -160,6 +203,7 @@
 
   interface AniListTrackerMedia {
     id: number | string;
+    idMal?: number | null;
     title?: {
       romaji?: string | null;
       english?: string | null;
@@ -240,18 +284,8 @@
     return $_("browse.tabs.sources");
   }
 
-  function browseSearchPlaceholder() {
-    if (activeBrowseTab === "keyword") return $_("browse.search.placeholderKeyword");
-    if (activeBrowseTab === "browse") return $_("browse.search.placeholderDiscover");
-    return activeContentType === "novels"
-      ? $_("browse.search.placeholderNovelSources")
-      : $_("browse.search.placeholderExtensions");
-  }
-
   function catalogFeedLabel(feed: CatalogFeed) {
-    if (feed === "latest") return $_("ui_latest");
-    if (feed === "popular") return $_("ui_popular");
-    return $_("downloads_filter_all");
+    return feed === "latest" ? $_("ui_latest") : $_("ui_popular");
   }
 
   // Same names as the Comics/Books switch above the page.
@@ -297,6 +331,8 @@
 
   const CONCURRENCY = 6;
   const SEARCH_SEED_SOURCE_LIMIT_MANGA = 8;
+  // The genres offered while the library is empty (browse-nolibrary.html), as taste tokens.
+  const SEARCH_SEED_GENRES = ["mystery", "fantasy", "romance", "action", "horror", "slice of life", "sci fi", "historical", "comedy", "sports", "drama", "isekai"];
   const SEARCH_SEED_SOURCE_LIMIT_NOVELS = 6;
   const SEARCH_RECOMMENDATION_BASE_LIMIT = 18;
   const SEARCH_RECOMMENDATION_LIMIT_STEP = 7;
@@ -735,50 +771,107 @@
   let searchRecommendationsReady = $state(false);
   const SEARCH_RECOMMENDATIONS_BOOT_DELAY_MS = 450;
   let searchQuery = $state("");
-  let browseSearchInput: HTMLInputElement | null = null;
+  let browseSearchInput: HTMLInputElement | null = $state(null);
+  // Search searches every source; Sources filters its extension list by kind. Discover has no local search.
+  const browseHeaderSearchPlaceholder = $derived(
+    activeBrowseTab === "keyword"
+      ? $_("browse.search.allSources")
+      : activeBrowseTab === "source"
+        ? activeContentType === "novels" ? $_("sources.search.bookSources") : $_("sources.search.comicSources")
+        : "",
+  );
   let selectedSource = $state("");
   let discoverSelectedSource = $state("");
   let discoverSelectedTracker = $state<number | null>(null);
   let genreMode = $state<TagMode>("AND");
   let selectedGenres = $state<string[]>([]);
   let preferredLang = store.settings?.preferredExtensionLang ?? "";
-  let catalogFeed: CatalogFeed = $state("all");
+  let catalogFeed: CatalogFeed = $state("popular");
   const includeNsfwSources = $derived(store.settings.showNsfw);
   let includeInLibrary = $state(true);
-  let catalogGenresOpen = $state(true);
-  let catalogSourcePickerOpen = $state(false);
-  let catalogLanguagePickerOpen = $state(false);
-  let catalogTrackingPickerOpen = $state(false);
+  /** browse-discover-v2.html: the bar's Source menu, and its Filters window with Language and Genres opening inside it. */
+  let discoverSourceMenuOpen = $state(false);
+  let discoverFiltersOpen = $state(false);
+  let discoverFiltersView = $state<"main" | "lang" | "genres">("main");
+  let discoverGroupBySource = $state(false);
+  let discoverShowScores = $state(true);
+  let discoverScroller: HTMLElement | null = $state(null);
   let consumedGenreHint = $state("");
   let setupState: SetupState | null = $state(null);
   let setupLoading = $state(true);
   let discoverLoading = $state(false);
   let discoverLoadedKey = $state("");
-  let discoverMangaResults: Manga[] = $state([]);
-  let discoverNovelResults: NovelSourceSearchResult[] = $state([]);
+  let discoverMangaResults = $state.raw<Manga[]>([]);
+  let discoverNovelResults = $state.raw<NovelSourceSearchResult[]>([]);
   let discoverError = $state("");
   let discoverAbortCtrl: AbortController | null = null;
-  let discoverCurrentPage = $state(1);
   let discoverHasNextPage = $state(false);
   let discoverLoadingMore = $state(false);
 
-  let allSources:  Source[] = $state([]);
-  let allNovelSources: InstalledNovelSourceDescriptor[] = $state([]);
-  let allTrackers: BrowseTrackerEntry[] = $state([]);
+  /*
+   * Discover's feed (browse-discover-v2.html): every source is asked at once and the page shows what answered within
+   * the first wave, the sources taking turns by their own rank. A work two sources carry stays one tile that names
+   * both; a source that answers late joins after what is on screen. The end of the page asks for more.
+   */
+  type DiscoverSourceStatus = "loading" | "ready" | "failed";
+  type DiscoverWork = Manga | NovelSourceSearchResult;
+  interface DiscoverRun {
+    entry: BrowseSourceEntry;
+    status: DiscoverSourceStatus;
+    error: unknown;
+    /** Works fetched but not on the page yet, in the source's own order. */
+    queue: DiscoverWork[];
+    page: number;
+    hasNext: boolean;
+    fetching: boolean;
+    /** How deep into its ranking the page has shown this source. */
+    taken: number;
+    /** Every work the source sent, so a page that repeats an earlier one ends it. */
+    seen: Set<string>;
+  }
+  const DISCOVER_BATCH = 48;
+  const DISCOVER_FEED_CAP = 480;
+  const DISCOVER_FIRST_WAVE_MS = 1800;
+  const DISCOVER_GROUP_ROW = 16;
+  const DISCOVER_QUEUE_LOW = 12;
+  const DISCOVER_MORE_WAIT_MS = 4000;
+  const DISCOVER_NOTICE_ID = "discover-sources";
+  const DISCOVER_MAX_PAGES = 40;
+  let discoverRuns: DiscoverRun[] = [];
+  let discoverSourceStates = $state.raw<Record<string, DiscoverSourceStatus>>({});
+  /** Tile key -> the sources carrying the work, in the order they showed it. */
+  let discoverWorkSources = $state.raw(new Map<string, string[]>());
+  /** Lookup key (id, linked id, normalized title, novel path) -> tile key. */
+  let discoverWorkIndex = new Map<string, string>();
+  let discoverFetchingIds = $state.raw<string[]>([]);
+  let discoverGroupManga = $state.raw<Record<string, Manga[]>>({});
+  let discoverGroupNovels = $state.raw<Record<string, NovelSourceSearchResult[]>>({});
+  let discoverWaveTimer: ReturnType<typeof setTimeout> | null = null;
+  let discoverWaveElapsed = false;
+  let discoverFirstWaveShown = false;
+  /** The sort the running feed asked for; later pages keep it. */
+  let discoverRunSort: CatalogFeed = "popular";
+
+  // Lists read here are only ever replaced whole, so they stay plain: a deep proxy would make every
+  // read of a large library pay for reactivity nothing uses.
+  let installedMangaSources: Source[] = $state.raw([]);
+  const allSources = $derived(filterBrowseLanguages(installedMangaSources, store.settings.contentSourceLanguages));
+  let allNovelSources: InstalledNovelSourceDescriptor[] = $state.raw([]);
+  let allTrackers: BrowseTrackerEntry[] = $state.raw([]);
   let loadingSources         = $state(false);
   let sourcesRefreshCompleted = $state(false);
   let loadingTrackers        = $state(false);
-  let trackerCatalogResults = $state<TrackSearch[]>([]);
+  let trackerCatalogResults = $state.raw<TrackSearch[]>([]);
   let trackerCatalogLoading = $state(false);
   let trackerCatalogLoadingMore = $state(false);
   let trackerCatalogPage = $state(1);
   let trackerCatalogLoadedKey = $state("");
   let trackerCatalogError = $state("");
-  let searchTrackerScoreResults = $state<TrackSearch[]>([]);
-  let searchTrackerTrendingResults = $state<TrackSearch[]>([]);
+  let searchTrackerScoreResults = $state.raw<TrackSearch[]>([]);
+  let searchTrackerTrendingResults = $state.raw<TrackSearch[]>([]);
   let searchTrackerTrendingLoading = $state(false);
   let searchTrackerTrendingKey = $state("");
-  let searchTrackerExploreResults = $state<TrackSearch[]>([]);
+  let searchTrackerExploreResults = $state.raw<TrackSearch[]>([]);
   let searchTrackerExploreKey = $state("");
   const searchTrackerExploreCache = new Map<string, TrackSearch[]>();
   let searchTrackerExploreAbortCtrl: AbortController | null = null;
@@ -793,7 +886,7 @@
     loading: boolean;
   } | null = null;
   const searchTrackerExploreRetries = new Map<string, number>();
-  let searchTrackerTasteResults = $state<TrackSearch[]>([]);
+  let searchTrackerTasteResults = $state.raw<TrackSearch[]>([]);
   let searchTrackerTasteKey = $state("");
   const searchTrackerTasteCache = new Map<string, TrackSearch[]>();
   let searchTrackerTasteAbortCtrl: AbortController | null = null;
@@ -803,12 +896,13 @@
   let searchTrackerScoreKey = $state("");
   let searchTrackerScoreAbortCtrl: AbortController | null = null;
   let pendingPrefill         = $state("");
-  let novelLibraryState = $state(safePeekNovelLibraryState());
-  let searchLibraryManga: Manga[] = $state([]);
+  let novelLibraryState = $state.raw(safePeekNovelLibraryState());
+  let searchLibraryManga: Manga[] = $state.raw([]);
+  let searchProfileLibraryFetched = $state(false);
   let searchTrackRecordsByMangaId: Map<number, TrackRecord[]> = $state(new Map());
-  let searchTrackRecords: TrackRecord[] = $state([]);
+  let searchTrackRecords: TrackRecord[] = $state.raw([]);
   // libraryMangaId: set when the tracked work is in the library, which already seeds the profile.
-  let searchTrackerSeedItems: Array<TasteProfileSeedItem & { libraryMangaId?: number }> = $state([]);
+  let searchTrackerSeedItems: Array<TasteProfileSeedItem & { libraryMangaId?: number }> = $state.raw([]);
   let searchTrackRecordsLoading = $state(false);
   // Country-of-origin format per tracker entry ("trackerId:remoteId"), from AniList.
   let searchComicOrigins: Map<string, ComicContentType> = $state(new Map());
@@ -818,11 +912,11 @@
   // Library works with no AniList entry, matched to AniList by title (manga id -> profile).
   let searchAniListTitleMatches: Map<number, AniListMediaProfile> = $state(new Map());
   let searchTitleMatchLoadedKey = "";
-  let searchTrackerRecordCandidates: RecommendationCandidate[] = $state([]);
-  let searchSourceSeedResults: Manga[] = $state([]);
-  let searchFreshSourceSeedResults: Manga[] = $state([]);
+  let searchTrackerRecordCandidates: RecommendationCandidate[] = $state.raw([]);
+  let searchSourceSeedResults: Manga[] = $state.raw([]);
+  let searchFreshSourceSeedResults: Manga[] = $state.raw([]);
   // Works an extension listed under one of the reader's genres, and those genres per manga id.
-  let searchGenreSourceResults: Manga[] = $state([]);
+  let searchGenreSourceResults: Manga[] = $state.raw([]);
   let searchGenreSourceTags: Map<number, string[]> = $state(new Map());
   let searchGenreSourceKey = $state("");
   let searchGenreSourceAbortCtrl: AbortController | null = null;
@@ -850,7 +944,7 @@
   let searchGenreSourceCursors: SearchGenreSourceFeed | null = null;
   let searchGenreSourceReadyKey = $state("");
   // The trackers' entries under the title an extension gives the same work, so the two are one.
-  let searchTrackerSourceLinks: TrackSearch[] = $state([]);
+  let searchTrackerSourceLinks: TrackSearch[] = $state.raw([]);
   let searchGenreSourceScrollInFlight = false;
   // The same for novels: works a novel source listed under one of the reader's genres, with those
   // genres per result, and Kitsu's entry for the works found in a source by their Kitsu title.
@@ -880,7 +974,7 @@
     lookingUp: Set<"taste" | "explore">;
     lookedUpCount: { taste: number; explore: number };
   }
-  let searchNovelGenreSourceResults: NovelSourceSearchResult[] = $state([]);
+  let searchNovelGenreSourceResults: NovelSourceSearchResult[] = $state.raw([]);
   let searchNovelGenreSourceTags: Map<string, string[]> = $state(new Map());
   let searchNovelGenreSourceKey = $state("");
   let searchNovelGenreSourceReadyKey = $state("");
@@ -892,9 +986,9 @@
   const searchNovelSourceFilterCache = new Map<string, Promise<Record<string, unknown>>>();
   const searchSourceFilterCache = new Map<string, Promise<readonly SourceFilter[]>>();
   let searchSourceSeedFetchedAt: number | null = $state(null);
-  let searchNovelSourceSeedResults: NovelSourceSearchResult[] = $state([]);
-  let searchHardcoverRecords: HardcoverNovelTrackRecord[] = $state([]);
-  let searchHardcoverDiscoveryResults: RecommendationCandidate[] = $state([]);
+  let searchNovelSourceSeedResults: NovelSourceSearchResult[] = $state.raw([]);
+  let searchHardcoverRecords: HardcoverNovelTrackRecord[] = $state.raw([]);
+  let searchHardcoverDiscoveryResults: RecommendationCandidate[] = $state.raw([]);
   let searchHardcoverDiscoveryLoading = $state(false);
   let searchHardcoverDiscoveryKey = $state("");
   let searchHardcoverDiscoveryRun = 0;
@@ -906,7 +1000,7 @@
   // Genres of the source novels Kitsu recognised, by title key: the catalogue's genres stand in for the
   // ones a source does not list, the way AniList's do for comics.
   let searchKitsuNovelTagsByTitleKey: Map<string, string[]> = $state(new Map());
-  let searchKitsuNovelDiscoveryResults: RecommendationCandidate[] = $state([]);
+  let searchKitsuNovelDiscoveryResults: RecommendationCandidate[] = $state.raw([]);
   let searchKitsuNovelLoading = $state(false);
   let searchKitsuNovelKey = $state("");
   let searchKitsuNovelRun = 0;
@@ -978,7 +1072,7 @@
   }
 
   function openRepoManagerFlow() {
-    activeBrowseTab = "source";
+    selectBrowseTab("source");
     setExtensionsPanelHint("repos");
   }
 
@@ -1145,6 +1239,10 @@
 
     kw_results = [];
     kw_novelResults = [];
+    resetKeywordTrackerBands();
+    resetDiscoverRuns();
+    resetDiscoverTrackerBands();
+    clearProgressToast(DISCOVER_NOTICE_ID);
     tag_localResults = [];
     tag_sourceResults = [];
     tag_srcNextPage = new Map();
@@ -1215,7 +1313,7 @@
       releaseBrowseTransientState();
       setupState = null;
       setupLoading = true;
-      allSources = [];
+      installedMangaSources = [];
       allNovelSources = [];
       allTrackers = [];
       searchLibraryManga = [];
@@ -1247,17 +1345,21 @@
     selectedSource = "";
     discoverSelectedSource = "";
     discoverSelectedTracker = null;
+    discoverAbortCtrl?.abort();
+    discoverAbortCtrl = null;
+    resetDiscoverRuns();
+    resetDiscoverTrackerBands();
+    clearProgressToast(DISCOVER_NOTICE_ID);
     discoverMangaResults = [];
     discoverNovelResults = [];
     discoverLoadedKey = "";
     discoverError = "";
-    discoverCurrentPage = 1;
     discoverHasNextPage = false;
     discoverLoading = false;
     discoverLoadingMore = false;
-    catalogSourcePickerOpen = false;
-    catalogLanguagePickerOpen = false;
-    catalogTrackingPickerOpen = false;
+    closeDiscoverMenus();
+    // Genres are a manga filter; books start without them.
+    if (activeContentType === "novels") clearDiscoverGenres();
     tag_loadingSourceSearch = false;
     tag_loadingMoreSource = false;
     if (searchSourceSeedLoading) {
@@ -1325,7 +1427,6 @@
     // The field is the source of truth: a stale copy here would be synced back into kw_query
     // and resurface a cleared search the next time the Search tab is shown.
     searchQuery = query;
-    setSearchQuery(query);
     if (activeBrowseTab === "keyword") {
       kw_query = query;
       if (!query.trim()) {
@@ -1343,28 +1444,14 @@
     }
   }
 
-  function handleBrowseSearchFocus() {
-    if (store.isSearchFocusRestoreInProgress) return;
-    engageSearch();
-  }
-
-  function openBrowseSearchPalette(query: string) {
-    if (activeBrowseTab !== "keyword" || !query.trim()) return;
-    openSearchPalette("browse", query, {
-      browseContentType: activeContentType,
-      browseSurface: "keyword",
-    });
-  }
-
-  function handleBrowseSearchBlur() {
-    disengageSearch();
-  }
-
+  // The Search field refines in the canvas (DESIGN.md › Browse): it never engages the app-wide search, so focusing it
+  // dims nothing and typing opens no palette. The palette, while open over Browse, still hands its query to the field.
   $effect(() => {
-    if (store.searchContext === "browse" && searchQuery !== store.searchQuery) {
-      searchQuery = store.searchQuery;
-      handleTopbarSearchInput(store.searchQuery);
-    }
+    const next = store.searchQuery;
+    if (!store.searchOpen || store.searchContext !== "browse") return;
+    untrack(() => {
+      if (searchQuery !== next) handleTopbarSearchInput(next);
+    });
   });
 
   $effect(() => {
@@ -1387,7 +1474,7 @@
         void tagLoadMoreLocal();
         return;
       }
-      if (!tag_hasActiveTags && !discoverFocusedTracker && discoverHasNextPage && !discoverLoadingMore && !discoverLoading) {
+      if (!tag_hasActiveTags && !discoverFocusedTracker && !discoverGroupedView && discoverHasNextPage && !discoverLoadingMore && !discoverLoading) {
         void loadDiscoverMore();
       }
     }
@@ -1405,10 +1492,12 @@
       activeBrowseTab = store.searchTabHint === "sources" ? "source" : store.searchTabHint;
       setSearchTabHint(null);
     }
+    // The sidebar marks Browse or Sources from this, however the tab was opened (click, shortcut, link).
+    if (presentation === "page") store.searchSection = activeBrowseTab === "source" ? "sources" : "browse";
     if (store.searchBrowseHint) {
       browseTab = store.searchBrowseHint === "tags" ? "tag" : "featured";
-      catalogFeed = "all";
-      if (store.searchBrowseHint === "tags") catalogGenresOpen = true;
+      catalogFeed = "popular";
+      if (store.searchBrowseHint === "tags") openDiscoverFilters("genres");
       setSearchBrowseHint(null);
     }
     if (store.searchSourcesPaneHint) setSearchSourcesPaneHint(null);
@@ -1424,8 +1513,8 @@
     }
     activeBrowseTab = "browse";
     browseTab = "tag";
-    catalogFeed = "all";
-    catalogGenresOpen = true;
+    catalogFeed = "popular";
+    openDiscoverFilters("genres");
     consumedGenreHint = hintedGenre;
   });
 
@@ -1462,12 +1551,12 @@
         }),
       ]);
       if (mangaSources.status === "fulfilled") {
-        allSources = mangaSources.value.sources.nodes.filter((src: Source) => src.id !== "0");
+        installedMangaSources = mangaSources.value.sources.nodes.filter((src: Source) => src.id !== "0");
       } else {
         if (!isSuwayomiSchemaInitializingError(mangaSources.reason)) {
           console.warn("Could not refresh manga sources for Browse.", mangaSources.reason);
         }
-        allSources = [];
+        installedMangaSources = [];
       }
       if (novelSources.status === "fulfilled") {
         allNovelSources = novelSources.value;
@@ -1481,7 +1570,7 @@
         && !contentTypeChosen
         && activeContentType === "manga"
         && mangaSources.status === "fulfilled"
-        && allSources.length === 0
+        && installedMangaSources.length === 0
         && allNovelSources.some((source) => source.enabled)
       ) {
         selectContentType("novels");
@@ -1514,11 +1603,9 @@
     };
     const persistedSnapshot = loadLibrarySnapshot(scope);
     const snapshot = persistedSnapshot?.mangas ?? [];
-    if (snapshot.length > 0) {
-      searchLibraryManga = snapshot;
-    } else {
-      searchLibraryManga = [];
-    }
+    // The saved copy stands in while the server is asked. When the library is already in memory it
+    // would only make every recommendation be worked out twice.
+    if (!cache.settled(CACHE_KEYS.LIBRARY)) searchLibraryManga = snapshot;
 
     try {
       const nodes = await cache.get(
@@ -1533,14 +1620,16 @@
         CACHE_GROUPS.LIBRARY,
       );
       const previousChapterCountById = new Map(snapshot.map((manga) => [manga.id, manga.chapterCount]));
-      searchLibraryManga = nodes.map((manga) => ({
+      // Unchanged data keeps the list everyone already holds, so nothing is recomputed for it.
+      searchLibraryManga = store.setLibraryMangaSnapshot(nodes.map((manga) => ({
         ...manga,
         chapterCount: manga.chapters?.totalCount ?? manga.chapterCount ?? previousChapterCountById.get(manga.id) ?? 0,
-      }));
-      store.setLibraryMangaSnapshot(searchLibraryManga);
+      })));
     } catch (error) {
       if (!isSuwayomiSchemaInitializingError(error)) console.error(error);
       searchLibraryManga = snapshot;
+    } finally {
+      searchProfileLibraryFetched = true;
     }
   }
 
@@ -1757,14 +1846,16 @@
   });
 
   const availableLangs   = $derived(Array.from(new Set<string>(allSources.map((s) => s.lang))).sort());
-  const hasMultipleLangs = $derived(availableLangs.length > 1);
 
   let kw_query        = $state("");
   let kw_submitted    = $state("");
-  let kw_results:     SourceResult[] = $state([]);
-  let kw_novelResults: NovelSourceResult[] = $state([]);
+  let kw_results:     SourceResult[] = $state.raw([]);
+  let kw_novelResults: NovelSourceResult[] = $state.raw([]);
   let kw_selectedLangs: Set<string>  = $state(new Set());
   let kw_abortCtrl:   AbortController | null  = null;
+  // browse-search.html: the source filter line narrows the results to one source (its full grid).
+  let kw_sourceFilter: string | null = $state(null);
+  let kw_addingId:     number | null = $state(null);
 
   $effect(() => {
     if (allSources.length) {
@@ -1784,13 +1875,22 @@
     }
   });
 
+  /** Why no installed source can be browsed: the catalogue is not empty, a filter hides it or nothing is installed. */
+  const sourceGap = $derived.by<"adult" | "language" | "novels" | null>(() => {
+    if (loadingSources) return null;
+    if (activeContentType === "novels") return allNovelSources.some((source) => source.enabled) ? null : "novels";
+    if (installedMangaSources.length === 0) return null;
+    if (allSources.length === 0) return "language";
+    return allSources.every((source) => shouldHideSource(source, store.settings)) && allSources.some((source) => source.isNsfw) && !store.settings.showNsfw
+      ? "adult"
+      : null;
+  });
+
   function kwGetVisibleSources(): Source[] {
     let filtered = allSources;
     if (kw_selectedLangs.size > 0)
       filtered = filtered.filter((s) => kw_selectedLangs.has(s.lang));
-    if (!store.settings.showNsfw)
-      filtered = filtered.filter((s) => !shouldHideSource(s, store.settings));
-    return filtered;
+    return filtered.filter((s) => !shouldHideSource(s, store.settings));
   }
 
   function kwGetVisibleNovelSources(): InstalledNovelSourceDescriptor[] {
@@ -1815,7 +1915,9 @@
     const ctrl = new AbortController();
     kw_abortCtrl = ctrl;
     kw_submitted = trimmed;
+    kw_sourceFilter = null;
     kw_novelResults = [];
+    resetKeywordTrackerBands();
     kw_results = visible.map((src) => ({ source: src, mangas: [], loading: true, error: null }));
     if (!visible.length) return;
     await runConcurrent(visible, async (src) => {
@@ -1828,7 +1930,7 @@
         });
         if (ctrl.signal.aborted) return;
         const visibleMangas = withMangaSourceMetadata(
-          mangas.filter((m) => !shouldHideNsfw(m, store.settings)),
+          mangas.filter(visibleManga(store.settings)),
           src,
         );
         kw_results = kw_results.map((r) =>
@@ -1849,7 +1951,9 @@
     const ctrl = new AbortController();
     kw_abortCtrl = ctrl;
     kw_submitted = trimmed;
+    kw_sourceFilter = null;
     kw_results = [];
+    resetKeywordTrackerBands();
     if (!visible.length) {
       kw_novelResults = [];
       return;
@@ -1887,6 +1991,319 @@
   const kw_visibleNovelSourceCount = $derived(kwGetVisibleNovelSources().length);
   const kw_contentVisibleSources = $derived(allSources.filter((source) => !shouldHideSource(source, store.settings)));
 
+  /** Columns of the result rail at rest; a source with more shows "See all". */
+  const KW_ROW_COLUMNS = 7;
+
+  interface KeywordGroupSummary {
+    key: string;
+    name: string;
+    count: number;
+    loading: boolean;
+    error: string | null;
+  }
+
+  const kw_groups = $derived.by<KeywordGroupSummary[]>(() =>
+    activeContentType === "novels"
+      ? kw_novelResults.map(({ source, novels, loading, error }) => ({
+        key: source.pluginId,
+        name: source.name,
+        count: novels.length,
+        loading,
+        error,
+      }))
+      : kw_results.map(({ source, mangas, loading, error }) => ({
+        key: source.id,
+        name: source.displayName,
+        count: mangas.filter(shouldShowCatalogManga).length,
+        loading,
+        error,
+      })),
+  );
+  const kw_scopeGroups = $derived(kw_groups.filter((group) => !kw_sourceFilter || group.key === kw_sourceFilter));
+  const kw_scopeCount = $derived(kw_scopeGroups.reduce((sum, group) => sum + group.count, 0));
+  const kw_scopeDone = $derived(kw_scopeGroups.length > 0 && kw_scopeGroups.every((group) => !group.loading));
+  const kw_pendingNames = $derived(kw_scopeGroups.filter((group) => group.loading).map((group) => group.name));
+  const kw_pendingProgress = $derived(
+    kw_scopeGroups.length > 0 ? (kw_scopeGroups.length - kw_pendingNames.length) / kw_scopeGroups.length : 0,
+  );
+
+  function kwShowsGroup(key: string, loading: boolean, count: number, error: string | null) {
+    if (kw_sourceFilter && kw_sourceFilter !== key) return false;
+    // Say it once: a source with no results is only its 0 in the filter line.
+    return !loading && (count > 0 || !!error);
+  }
+
+  function selectKeywordSource(key: string | null) {
+    kw_sourceFilter = key === null || kw_sourceFilter === key ? null : key;
+  }
+
+  interface TrackerBandInfo {
+    tracker: string;
+    score: string;
+    /** Other trackers that know the title: dimmed tiles behind the scoring mark, "also on", no score. */
+    also?: string[];
+  }
+
+  /** AniList titles that AniList links to a MyAnimeList entry, by AniList id. */
+  const aniListMalIds = new Set<string>();
+
+  function trackerBandName(key: string | null | undefined) {
+    const value = (key ?? "").toLowerCase();
+    if (value.includes("mal") || value.includes("myanimelist")) return "myanimelist";
+    if (value.includes("ani") || value.includes("anilist")) return "anilist";
+    if (value.includes("kitsu")) return "kitsu";
+    if (value.includes("bangumi")) return "bangumi";
+    if (value.includes("mangaupdates")) return "mangaupdates";
+    if (value.includes("hardcover")) return "hardcover";
+    return "tracker";
+  }
+
+  const TRACKER_BAND_NAMES: Record<string, string> = {
+    anilist: "AniList",
+    myanimelist: "MyAnimeList",
+    kitsu: "Kitsu",
+    mangaupdates: "MangaUpdates",
+    bangumi: "Bangumi",
+    hardcover: "Hardcover",
+  };
+
+  /** "AniList 86% · Also on MyAnimeList", the band's tooltip. */
+  function trackerBandTitle(info: TrackerBandInfo) {
+    const name = (tracker: string) => TRACKER_BAND_NAMES[tracker] ?? tracker;
+    const head = TRACKER_BAND_NAMES[info.tracker] ? `${name(info.tracker)} ${info.score}` : info.score;
+    if (!info.also?.length) return head;
+    return `${head} · ${$_("browse_trackerBand_alsoOn", { trackers: info.also.map(name).join(", ") })}`;
+  }
+
+  /** browse-search.html band(): up to two other trackers, in tracker order, never the scoring one. */
+  function trackerBandAlso(primary: string, names: string[]) {
+    return [...new Set(names)].filter((name) => name !== primary && name !== "tracker").slice(0, 2);
+  }
+
+  /** Tracker score bands for keyword manga results, keyed by title; filled in the background. */
+  let kw_trackerBands = $state.raw(new Map<string, TrackerBandInfo>());
+  const kw_trackerBandRequested = new Set<string>();
+  let kw_trackerBandQueue: string[] = [];
+  let kw_trackerBandSignal: AbortSignal | null = null;
+
+  /** Titles worth a score: the start of each source's row, or a whole source after "See all". */
+  const kw_trackerBandTitles = $derived.by(() => {
+    if (activeContentType !== "manga") return [];
+    const titles: string[] = [];
+    for (const { source, mangas, loading } of kw_results) {
+      if (loading || (kw_sourceFilter && kw_sourceFilter !== source.id)) continue;
+      const limit = kw_sourceFilter ? TRACKER_SCORE_ENRICHMENT_LIMIT : KW_ROW_COLUMNS * 2;
+      for (const manga of mangas.filter(shouldShowCatalogManga).slice(0, limit)) titles.push(manga.title);
+    }
+    return dedupeScoreTitles(titles);
+  });
+
+  $effect(() => {
+    const titles = kw_trackerBandTitles;
+    const trackers = usableSearchTrackers();
+    untrack(() => queueKeywordTrackerBands(titles, trackers));
+  });
+
+  function resetKeywordTrackerBands() {
+    kw_trackerBandQueue = [];
+    kw_trackerBandRequested.clear();
+    kw_trackerBandSignal = null;
+    if (kw_trackerBands.size > 0) kw_trackerBands = new Map();
+  }
+
+  function queueKeywordTrackerBands(titles: string[], trackers: BrowseTrackerEntry[]) {
+    const signal = kw_abortCtrl?.signal;
+    if (!signal || signal.aborted || trackers.length === 0) return;
+    for (const title of titles) {
+      const key = recommendationTitleKey(title, "manga");
+      if (kw_trackerBandRequested.has(key)) continue;
+      kw_trackerBandRequested.add(key);
+      kw_trackerBandQueue.push(title);
+    }
+    // One lookup at a time per search, so sources that answer together do not burst the tracker API.
+    if (kw_trackerBandQueue.length === 0 || kw_trackerBandSignal === signal) return;
+    kw_trackerBandSignal = signal;
+    void drainKeywordTrackerBands(trackers, signal);
+  }
+
+  async function drainKeywordTrackerBands(trackers: BrowseTrackerEntry[], signal: AbortSignal) {
+    try {
+      while (!signal.aborted && kw_trackerBandQueue.length > 0) {
+        const titles = kw_trackerBandQueue.splice(0, TRACKER_SCORE_BATCH_SIZE);
+        const matches = await fetchTrackerBandMatches(titles, trackers, signal);
+        if (!matches) return;
+        kw_trackerBands = mergeTrackerBands(kw_trackerBands, matches, trackers);
+      }
+    } catch {
+      // The band is only shown when a tracker matched; a failed lookup leaves the cover bare.
+    } finally {
+      if (kw_trackerBandSignal === signal) kw_trackerBandSignal = null;
+    }
+  }
+
+  /** One batch of tracker lookups, grouped by title key; null once the lookup is cancelled. */
+  async function fetchTrackerBandMatches(titles: string[], trackers: BrowseTrackerEntry[], signal: AbortSignal) {
+    const results: TrackSearch[] = [];
+    for (const tracker of trackers) {
+      if (signal.aborted) return null;
+      if (trackerProviderKind(tracker) === "anilist") {
+        results.push(...await fetchAniListTrackerScoresByTitles(tracker, titles, signal));
+        continue;
+      }
+      const covered = new Set(results.map((result) => recommendationTitleKey(result.title, "manga")));
+      const fallbackTitles = titles
+        .filter((title) => !covered.has(recommendationTitleKey(title, "manga")))
+        .slice(0, TRACKER_SCORE_MAL_FALLBACK_LIMIT);
+      for (const title of fallbackTitles) {
+        if (signal.aborted) return null;
+        results.push(...await fetchTrackerScoreByTitle(tracker, title, signal));
+      }
+    }
+    if (signal.aborted) return null;
+    const matches = new Map<string, TrackSearch[]>();
+    for (const result of results) {
+      const key = recommendationTitleKey(result.title, "manga");
+      matches.set(key, [...(matches.get(key) ?? []), result]);
+    }
+    return matches;
+  }
+
+  // The first tracker in tracker order wins, as on the Browse landing; a title keeps the band it already has.
+  function mergeTrackerBands(current: Map<string, TrackerBandInfo>, matches: Map<string, TrackSearch[]>, trackers: BrowseTrackerEntry[]) {
+    const next = new Map(current);
+    for (const [key, found] of matches) {
+      const band = next.has(key) ? null : trackerBandFromMatches(found, trackers);
+      if (band) next.set(key, band);
+    }
+    return next;
+  }
+
+  /** Tracker score bands for Discover's comic tiles, keyed by title; "Scores on covers" off asks for none. */
+  let discover_trackerBands = $state.raw(new Map<string, TrackerBandInfo>());
+  const discover_trackerBandRequested = new Set<string>();
+  let discover_trackerBandQueue: string[] = [];
+  let discover_trackerBandCtrl: AbortController | null = null;
+
+  const discover_trackerBandTitles = $derived.by(() => {
+    if (activeBrowseTab !== "browse" || activeContentType !== "manga" || !discoverShowScores || discoverFocusedTracker) return [];
+    const titles: string[] = [];
+    if (tag_hasActiveTags) {
+      for (const manga of tag_mergedResults) titles.push(manga.title);
+    } else if (discoverGroupedView) {
+      for (const row of Object.values(discoverGroupManga)) for (const manga of row) titles.push(manga.title);
+    } else {
+      for (const manga of discoverMangaResults) titles.push(manga.title);
+    }
+    return dedupeScoreTitles(titles);
+  });
+
+  $effect(() => {
+    const titles = discover_trackerBandTitles;
+    const trackers = usableSearchTrackers();
+    untrack(() => queueDiscoverTrackerBands(titles, trackers));
+  });
+
+  function resetDiscoverTrackerBands() {
+    discover_trackerBandCtrl?.abort();
+    discover_trackerBandCtrl = null;
+    discover_trackerBandQueue = [];
+    discover_trackerBandRequested.clear();
+    if (discover_trackerBands.size > 0) discover_trackerBands = new Map();
+  }
+
+  function queueDiscoverTrackerBands(titles: string[], trackers: BrowseTrackerEntry[]) {
+    if (trackers.length === 0) return;
+    for (const title of titles) {
+      const key = recommendationTitleKey(title, "manga");
+      if (discover_trackerBandRequested.has(key)) continue;
+      discover_trackerBandRequested.add(key);
+      discover_trackerBandQueue.push(title);
+    }
+    // One lookup at a time, in the order the tiles came in, so a long feed does not burst the tracker API.
+    if (discover_trackerBandQueue.length === 0 || discover_trackerBandCtrl) return;
+    const ctrl = new AbortController();
+    discover_trackerBandCtrl = ctrl;
+    void drainDiscoverTrackerBands(trackers, ctrl);
+  }
+
+  async function drainDiscoverTrackerBands(trackers: BrowseTrackerEntry[], ctrl: AbortController) {
+    try {
+      while (!ctrl.signal.aborted && discover_trackerBandQueue.length > 0) {
+        const titles = discover_trackerBandQueue.splice(0, TRACKER_SCORE_BATCH_SIZE);
+        const matches = await fetchTrackerBandMatches(titles, trackers, ctrl.signal);
+        if (!matches) return;
+        discover_trackerBands = mergeTrackerBands(discover_trackerBands, matches, trackers);
+      }
+    } catch {
+      // As in Search: a failed lookup leaves the cover bare.
+    } finally {
+      if (discover_trackerBandCtrl === ctrl) discover_trackerBandCtrl = null;
+    }
+  }
+
+  function trackerBandFromMatches(found: TrackSearch[], trackers: BrowseTrackerEntry[]): TrackerBandInfo | null {
+    const band = found.map((result) => trackerBandFromTrackSearch(result, trackers)).find((entry) => entry !== null);
+    if (!band) return null;
+    const kindOf = (result: TrackSearch) => {
+      const tracker = trackers.find((entry) => entry.id === result.trackerId);
+      return tracker ? trackerProviderKind(tracker) : "generic";
+    };
+    const known = new Set(found.map((result) => trackerBandName(kindOf(result))));
+    // AniList links its titles to MyAnimeList, so a MyAnimeList user sees it without a second lookup.
+    if (found.some((result) => kindOf(result) === "anilist" && aniListMalIds.has(result.remoteId))) known.add("myanimelist");
+    const order = trackers.map((tracker) => trackerBandName(trackerProviderKind(tracker)));
+    return { ...band, also: trackerBandAlso(band.tracker, order.filter((name) => known.has(name))) };
+  }
+
+  function trackerBandFromTrackSearch(result: TrackSearch, trackers: BrowseTrackerEntry[]): TrackerBandInfo | null {
+    if (result.score == null || !(result.score > 0) || !result.scoreMax) return null;
+    const tracker = trackers.find((entry) => entry.id === result.trackerId);
+    const kind = tracker ? trackerProviderKind(tracker) : "generic";
+    const value = Math.min(1, result.score / result.scoreMax);
+    // browse-search.html: each tracker's own scale, AniList as a percentage and MyAnimeList out of 10.
+    return {
+      tracker: kind === "mal" ? "myanimelist" : kind === "anilist" ? "anilist" : "tracker",
+      score: kind === "anilist" ? `${Math.round(value * 100)}%` : (value * 10).toFixed(2),
+    };
+  }
+
+  /** Splits a title around the first case-insensitive match of the query, for the accent highlight. */
+  function kwTitleMatch(title: string) {
+    const query = kw_submitted.trim();
+    if (!query) return null;
+    const index = title.toLocaleLowerCase().indexOf(query.toLocaleLowerCase());
+    if (index < 0) return null;
+    return {
+      before: title.slice(0, index),
+      hit: title.slice(index, index + query.length),
+      after: title.slice(index + query.length),
+    };
+  }
+
+  function kwMangaCaption(manga: Manga) {
+    if (manga.status) return formatWorkStatus(manga.status);
+    return manga.chapterCount ? $_("browse_chapterShort", { count: manga.chapterCount }) : "";
+  }
+
+  async function addKeywordMangaToLibrary(manga: Manga) {
+    if (kw_addingId !== null || manga.inLibrary) return;
+    kw_addingId = manga.id;
+    try {
+      await gql(UPDATE_MANGA, { id: manga.id, inLibrary: true });
+      cache.clear(CACHE_KEYS.LIBRARY);
+      patchResultInLibrary(manga.id, true);
+      addToast({ kind: "success", title: translate("ui_addedToLibrary") });
+    } catch (error) {
+      addToast({
+        kind: "info",
+        title: translate("outcomes_failed"),
+        body: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      kw_addingId = null;
+    }
+  }
+
   function keepKeywordCardVisible(row: HTMLElement, item: HTMLElement) {
     const rowRect = row.getBoundingClientRect();
     const itemRect = item.getBoundingClientRect();
@@ -1913,15 +2330,24 @@
 
     if (event.key === "ArrowLeft") targetIndex = Math.max(0, itemIndex - 1);
     if (event.key === "ArrowRight") targetIndex = Math.min(currentItems.length - 1, itemIndex + 1);
-    if (event.key === "ArrowUp") targetRow = rows[Math.max(0, rowIndex - 1)] ?? currentRow;
-    if (event.key === "ArrowDown") targetRow = rows[Math.min(rows.length - 1, rowIndex + 1)] ?? currentRow;
+    const gridColumns = currentRow.hasAttribute("data-keyword-expanded")
+      ? getComputedStyle(currentRow).gridTemplateColumns.split(" ").filter(Boolean).length
+      : 0;
+    if (gridColumns > 1 && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      targetIndex = event.key === "ArrowUp" ? itemIndex - gridColumns : itemIndex + gridColumns;
+      if (targetIndex < 0 || targetIndex >= currentItems.length) return;
+    } else {
+      if (event.key === "ArrowUp") targetRow = rows[Math.max(0, rowIndex - 1)] ?? currentRow;
+      if (event.key === "ArrowDown") targetRow = rows[Math.min(rows.length - 1, rowIndex + 1)] ?? currentRow;
+    }
 
     const targetItems = [...targetRow.querySelectorAll<HTMLButtonElement>(".n-library-card:not(:disabled)")];
     const target = targetItems[Math.min(Math.max(targetIndex, 0), targetItems.length - 1)];
     if (!target || target === current) return;
     event.preventDefault();
     target.focus({ preventScroll: true });
-    keepKeywordCardVisible(targetRow, target);
+    if (gridColumns > 1) target.scrollIntoView?.({ block: "nearest" });
+    else keepKeywordCardVisible(targetRow, target);
   }
 
   function openKeywordMangaResult(manga: Manga) {
@@ -1931,10 +2357,11 @@
   }
 
   let tag_activeTags:       string[] = $state([]);
+  let tag_excludedTags:     string[] = $state([]);
   let tag_tagMode:          TagMode  = $state("AND");
   let tag_tagFilter                  = $state("");
 
-  let tag_localResults:     Manga[]  = $state([]);
+  let tag_localResults:     Manga[]  = $state.raw([]);
   let tag_totalCount                 = $state(0);
   let tag_loadingLocal               = $state(false);
   let tag_loadingMoreLocal           = $state(false);
@@ -1943,7 +2370,7 @@
   let tag_abortLocal:       AbortController | null = null;
 
   let tag_searchSources              = $state(false);
-  let tag_sourceResults:    Manga[]  = $state([]);
+  let tag_sourceResults:    Manga[]  = $state.raw([]);
   let tag_loadingSourceSearch        = $state(false);
   let tag_loadingMoreSource          = $state(false);
   let tag_srcNextPage: Map<string, number> = $state(new Map());
@@ -1954,20 +2381,52 @@
     const blockedTags = store.settings.filterBlockedTags ? (store.settings.nsfwFilteredTags ?? []) : [];
     const genres = (includeNsfwSources ? [...COMMON_GENRES, ...ADULT_GENRES] : COMMON_GENRES)
       .filter((genre) => !genreMatchesBlockedTag(genre, blockedTags));
-    return q ? genres.filter((g) => g.toLowerCase().includes(q)) : genres;
+    return q ? genres.filter((g) => g.toLowerCase().includes(q) || discoverGenreLabel(g).toLowerCase().includes(q)) : genres;
   });
+
+  /** The picker's genres are English names; show them in the app language where the taste labels know one. */
+  function discoverGenreLabel(tag: string) {
+    const key = tag.toLowerCase().replace(/[-_]+/g, " ");
+    const label = tasteTagLabel(key, currentAppLocale());
+    return label.toLowerCase() === key ? tag : label;
+  }
+
+  // The Genres row reads "Mystery +1 · not Horror" (browse-discover-v2.html): the picks, then the exclusions in rose.
+  const discoverGenresValue = $derived.by(() => {
+    const included = tag_activeTags.map(discoverGenreLabel);
+    const excluded = tag_excludedTags.map(discoverGenreLabel);
+    return {
+      included: included.length > 1 ? `${included[0]} +${included.length - 1}` : included[0] ?? "",
+      excluded: excluded.length > 1 ? String(excluded.length) : excluded[0] ?? "",
+    };
+  });
+  const discoverGenresHead = $derived(
+    tag_activeTags.length || tag_excludedTags.length
+      ? [
+          tag_activeTags.length ? $_("browse.discover.genresIncluded", { count: tag_activeTags.length }) : "",
+          tag_excludedTags.length ? $_("browse.discover.genresExcluded", { count: tag_excludedTags.length }) : "",
+        ].filter(Boolean).join(", ")
+      : $_("browse.discover.genresAny"),
+  );
+  const discoverGenreMatchOptions = $derived([
+    { id: "OR", label: $_("browse.discover.matchAny") },
+    { id: "AND", label: $_("browse.discover.matchAll") },
+  ]);
 
   function toggleGenre(genre: string) {
     tagToggleTag(genre);
   }
 
-  const tag_hasActiveTags = $derived(tag_activeTags.length > 0);
+  const tag_hasActiveTags = $derived(tag_activeTags.length > 0 || tag_excludedTags.length > 0);
   const tag_localIds      = $derived(new Set(tag_localResults.map((m) => m.id)));
   const tag_mergedResults = $derived(dedupeMangaByTitle(dedupeMangaById(
     tag_searchSources
       ? [...tag_localResults, ...tag_sourceResults.filter((m) => !tag_localIds.has(m.id))]
       : tag_localResults
-  ), store.settings.mangaLinks));
+  ), store.settings.mangaLinks).filter((manga) => {
+    const genres = (manga.genre ?? []).map((genre) => genre.trim().toLowerCase());
+    return !tag_excludedTags.some((excluded) => genres.includes(excluded.trim().toLowerCase()));
+  }));
   const tag_totalVisible  = $derived(tag_mergedResults.length);
   const tag_sourceHasMore = $derived(tag_searchSources && [...tag_srcNextPage.values()].some((p) => p > 0));
 
@@ -2170,18 +2629,13 @@
     ...searchRecognisedNovels.books.map(({ profile }) => profile),
   ].filter((profile): profile is NonNullable<typeof profile> => Boolean(profile)));
 
-  const searchNovelProfileOnly = $derived.by(() => buildSearchRecommendations({
+  const searchNovelProfileOnly = $derived.by(() => buildSearchTasteProfile({
     libraryNovels: searchLibraryNovelsWithGenres,
     libraryBooks: searchLibraryBooksWithGenres,
     progressByBookId: searchBookProgressById,
     trackedOpinions: searchTrackedOpinions,
     extraSeeds: searchHardcoverSeedItems,
-  }, {
-    includeInLibrary: true,
-    includeNsfw: includeNsfwSources,
-    blockedTags: store.settings.filterBlockedTags ? store.settings.nsfwFilteredTags ?? [] : [],
-    limitPerSection: SEARCH_RECOMMENDATION_MAX_LIMIT,
-  }).profile);
+  }));
 
   const searchHardcoverDiscoveryQueries = $derived.by(() => {
     if (activeContentType !== "novels") return [];
@@ -2612,6 +3066,25 @@
     return trackerSeedsOutsideLibrary(searchTrackerSeedItems, new Set(searchLibraryManga.map((manga) => manga.id)));
   }
 
+  // What Browse can learn from the reader's own works and tracker history, before any genre picks.
+  const searchOwnSeedCount = $derived(activeContentType === "novels"
+    ? searchRecognisedNovels.novels.length + searchRecognisedNovels.books.length + searchHardcoverSeedItems.length
+    : searchLibraryManga.length + searchTrackerSeedsOutsideLibrary().length);
+  const searchOwnSeedsKnown = $derived(activeContentType === "novels"
+    ? novelLibraryState !== null
+    : searchLibraryManga.length > 0 || (searchProfileLibraryFetched && !searchTrackRecordsLoading));
+  // browse-nolibrary.html: with nothing to learn from, the genres the reader picks stand in for a profile.
+  const searchSeedGenres = $derived(searchOwnSeedsKnown && searchOwnSeedCount === 0
+    ? SEARCH_SEED_GENRES.filter((tag) => (store.settings.browseSeedGenres ?? []).includes(tag))
+    : []);
+  const searchGenreSeedItems = $derived(searchSeedGenres.map((tag): TasteProfileSeedItem => ({
+    id: `genre:${tag}`,
+    title: tag,
+    tags: [tag],
+    contentType: activeContentType === "novels" ? "novel" : "manga",
+    implicitWeight: 1,
+  })));
+
   const searchRecommendationResult = $derived.by(() => {
     if (activeContentType === "novels") {
       return buildSearchRecommendations({
@@ -2622,7 +3095,7 @@
         extraCandidates: searchHasLiveNovelRecommendationData
           ? [...searchNovelSourceCandidates, ...searchKitsuNovelDiscoveryResults, ...searchHardcoverDiscoveryResults, ...searchHardcoverCandidateResults]
           : [],
-        extraSeeds: searchHasLiveNovelRecommendationData ? searchHardcoverSeedItems : [],
+        extraSeeds: searchHasLiveNovelRecommendationData ? [...searchHardcoverSeedItems, ...searchGenreSeedItems] : [],
       }, {
         includeInLibrary: searchIncludeLibrary,
         knownTitleKeys: searchKnownTitleKeys,
@@ -2654,7 +3127,7 @@
       extraCandidates: searchHasLiveMangaRecommendationData
         ? [...searchTrackerRecordCandidates, ...searchFreshSourceMangaCandidates]
         : [],
-      extraSeeds: searchHasLiveMangaRecommendationData ? searchTrackerSeedsOutsideLibrary() : [],
+      extraSeeds: searchHasLiveMangaRecommendationData ? [...searchTrackerSeedsOutsideLibrary(), ...searchGenreSeedItems] : [],
     }, {
       includeInLibrary: searchIncludeLibrary,
       knownTitleKeys: searchKnownTitleKeys,
@@ -2831,29 +3304,242 @@
     });
   });
 
+  // browse-foryou.html .tp .g: a genre in the Taste profile pane steers the page. The sections keep to it and
+  // fill from deeper in their picks; the profile and Full insights still describe every pick (allItems).
+  // A genre the profile no longer lists lets go of the page.
+  let searchSteerGenre = $state<string | null>(null);
+  const searchSteer = $derived.by(() => searchSteerGenre
+    && searchTasteState === "profile"
+    && searchTasteGenres.some((genre) => genre.tag === searchSteerGenre)
+    ? searchSteerGenre
+    : null);
+
+  function matchesSearchSteer(item: RecommendationItem, steer: string) {
+    return item.candidate.tags.some((tag) => recommendationTagTokens(tag).includes(steer));
+  }
+
   const searchRecommendationSections = $derived.by(() => {
+    const steer = searchSteer;
     return searchRecommendationResult.sections.map((section) => {
       const itemById = new Map(section.items.map((item) => [item.candidate.id, item]));
       const orderedItems = (searchRecommendationSectionOrder.get(searchRecommendationMoreKey(section.key)) ?? [])
         .map((id) => itemById.get(id))
         .filter((item): item is RecommendationItem => Boolean(item));
-      const baseItems = orderedItems.length > 0 ? orderedItems : section.items;
-      const visibleItems = dedupeRecommendationItems(baseItems)
-        .slice(0, searchRecommendationVisibleLimit(section.key));
+      const baseItems = dedupeRecommendationItems(orderedItems.length > 0 ? orderedItems : section.items);
+      const limit = searchRecommendationVisibleLimit(section.key);
+      const keptItems = steer ? baseItems.filter((item) => matchesSearchSteer(item, steer)) : baseItems;
       return {
         ...section,
-        items: visibleItems,
+        allItems: baseItems.slice(0, limit),
+        items: keptItems.slice(0, limit),
       };
     });
   });
 
-  const searchRecommendationItems = $derived.by(() =>
-    searchRecommendationSections.flatMap((section) => section.items),
+  // What Browse knows of the reader's taste: a profile; works or tracker history with no genres yet
+  // (browse-noprofile.html); or nothing to learn from at all (browse-nolibrary.html).
+  const searchTasteState = $derived.by((): "profile" | "unbuilt" | "empty" => {
+    if (!searchOwnSeedsKnown) return "profile";
+    if (searchOwnSeedCount === 0) return "empty";
+    return hasTasteSignal(searchRecommendationResult.profile) ? "profile" : "unbuilt";
+  });
+  // Without a profile the rows are the open ones: what is fresh while the library waits to be looked
+  // up, what is popular when there is no library yet.
+  const SEARCH_OPEN_SECTION_ORDER = {
+    unbuilt: ["freshInYourSources", "trendingNearYourTaste", "highConfidence"],
+    empty: ["trendingNearYourTaste", "highConfidence", "freshInYourSources"],
+  } as const;
+  const searchOpenSectionCopy = $derived.by((): Record<string, { title: string; short: string; reason: string }> | null => {
+    if (searchTasteState === "profile") return null;
+    const genres = searchSeedGenres.map((tag) => tasteTagLabel(tag, currentAppLocale()));
+    const sources = [...new Set(searchRecommendationSourcePool
+      .filter((source) => source.id !== "0")
+      .map((source) => source.name.trim())
+      .filter(Boolean))]
+      .slice(0, 3);
+    const trackerKinds = new Set(searchScoreTrackers.map((tracker) => trackerProviderKind(tracker)));
+    const tracker = activeContentType === "novels" ? null
+      : trackerKinds.has("anilist") ? "AniList"
+      : trackerKinds.has("mal") ? "MyAnimeList"
+      : null;
+    return {
+      trendingNearYourTaste: {
+        title: genres.length > 0
+          ? $_("recommendations.open.popularIn.title", { values: { genres: formatAppList(genres) } })
+          : $_("recommendations.open.popular.title"),
+        short: $_("recommendations.open.popular.short"),
+        reason: genres.length > 0 || sources.length === 0
+          ? $_("recommendations.open.popular.reasonGeneric")
+          : $_("recommendations.open.popular.reason", { values: { sources: formatAppList(sources) } }),
+      },
+      highConfidence: {
+        title: $_("recommendations.open.highlyRated.title"),
+        short: $_("recommendations.open.highlyRated.short"),
+        reason: tracker
+          ? $_("recommendations.open.highlyRated.reason", { values: { tracker } })
+          : $_("recommendations.open.highlyRated.reasonGeneric"),
+      },
+      freshInYourSources: {
+        title: $_("recommendations.sections.fresh.title"),
+        short: $_("recommendations.sections.fresh.short"),
+        reason: $_("recommendations.open.fresh.reason"),
+      },
+    };
+  });
+
+  let searchSectionFilter = $state<string | null>(null);
+  const searchViewSections = $derived(
+    (searchTasteState === "profile" ? Object.keys(RECOMMENDATION_SECTION_COPY) : SEARCH_OPEN_SECTION_ORDER[searchTasteState])
+      .map((key) => searchRecommendationSections.find((section) => section.key === key))
+      .filter((section) => section !== undefined),
   );
+  const activeSearchSection = $derived(searchViewSections.find((section) => section.key === searchSectionFilter));
+  const filledSearchSections = $derived(searchViewSections.filter((section) => section.items.length > 0));
+  const visibleSearchSections = $derived(activeSearchSection
+    ? [activeSearchSection]
+    : filledSearchSections.length > 0 ? filledSearchSections : searchViewSections.slice(0, 1));
+
+
+  const searchRecommendationItems = $derived.by(() =>
+    searchRecommendationSections.flatMap((section) => section.allItems),
+  );
+  // The steer chip's count: the picks on the page that keep to the steering genre.
+  const searchSteeredCount = $derived(searchViewSections.reduce((sum, section) => sum + section.items.length, 0));
 
   const searchDisplayedRecommendationCount = $derived(searchRecommendationItems.length);
 
   let isInsightsOpen = $state(false);
+  const tasteActivity = $derived.by(() => {
+    if (activeContentType === "novels") {
+      return {
+        chaptersRead: novelLibraryState?.history.length ?? 0,
+        minutesRead: null,
+        streakDays: null,
+      };
+    }
+    const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return {
+      chaptersRead: store.readingStats.totalChaptersRead,
+      minutesRead: store.readingStats.totalMinutesRead,
+      streakDays: store.readingStats.currentStreakDays,
+      recentChapters: store.readLog.filter((entry) => entry.readAt >= thirtyDaysAgo).length,
+    };
+  });
+  let quickPreviewManga = $state<Manga | null>(null);
+  let quickPreviewBusy = $state(false);
+
+  function showQuickPreview(manga: Manga) {
+    quickPreviewManga = manga;
+  }
+
+  // Works added or taken out from Browse this session. The picks keep their place and show the change at once;
+  // the recommendation pass catches up the next time it runs.
+  const searchOwnedOverride = new SvelteMap<string, boolean>();
+  function searchPickOwned(item: RecommendationItem) {
+    return searchOwnedOverride.get(item.candidate.id) ?? item.candidate.inLibrary;
+  }
+
+  // browse-foryou.html .tl .cv-a: Add on a pick's cover, as on a search result.
+  let searchAddingId = $state<string | null>(null);
+  async function addSearchPickToLibrary(item: RecommendationItem) {
+    const manga = searchMangaByCandidateId.get(item.candidate.id);
+    if (!manga || searchAddingId !== null || searchPickOwned(item)) return;
+    searchAddingId = item.candidate.id;
+    try {
+      await gql(UPDATE_MANGA, { id: manga.id, inLibrary: true });
+      searchOwnedOverride.set(item.candidate.id, true);
+      patchResultInLibrary(manga.id, true);
+      cache.clear(CACHE_KEYS.LIBRARY);
+      addToast({ kind: "success", title: translate("ui_addedToLibrary") });
+    } catch (error) {
+      addToast({
+        kind: "info",
+        title: translate("outcomes_failed"),
+        body: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      searchAddingId = null;
+    }
+  }
+
+  function patchResultInLibrary(mangaId: number, inLibrary: boolean) {
+    searchOwnedOverride.set(`manga:${mangaId}`, inLibrary);
+    const patch = (entry: Manga) => (entry.id === mangaId ? { ...entry, inLibrary } : entry);
+    const holds = (list: Manga[]) => list.some((entry) => entry.id === mangaId);
+    if (holds(discoverMangaResults)) discoverMangaResults = discoverMangaResults.map(patch);
+    if (holds(src_browseResults)) src_browseResults = src_browseResults.map(patch);
+    if (holds(tag_sourceResults)) tag_sourceResults = tag_sourceResults.map(patch);
+    for (const run of discoverRuns) {
+      if (run.queue.some((work) => "id" in work && work.id === mangaId)) {
+        run.queue = run.queue.map((work) => ("id" in work && work.id === mangaId ? { ...work, inLibrary } : work));
+      }
+    }
+    if (Object.values(discoverGroupManga).some(holds)) {
+      discoverGroupManga = Object.fromEntries(Object.entries(discoverGroupManga).map(([id, row]) => [id, holds(row) ? row.map(patch) : row]));
+    }
+    if (kw_results.some((result) => holds(result.mangas))) {
+      kw_results = kw_results.map((result) => (holds(result.mangas) ? { ...result, mangas: result.mangas.map(patch) } : result));
+    }
+  }
+
+  async function setQuickPreviewInLibrary(inLibrary: boolean) {
+    const manga = quickPreviewManga;
+    if (!manga || quickPreviewBusy) return false;
+    if (manga.inLibrary === inLibrary) return true;
+    quickPreviewBusy = true;
+    try {
+      await gql(UPDATE_MANGA, { id: manga.id, inLibrary });
+      if (quickPreviewManga?.id === manga.id) quickPreviewManga = { ...quickPreviewManga, inLibrary };
+      patchResultInLibrary(manga.id, inLibrary);
+      cache.clear(CACHE_KEYS.LIBRARY);
+      addToast({ kind: "success", title: translate(inLibrary ? "ui_addedToLibrary" : "ui_removedFromLibrary_520e5a01") });
+      return true;
+    } catch (error) {
+      addToast({
+        kind: "info",
+        title: translate("outcomes_failed"),
+        body: error instanceof Error ? error.message : String(error),
+      });
+      return false;
+    } finally {
+      quickPreviewBusy = false;
+    }
+  }
+
+  // The preview passes the chapters it already loaded; without them, ask the server.
+  async function readQuickPreview(chapter?: Chapter, loaded?: Chapter[]) {
+    const manga = quickPreviewManga;
+    if (!manga || quickPreviewBusy) return;
+    if (loaded) {
+      if (!chapter) {
+        addToast({ kind: "info", title: translate("detail_empty_noChapters") });
+        return;
+      }
+      quickPreviewManga = null;
+      openReader(chapter, loaded, manga);
+      return;
+    }
+    quickPreviewBusy = true;
+    try {
+      const response = await gql<{ chapters: { nodes: Chapter[] } }>(GET_CHAPTERS, { mangaId: manga.id });
+      const chapters = [...response.chapters.nodes].sort((left, right) => left.sourceOrder - right.sourceOrder);
+      const firstChapter = chapters.find((entry) => entry.chapterNumber === 1) ?? chapters[0];
+      if (!firstChapter) {
+        addToast({ kind: "info", title: translate("detail_empty_noChapters") });
+        return;
+      }
+      quickPreviewManga = null;
+      openReader(firstChapter, chapters, manga);
+    } catch (error) {
+      addToast({
+        kind: "info",
+        title: translate("outcomes_failed"),
+        body: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      quickPreviewBusy = false;
+    }
+  }
 
   const searchHasAnyRecommendationCandidates = $derived.by(() =>
     activeContentType === "novels"
@@ -3001,36 +3687,189 @@
       .map(([tag]) => tag);
   });
 
-  const searchTasteTags = $derived.by(() =>
-    searchRecommendationResult.profile.topTags.slice(0, 6).map((tag) => tasteTagLabel(tag, currentAppLocale())),
-  );
+  // The six strongest genres with their share of that weight; the top genre's bar fills its track (browse-foryou.html .tp .g).
+  const searchTasteGenres = $derived.by(() => {
+    const profile = searchRecommendationResult.profile;
+    const top = profile.topTags
+      .slice(0, 6)
+      .map((tag) => ({ tag, weight: Math.max(0, profile.tagWeights.get(tag) ?? 0) }))
+      .filter((entry) => entry.weight > 0);
+    const total = top.reduce((sum, entry) => sum + entry.weight, 0);
+    const strongest = Math.max(0, ...top.map((entry) => entry.weight));
+    if (!total || !strongest) return [];
+    return top.map((entry) => ({
+      tag: entry.tag,
+      label: tasteTagLabel(entry.tag, currentAppLocale()),
+      share: Math.round((entry.weight / total) * 100),
+      bar: Math.round((entry.weight / strongest) * 100),
+    }));
+  });
+  const searchTasteGenreTags = $derived(new Set(searchTasteGenres.map((genre) => genre.tag)));
 
-  const searchDiversityValue = $derived.by(() => {
-    const items = searchRecommendationItems;
-    if (!items.length) return 50;
-    const divergent = items.filter((item) => item.breakdown.diversityBucket === "divergent").length;
-    const adjacent = items.filter((item) => item.breakdown.diversityBucket === "adjacent").length;
-    return Math.round(Math.min(100, Math.max(18, ((divergent * 1.2 + adjacent * 0.65) / items.length) * 100)));
+  // Library covers by seed id (TasteProfileSeedItem.id). A local book's cover is a file path the browse
+  // cover resolver can't serve, so only books whose cover is a URL take part.
+  const searchSeedCovers = $derived.by(() => {
+    const covers = new Map<string, string>();
+    if (activeContentType === "novels") {
+      for (const entry of searchLibraryNovelsWithGenres) {
+        if (entry.coverUrl?.trim()) covers.set(`novel:${entry.id}`, entry.coverUrl);
+      }
+      for (const book of searchLibraryBooksWithGenres) {
+        if (book.coverPath && /^(?:data:|blob:|https?:)/i.test(book.coverPath)) covers.set(`book:${book.id}`, book.coverPath);
+      }
+    } else {
+      for (const manga of searchLibraryManga) {
+        if (manga.thumbnailUrl?.trim()) covers.set(`manga:${manga.id}`, manga.thumbnailUrl);
+      }
+    }
+    return covers;
   });
 
-  const searchInsightLines = $derived.by(() => {
-    const tags = formatAppList(searchTasteTags.slice(0, 2)).toLocaleLowerCase(currentAppLocale());
-    const trackerBacked = searchRecommendationItems.filter((item) => item.badge).length;
-    const novelTrackerBacked = searchRecommendationItems.filter((item) =>
-      item.candidate.providers.some((provider) => provider.kind === "tracker" && provider.score),
-    ).length;
-    const sourceBacked = searchRecommendationItems.filter((item) => item.candidate.providers.some((provider) => provider.kind === "source")).length;
-    const providerLine = activeContentType === "novels"
-      ? $_("browse.search.sourcePicksNovels", { count: sourceBacked })
-      : $_("browse.search.sourcePicksManga", { count: sourceBacked });
-    return [
-      tags ? $_("browse.search.strongestProfileSignal", { tags }) : $_("browse.search.profileWarming"),
-      activeContentType === "novels"
-        ? $_("browse.search.novelTrackerSignals", { count: novelTrackerBacked })
-        : $_("browse.search.trackerSignals", { count: trackerBacked }),
-      providerLine,
-    ];
+  // browse-foryou.html .tp .seeds: the works that weigh most in the profile, the reader's highest rated, with
+  // their score out of 10.
+  const searchTasteSeeds = $derived.by(() => {
+    const format = numberFormatter(currentAppLocale(), { maximumFractionDigits: 1 });
+    return searchRecommendationResult.seeds
+      .filter((seed) => (seed.userRating ?? 0) > 0 && searchSeedCovers.has(seed.id))
+      .map((seed) => ({
+        seed,
+        weight: preferenceWeight(seed),
+        score: Math.round(((seed.userRating ?? 0) / (seed.userRatingMax || 10)) * 100) / 10,
+      }))
+      .filter((entry) => entry.weight > 0)
+      .sort((a, b) => b.weight - a.weight || b.score - a.score)
+      .slice(0, 4)
+      .map(({ seed, score }) => ({
+        id: seed.id,
+        title: seed.title,
+        cover: searchSeedCovers.get(seed.id) ?? "",
+        score: format.format(score),
+      }));
   });
+
+  const SEARCH_FORMAT_LABEL_KEYS: Record<RecommendationContentType, string> = {
+    manga: "taste.formatManga",
+    manhwa: "taste.formatManhwa",
+    manhua: "taste.formatManhua",
+    novel: "taste.formatWebNovel",
+    book: "taste.formatEbook",
+  };
+
+  /** A weight map's positive entries, strongest first, each with its share of the positive total. */
+  function positiveShares<K>(weights: Map<K, number>) {
+    const entries = [...weights.entries()].filter(([, weight]) => weight > 0);
+    const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
+    if (!total) return [];
+    return entries
+      .sort((a, b) => b[1] - a[1])
+      .map(([key, weight]) => ({ key, share: Math.round((weight / total) * 100) }));
+  }
+
+  // browse-foryou.html .tp .strip: the three formats that weigh most.
+  const searchTasteFormats = $derived(positiveShares(searchRecommendationResult.profile.contentTypeWeights)
+    .slice(0, 3)
+    .map(({ key, share }) => ({ type: key, share, label: $_(SEARCH_FORMAT_LABEL_KEYS[key]) })));
+
+  // browse-foryou.html .tp .srcs: the sources the library reads from. A source in several languages reads as
+  // one; books (files, not a source) stay out.
+  const searchTasteSources = $derived.by(() => {
+    const named = new Map<string, { name: string; iconUrl: string | null; kind: "source" | "extension" }>();
+    if (activeContentType === "novels") {
+      for (const { entry } of searchRecognisedNovels.novels) {
+        const id = entry.source.sourceId ?? entry.source.pluginId;
+        if (!id || named.has(id)) continue;
+        const plugin = allNovelSources.find((source) => source.pluginId === entry.source.pluginId);
+        const name = entry.source.sourceName ?? entry.source.pluginName ?? plugin?.name;
+        if (name?.trim()) named.set(id, { name: name.trim(), iconUrl: plugin?.iconUrl ?? null, kind: "extension" });
+      }
+    } else {
+      const installed = new Map(allSources.map((source) => [source.id, source]));
+      for (const manga of searchLibraryManga) {
+        const id = manga.source?.id;
+        if (!id || named.has(id)) continue;
+        const source = installed.get(id);
+        const name = source?.name ?? manga.source?.name ?? manga.source?.displayName;
+        if (name?.trim()) named.set(id, { name: name.trim(), iconUrl: source?.iconUrl ?? null, kind: "source" });
+      }
+    }
+    const byName = new Map<string, { name: string; iconUrl: string | null; kind: "source" | "extension"; share: number }>();
+    for (const { key, share } of positiveShares(searchRecommendationResult.profile.sourceWeights)) {
+      const source = named.get(key);
+      if (!source) continue;
+      const known = byName.get(source.name);
+      if (known) {
+        known.share += share;
+        known.iconUrl ??= source.iconUrl;
+      } else {
+        byName.set(source.name, { ...source, share });
+      }
+    }
+    return [...byName.values()].sort((a, b) => b.share - a.share).slice(0, 3);
+  });
+
+  // browse-foryou.html .tp .low: genres the profile pushes down (series dropped or rated low).
+  const searchTasteShownLess = $derived(searchRecommendationResult.profile.negativeTags
+    .slice(0, 3)
+    .map((tag) => tasteTagLabel(tag, currentAppLocale())));
+
+  // browse-foryou.html .tp .src: "From 142 comics and AniList".
+  const searchTasteSourceLine = $derived.by(() => {
+    const count = activeContentType === "novels"
+      ? searchRecognisedNovels.novels.length + searchRecognisedNovels.books.length
+      : searchLibraryManga.length;
+    const countLabel = numberFormatter(currentAppLocale()).format(count);
+    const works = count === 0 ? ""
+      : activeContentType === "novels"
+        ? (count === 1 ? $_("browse.taste.worksBooksOne") : $_("browse.taste.worksBooks", { values: { count: countLabel } }))
+        : (count === 1 ? $_("browse.taste.worksComicsOne") : $_("browse.taste.worksComics", { values: { count: countLabel } }));
+    const trackers: string[] = [];
+    if (activeContentType === "novels") {
+      if (searchHardcoverRecords.length > 0) trackers.push("Hardcover");
+    } else {
+      const kinds = new Set(searchScoreTrackers.filter((tracker) => tracker.isLoggedIn).map(trackerProviderKind));
+      if (kinds.has("anilist")) trackers.push("AniList");
+      if (kinds.has("mal")) trackers.push("MyAnimeList");
+    }
+    if (!works) return trackers.length > 0 ? $_("browse.taste.from", { values: { works: formatAppList(trackers) } }) : "";
+    return trackers.length > 0
+      ? $_("browse.taste.fromWith", { values: { works, trackers: formatAppList(trackers) } })
+      : $_("browse.taste.from", { values: { works } });
+  });
+
+  // Library works Browse has no genres for yet: no source genres and no AniList (or fallback) match.
+  const searchUnanalyzedCount = $derived(activeContentType === "novels"
+    ? searchRecognisedNovels.novels.filter(({ entry, profile }) => !profile && !(entry.tags ?? []).some((tag) => tag.trim())).length
+      + searchRecognisedNovels.books.filter(({ book, profile }) => !profile && !(book.genres ?? []).some((genre) => genre.trim())).length
+    : searchLibraryManga.filter((manga) =>
+      !(manga.genre ?? []).some((genre) => genre.trim()) && !searchAniListByMangaId.has(manga.id)).length);
+  // The lookups answer about 70 works a minute (AniList takes 16 titles a request, under its rate limit).
+  const searchAnalysisMinutes = $derived(Math.max(1, Math.ceil(searchUnanalyzedCount / 70)));
+  const searchTrackerConnected = $derived(activeContentType === "novels"
+    ? searchHardcoverRecords.length > 0 || searchTrackedNovels.length > 0
+    : searchScoreTrackers.some((tracker) => tracker.isLoggedIn));
+  let searchAnalysisRequested = $state(false);
+
+  function analyzeLibraryFromBrowse() {
+    requestLibraryAnalysis();
+    searchAnalysisRequested = true;
+    addToast({
+      kind: "success",
+      title: $_("settings.inline.analyzeLibraryToastTitle"),
+      body: $_("settings.inline.analyzeLibraryToastBody"),
+    });
+  }
+
+  function connectTrackerFromBrowse() {
+    setSettingsOpen(true);
+    setRuntimeSettingsTab("tracking");
+  }
+
+  function toggleSeedGenre(tag: string) {
+    const picked = new Set(store.settings.browseSeedGenres ?? []);
+    if (picked.has(tag)) picked.delete(tag);
+    else picked.add(tag);
+    updateSettings({ browseSeedGenres: SEARCH_SEED_GENRES.filter((genre) => picked.has(genre)) });
+  }
 
   function addKnownRecommendationTitle(
     keys: Set<string>,
@@ -3205,7 +4044,7 @@
       .join(" ");
   }
 
-  function getRecommendationBannerInfo(item: RecommendationItem) {
+  function getRecommendationBannerInfo(item: RecommendationItem): TrackerBandInfo | null {
     if (activeContentType === "novels") {
       const hardcoverScore = recommendationHardcoverScore(item);
       if (hardcoverScore && hardcoverScore.value > 0) {
@@ -3236,24 +4075,11 @@
     }
 
     if (item.badge) {
-      const key = item.badge.iconKeys[0]?.toLowerCase() ?? "";
-      let trackerType = "tracker";
-      if (key.includes("mal") || key.includes("myanimelist")) {
-        trackerType = "myanimelist";
-      } else if (key.includes("ani") || key.includes("anilist")) {
-        trackerType = "anilist";
-      } else if (key.includes("kitsu")) {
-        trackerType = "kitsu";
-      } else if (key.includes("bangumi")) {
-        trackerType = "bangumi";
-      } else if (key.includes("mangaupdates")) {
-        trackerType = "mangaupdates";
-      } else if (key.includes("hardcover")) {
-        trackerType = "hardcover";
-      }
+      const trackerType = trackerBandName(item.badge.iconKeys[0]);
       return {
         tracker: trackerType,
-        score: item.badge.displayScore
+        score: item.badge.displayScore,
+        also: trackerBandAlso(trackerType, item.badge.iconKeys.slice(1).map(trackerBandName)),
       };
     }
     return null;
@@ -3299,7 +4125,8 @@
       }
     }
     if (item.candidate.status) return formatWorkStatus(item.candidate.status);
-    return item.candidate.inLibrary ? $_("firstRun_discover_inLibrary") : $_("library_status_ongoing");
+    // In the library, the check on the cover says so; an unknown status stays blank rather than guessed.
+    return item.candidate.inLibrary ? "" : $_("library_status_ongoing");
   }
 
   function scrollSearchSection(sectionKey: string, direction: -1 | 1) {
@@ -3333,23 +4160,211 @@
   const SEARCH_SKELETON_SECTION_COUNT = 3;
   const SEARCH_SKELETON_CARD_COUNT = 8;
   const SEARCH_LOADING_MORE_CARD_COUNT = 3;
-  const SEARCH_CARD_STAGGER_BATCH = 8;
-  const SEARCH_CARD_STAGGER_MS = 40;
-  // Sections that replace the loading skeleton rise in; a later mount (tab switch) is left to enterView.
-  const SEARCH_SKELETON_HANDOFF_MS = 400;
-  let searchSkeletonHiddenAt = Number.NEGATIVE_INFINITY;
 
-  function trackSearchSkeleton(_node: HTMLElement) {
-    return {
-      destroy() {
-        searchSkeletonHiddenAt = performance.now();
-      },
+  // browse-foryou.html: each section takes the form its picks suggest. Strong matches are larger covers,
+  // Trending a ranked list three rows deep, Fresh a rail split by day; the rest are rails. A section picked in
+  // the filter line is a cover grid.
+  type SearchSectionForm = "lead" | "row" | "rank" | "days";
+  const SEARCH_SECTION_FORM: Record<string, SearchSectionForm> = {
+    highConfidence: "lead",
+    becauseYouRatedHighly: "row",
+    trendingNearYourTaste: "rank",
+    freshInYourSources: "days",
+    outsideYourUsualReads: "row",
+  };
+
+  function searchSectionForm(sectionKey: string): SearchSectionForm | "grid" {
+    if (activeSearchSection) return "grid";
+    return SEARCH_SECTION_FORM[sectionKey] ?? "row";
+  }
+
+  /** Up to two of the work's genres: the ones in the reader's profile, or the ones outside it. */
+  function searchGenreCaption(item: RecommendationItem, inProfile: boolean) {
+    const locale = currentAppLocale();
+    const labels: string[] = [];
+    for (const tag of item.candidate.tags) {
+      for (const token of recommendationTagTokens(tag)) {
+        if (isRecommendationMetadataTag(token) || searchTasteGenreTags.has(token) !== inProfile) continue;
+        const label = tasteTagLabel(token, locale);
+        if (!labels.includes(label)) labels.push(label);
+        if (labels.length === 2) return labels.join(", ");
+      }
+    }
+    return labels.join(", ");
+  }
+
+  function searchCaptionLine(parts: Array<string | null | undefined>) {
+    return parts.filter((part) => part?.trim()).join(" \u00b7 ");
+  }
+
+  function searchUpdatedAt(item: RecommendationItem) {
+    return item.candidate.updatedAtMs ?? item.candidate.publishedAtMs ?? null;
+  }
+
+  /** The line under a cover: what ties the pick to the section (browse-foryou.html SECTIONS[].cap). */
+  function searchCardCaption(sectionKey: string, item: RecommendationItem) {
+    const sourceLine = () => searchCaptionLine([recommendationProviderLabel(item), recommendationStatusLabel(item)]);
+    if (searchTasteState === "profile" && sectionKey === "highConfidence") return searchGenreCaption(item, true) || sourceLine();
+    if (searchTasteState === "profile" && sectionKey === "outsideYourUsualReads") return searchGenreCaption(item, false) || sourceLine();
+    if (sectionKey === "freshInYourSources") {
+      const at = searchUpdatedAt(item);
+      if (at) return searchCaptionLine([recommendationProviderLabel(item), formatRelativeTime(at)]);
+    }
+    return sourceLine();
+  }
+
+  /** Trending's line: the work's format and status; the score sits at the row's end. */
+  function searchRankCaption(item: RecommendationItem) {
+    const format = SEARCH_FORMAT_LABEL_KEYS[item.candidate.contentType];
+    return searchCaptionLine([
+      format ? $_(format) : null,
+      item.candidate.status ? formatWorkStatus(item.candidate.status) : null,
+    ]);
+  }
+
+  /**
+   * Fresh's day for each pick (Today, Yesterday, This week, Earlier), or null when a pick has no date and
+   * the rail reads as a plain row.
+   */
+  function searchFreshDays(items: RecommendationItem[]) {
+    const stamps = items.map(searchUpdatedAt);
+    if (stamps.some((at) => !at)) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const startOfToday = today.getTime();
+    const day = 24 * 60 * 60 * 1000;
+    return stamps.map((at) => {
+      const time = at ?? 0;
+      if (time >= startOfToday) return $_("time.today");
+      if (time >= startOfToday - day) return $_("time.yesterday");
+      if (time >= startOfToday - 6 * day) return $_("home.thisWeek");
+      return $_("browse.fresh.earlier");
+    });
+  }
+
+  // browse-foryou.html update(): steering by genre, picking a section and showing owned works move the picks
+  // instead of swapping them. Covers that leave fade (160ms), the rest glide to their new place (420ms),
+  // newcomers in view rise in. Reduced motion: instant. (animate:flip froze Browse's first open, so this is
+  // a measured FLIP over the elements marked data-flip.)
+  let searchLandingEl = $state<HTMLElement>();
+  const SEARCH_FLIP_EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+
+  type SearchFlipBox = { rect: DOMRect; el: HTMLElement; host: HTMLElement | null };
+
+  function measureSearchFlip(root: HTMLElement) {
+    const boxes = new Map<string, SearchFlipBox>();
+    for (const el of root.querySelectorAll<HTMLElement>("[data-flip]")) {
+      const key = el.dataset.flip;
+      if (!key) continue;
+      const rect = el.getBoundingClientRect();
+      // Within a rail, only what shows counts: a cover scrolled out of view neither glides nor fades.
+      const clip = el.parentElement?.closest<HTMLElement>("[data-flip-clip]");
+      if (clip) {
+        const bounds = clip.getBoundingClientRect();
+        if (rect.height <= 20 || rect.left >= bounds.right - 4 || rect.right <= bounds.left + 4 || rect.top >= bounds.bottom - 4) continue;
+      } else if (rect.height <= 0) {
+        continue;
+      }
+      boxes.set(key, { rect, el, host: el.parentElement });
+    }
+    return boxes;
+  }
+
+  /** A leaving cover, drawn where it was inside a bare copy of its rail (so its styles still apply), fades out. */
+  function fadeSearchGhost(root: HTMLElement, rootBox: DOMRect, { rect, el, host }: SearchFlipBox) {
+    const frame = (host?.cloneNode(false) ?? document.createElement("div")) as HTMLElement;
+    frame.removeAttribute("data-search-row");
+    frame.removeAttribute("data-flip-clip");
+    frame.removeAttribute("aria-busy");
+    frame.setAttribute("aria-hidden", "true");
+    Object.assign(frame.style, {
+      position: "absolute",
+      left: `${rect.left - rootBox.left + root.scrollLeft}px`,
+      top: `${rect.top - rootBox.top + root.scrollTop}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+      display: "block",
+      margin: "0",
+      padding: "0",
+      overflow: "visible",
+      pointerEvents: "none",
+    });
+    const ghost = el.cloneNode(true) as HTMLElement;
+    ghost.removeAttribute("data-flip");
+    Object.assign(ghost.style, { width: "100%", height: "100%", margin: "0" });
+    frame.appendChild(ghost);
+    root.appendChild(frame);
+    const fade = frame.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(0.97)" }], { duration: 160, easing: "ease-out", fill: "forwards" });
+    fade.onfinish = () => frame.remove();
+    fade.oncancel = () => frame.remove();
+  }
+
+  async function steerSearchPicks(change: () => void) {
+    const root = searchLandingEl;
+    if (!root || prefersReducedMotion()) {
+      change();
+      return;
+    }
+    const before = measureSearchFlip(root);
+    change();
+    await tick();
+    if (!root.isConnected) return;
+    const after = measureSearchFlip(root);
+    const rootBox = root.getBoundingClientRect();
+    for (const [key, box] of before) {
+      if (!after.has(key)) fadeSearchGhost(root, rootBox, box);
+    }
+    let arriving = 0;
+    for (const [key, { rect, el }] of after) {
+      const old = before.get(key)?.rect;
+      if (old) {
+        const dx = old.left - rect.left;
+        const dy = old.top - rect.top;
+        if (Math.abs(dx) + Math.abs(dy) > 0.5) {
+          el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 420, easing: SEARCH_FLIP_EASE });
+        }
+      } else if (rect.top < rootBox.bottom) {
+        el.animate(
+          [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }],
+          { duration: 240, delay: 120 + 28 * Math.min(arriving++, 10), easing: SEARCH_FLIP_EASE, fill: "backwards" },
+        );
+      }
+    }
+  }
+
+  /** The filter line fades at its end while its filters run past it (browse-foryou.html .fl.ov). */
+  let searchPicksOverflowing = $state(false);
+  function watchPicksOverflow(filterCount: number): Attachment<HTMLElement> {
+    return (node) => {
+      const check = () => {
+        searchPicksOverflowing = filterCount > 0 && node.scrollWidth > node.clientWidth + 1;
+      };
+      if (typeof ResizeObserver === "undefined") {
+        check();
+        return;
+      }
+      // Its first callback comes after layout and before paint.
+      const observer = new ResizeObserver(check);
+      observer.observe(node);
+      return () => observer.disconnect();
     };
   }
 
-  function arriveAfterSearchSkeleton(node: HTMLElement, index: number) {
-    if (performance.now() - searchSkeletonHiddenAt > SEARCH_SKELETON_HANDOFF_MS) return;
-    playEnter(node, { y: 16, blur: 6, duration: 760, delay: index * 80, scale: 0.99 });
+  // The Taste profile pane lives in the shell's third column (Layout.svelte) while Search shows its picks.
+  const searchPaneMounted = $derived(presentation === "page" && activeBrowseTab === "keyword" && !kw_submitted);
+  $effect(() => {
+    if (!searchPaneMounted) return;
+    return shellPane.mount("search", tastePane, $_("ui_tasteProfile"));
+  });
+
+  // A section picked in the filter line is a grid that grows down: near the page's end, more picks load.
+  function handleSearchLandingScroll(event: Event) {
+    const section = activeSearchSection;
+    if (!section) return;
+    const landing = event.currentTarget as HTMLElement;
+    if (landing.scrollTop + landing.clientHeight < landing.scrollHeight - 320) return;
+    if (!canLoadSearchSectionMore(section.key)) return;
+    void loadMoreSearchRecommendations(section.key);
   }
 
   /** The cover stays transparent over its shimmer until the image has decoded. */
@@ -3593,7 +4608,7 @@
               { source: entry.mangaSource.id, type: fetchType, page: attemptRequest.sourcePage, query: null },
             );
             return withMangaSourceMetadata(
-              data.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw(manga, browseVisibilitySettings)),
+              data.fetchSourceManga.mangas.filter(visibleManga(browseVisibilitySettings)),
               entry,
             );
           }));
@@ -3675,7 +4690,7 @@
           { source: entry.mangaSource.id, type: "POPULAR", page: request.sourcePage, query: null },
         );
         return withMangaSourceMetadata(
-          data.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw(manga, browseVisibilitySettings)),
+          data.fetchSourceManga.mangas.filter(visibleManga(browseVisibilitySettings)),
           entry,
         );
       }));
@@ -3702,13 +4717,14 @@
   }
 
   async function openSearchRecommendation(item: RecommendationItem) {
-    const manga = searchMangaByCandidateId.get(item.candidate.id);
-    if (manga) {
+    const found = searchMangaByCandidateId.get(item.candidate.id);
+    if (found) {
+      const manga = { ...found, inLibrary: searchOwnedOverride.get(item.candidate.id) ?? found.inLibrary };
       if (manga.inLibrary) {
         setNavPage("library");
         setActiveManga(manga);
       } else {
-        openMangaDetail(manga);
+        showQuickPreview(manga);
       }
       return;
     }
@@ -3812,7 +4828,7 @@
     // The Kitsu catalog is not a readable source, so its novels go to the title search below.
     const sourceProvider = item.candidate.providers.find((provider) => provider.kind === "source" && provider.providerId !== "kitsu-catalog");
     if (sourceProvider) {
-      activeBrowseTab = "source";
+      selectBrowseTab("source");
       src_browseQuery = item.candidate.title;
       src_submitted = "";
       addToast({ kind: "info", title: translate("ui_openItFromItsSource"), body: translate("ui_searchIsReadyInSourcesForThisRecommendation") });
@@ -3875,7 +4891,7 @@
       ctrl.signal,
     ).then((d) => {
       if (ctrl.signal.aborted) return;
-      const nsfwFilter = (m: Manga) => !shouldHideNsfw(m, store.settings);
+      const nsfwFilter = visibleManga(store.settings);
       tag_localResults  = d.mangas.nodes.filter(nsfwFilter);
       tag_totalCount    = d.mangas.totalCount;
       tag_localHasNext  = d.mangas.pageInfo.hasNextPage;
@@ -3915,7 +4931,7 @@
       const matching = withMangaSourceMetadata((activeTags.length > 1
         ? result.mangas.filter((m) => matchesAllTags(m, activeTags))
         : result.mangas
-      ).filter((m) => !shouldHideNsfw(m, store.settings)), src);
+      ).filter(visibleManga(store.settings)), src);
       if (matching.length > 0) {
         tag_sourceResults = dedupeMangaByTitle(dedupeMangaById([...tag_sourceResults, ...matching]), store.settings.mangaLinks);
         tag_loadingSourceSearch = false;
@@ -3938,7 +4954,7 @@
         ctrl.signal,
       );
       if (ctrl.signal.aborted) return;
-      const nsfwFilter = (m: Manga) => !shouldHideNsfw(m, store.settings);
+      const nsfwFilter = visibleManga(store.settings);
       tag_localResults = dedupeMangaByTitle(
         dedupeMangaById([...tag_localResults, ...d.mangas.nodes.filter(nsfwFilter)]),
         store.settings.mangaLinks,
@@ -3981,7 +4997,7 @@
         const matching = withMangaSourceMetadata((tag_activeTags.length > 1
           ? result.mangas.filter((m) => matchesAllTags(m, tag_activeTags))
           : result.mangas
-        ).filter((m) => !shouldHideNsfw(m, store.settings)), src);
+        ).filter(visibleManga(store.settings)), src);
         if (matching.length > 0) {
           tag_sourceResults = dedupeMangaByTitle(dedupeMangaById([...tag_sourceResults, ...matching]), store.settings.mangaLinks);
         }
@@ -3999,6 +5015,19 @@
       : [...tag_activeTags, tag];
   }
 
+  function cycleDiscoverGenre(tag: string) {
+    tag_srcNextPage = new Map();
+    tag_sourceResults = [];
+    if (tag_activeTags.includes(tag)) {
+      tag_activeTags = tag_activeTags.filter((genre) => genre !== tag);
+      tag_excludedTags = [...tag_excludedTags, tag];
+    } else if (tag_excludedTags.includes(tag)) {
+      tag_excludedTags = tag_excludedTags.filter((genre) => genre !== tag);
+    } else {
+      tag_activeTags = [...tag_activeTags, tag];
+    }
+  }
+
   function tagToggleSearchSources() {
     tag_searchSources = !tag_searchSources;
     if (tag_searchSources && tag_activeTags.length > 0 && !loadingSources) {
@@ -4006,29 +5035,52 @@
     }
   }
 
-  function selectCatalogFeed(feed: CatalogFeed) {
-    catalogFeed = feed;
-    browseTab = "featured";
-  }
-
-  function resetBrowseSidebarFilters() {
-    catalogFeed = "all";
-    includeInLibrary = true;
-    discoverSelectedSource = "";
-    discoverSelectedTracker = null;
-    resetTrackerCatalogState();
+  function resetDiscoverFilters() {
+    catalogFeed = "popular";
     src_selectedLang = "all";
-    tag_activeTags = [];
-    tag_tagFilter = "";
-    catalogSourcePickerOpen = false;
-    catalogLanguagePickerOpen = false;
-    catalogTrackingPickerOpen = false;
+    clearDiscoverGenres();
+    tag_tagMode = "AND";
+    genreMode = "AND";
+    discoverGroupBySource = false;
+    discoverShowScores = true;
   }
 
-  function closeCatalogPickers() {
-    catalogSourcePickerOpen = false;
-    catalogLanguagePickerOpen = false;
-    catalogTrackingPickerOpen = false;
+  function clearDiscoverGenres() {
+    tag_activeTags = [];
+    tag_excludedTags = [];
+  }
+
+  /** Filters opens on its main view with the genre search empty; the Source menu closes. */
+  function openDiscoverFilters(view: "main" | "lang" | "genres" = "main") {
+    discoverFiltersOpen = true;
+    discoverFiltersView = view;
+    discoverSourceMenuOpen = false;
+    tag_tagFilter = "";
+  }
+
+  function toggleDiscoverFilters() {
+    if (discoverFiltersOpen) discoverFiltersOpen = false;
+    else openDiscoverFilters();
+  }
+
+  function toggleDiscoverSourceMenu() {
+    discoverSourceMenuOpen = !discoverSourceMenuOpen;
+    discoverFiltersOpen = false;
+  }
+
+  function showDiscoverFiltersView(view: "main" | "lang" | "genres") {
+    discoverFiltersView = view;
+    tag_tagFilter = "";
+  }
+
+  function handleCatalogPickerKeydown(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !(discoverFiltersOpen || discoverSourceMenuOpen)) return;
+    closeDiscoverMenus();
+  }
+
+  function closeDiscoverMenus() {
+    discoverFiltersOpen = false;
+    discoverSourceMenuOpen = false;
   }
 
   function resetTrackerCatalogState() {
@@ -4042,14 +5094,9 @@
 
   function handleBrowsePointerDown(event: PointerEvent) {
     const target = event.target;
-    if (!(target instanceof HTMLElement)) return;
-    if (!target.closest(".browsePickerField")) {
-      closeCatalogPickers();
-      return;
-    }
-    if (!target.closest(".browseLanguageField")) catalogLanguagePickerOpen = false;
-    if (!target.closest(".browseSourceField")) catalogSourcePickerOpen = false;
-    if (!target.closest(".browseTrackingField")) catalogTrackingPickerOpen = false;
+    if (!(target instanceof Element)) return;
+    if (discoverSourceMenuOpen && !target.closest(".discoverSourceField")) discoverSourceMenuOpen = false;
+    if (discoverFiltersOpen && !target.closest(".discoverFiltersField, .dsum")) discoverFiltersOpen = false;
   }
 
   onMount(() => {
@@ -4072,40 +5119,27 @@
     };
     window.addEventListener(SERVER_READY_EVENT, handleServerReady);
     document.addEventListener("pointerdown", handleBrowsePointerDown);
+    document.addEventListener("keydown", handleCatalogPickerKeydown);
     return () => {
       window.clearTimeout(recommendationsTimer);
       window.removeEventListener(SERVER_READY_EVENT, handleServerReady);
       document.removeEventListener("pointerdown", handleBrowsePointerDown);
+      document.removeEventListener("keydown", handleCatalogPickerKeydown);
     };
   });
 
   const browseVisibilitySettings = $derived(
     includeNsfwSources ? { ...store.settings, showNsfw: true } : store.settings,
   );
-  function toggleIncludeNsfwSources() {
-    const nextShowNsfw = !store.settings.showNsfw;
-    updateSettings({ showNsfw: nextShowNsfw });
-    if (!nextShowNsfw) {
-      const adultGenres = new Set(ADULT_GENRES.map((genre) => genre.toLowerCase()));
-      tag_activeTags = tag_activeTags.filter((tag) => !adultGenres.has(tag.toLowerCase()));
-    }
-  }
-
   function shouldShowCatalogManga(manga: Manga) {
     return includeInLibrary || !manga.inLibrary;
   }
 
-  const catalogActiveSummary = $derived.by(() => {
-    if (!tag_activeTags.length) return $_("library_collections_all");
-    if (tag_activeTags.length === 1) return tag_activeTags[0];
-    return $_("browse_tagsSummary", { count: tag_activeTags.length, mode: tag_tagMode });
-  });
-
   let src_selectedLang  = $state("all");
   let src_activeSource: Source | null = $state(null);
   let src_activeNovelSource: InstalledNovelSourceDescriptor | null = $state(null);
-  let src_browseResults: Manga[]       = $state([]);
-  let src_novelBrowseResults: NovelSourceSearchResult[] = $state([]);
+  let src_browseResults: Manga[]       = $state.raw([]);
+  let src_novelBrowseResults: NovelSourceSearchResult[] = $state.raw([]);
   let src_loadingBrowse                = $state(false);
   let src_browseError: string | null   = $state(null);
   let src_browseQuery                  = $state("");
@@ -4204,19 +5238,29 @@
     }
     return Array.from(map.values());
   });
-  const discoverFocusedSource = $derived(src_visibleSources.find((source) => source.id === discoverSelectedSource));
+  /** Discover asks the installed sources; Hardcover is a catalog for Search, not a source to browse. */
+  const discoverSourceChoices = $derived(src_visibleSources.filter((source) => source.contentKind !== "hardcover"));
+  const discoverSourceById = $derived(new Map(discoverSourceChoices.map((source) => [source.id, source])));
+  const discoverFocusedSource = $derived(discoverSourceById.get(discoverSelectedSource));
   const trackingFilterOptions = $derived.by(() => allTrackers.filter((tracker) => tracker.isLoggedIn));
   const discoverFocusedTracker = $derived(
     trackingFilterOptions.find((tracker) => tracker.id === discoverSelectedTracker),
   );
+  /** One picked source, or the first sources of the list mixed into one feed. */
   const discoverFeedSources = $derived.by<BrowseSourceEntry[]>(() => {
-    const limit = activeContentType === "novels" ? 4 : 12;
-    if (!discoverFocusedSource) return src_visibleSources.slice(0, limit);
-    return [
-      discoverFocusedSource,
-      ...src_visibleSources.filter((source) => source.id !== discoverFocusedSource.id),
-    ].slice(0, limit);
+    if (discoverFocusedSource) return [discoverFocusedSource];
+    return discoverSourceChoices.slice(0, activeContentType === "novels" ? 4 : 12);
   });
+  /** Books have one list per source, so their feed has no sort. */
+  const discoverFeedSort = $derived<CatalogFeed>(activeContentType === "novels" ? "popular" : catalogFeed);
+  /** "Group by source" turns the mixed feed into a row per source; one source, a tracker or genres show a grid. */
+  const discoverGroupedView = $derived(discoverGroupBySource && !discoverFocusedSource && !discoverFocusedTracker && !tag_hasActiveTags);
+  const discoverDirty = $derived(
+    discoverFeedSort !== "popular"
+      || src_selectedLang !== "all"
+      || (activeContentType === "manga" && (tag_activeTags.length > 0 || tag_excludedTags.length > 0 || !discoverShowScores))
+      || discoverGroupBySource,
+  );
   const searchRecommendationSourcePool = $derived.by<BrowseSourceEntry[]>(() => {
     if (activeBrowseTab === "keyword" && activeContentType === "novels") {
       const sources = src_novelSources.filter((source) =>
@@ -4294,7 +5338,7 @@
             ctrl.signal,
           );
           const popular = withMangaSourceMetadata(
-            data.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw(manga, visibilitySettings)),
+            data.fetchSourceManga.mangas.filter(visibleManga(visibilitySettings)),
             entry,
           );
           if (popular.length > 0) {
@@ -4314,7 +5358,7 @@
             signal: ctrl.signal,
           });
           const visible = withMangaSourceMetadata(
-            fallback.filter((manga) => !shouldHideNsfw(manga, visibilitySettings)),
+            fallback.filter(visibleManga(visibilitySettings)),
             entry,
           );
           if (visible.length > 0) {
@@ -4344,7 +5388,7 @@
           ctrl.signal,
         );
         return withMangaSourceMetadata(
-          data.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw(manga, visibilitySettings)),
+          data.fetchSourceManga.mangas.filter(visibleManga(visibilitySettings)),
           entry,
         );
       }));
@@ -4414,7 +5458,7 @@
           { source: entry.mangaSource.id, type, page: request.sourcePage, query: null },
         );
         const visible = withMangaSourceMetadata(
-          data.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw(manga, visibilitySettings)),
+          data.fetchSourceManga.mangas.filter(visibleManga(visibilitySettings)),
           entry,
         );
         if (visible.length > 0 || type === "LATEST") return visible;
@@ -4794,21 +5838,6 @@
     }, 1800);
   });
 
-  const discoverResultCount = $derived(
-    discoverFocusedTracker
-      ? trackerCatalogResults.length
-      : activeContentType === "novels" ? discoverNovelResults.length : discoverMangaResults.length,
-  );
-  const discoverSourceLabel = $derived(
-    discoverFocusedTracker
-      ? $_("browse_trackerCatalog", { name: discoverFocusedTracker.name })
-      : discoverFocusedSource
-      ? discoverFocusedSource.name
-      : discoverFeedSources.length > 1
-        ? $_("browse_sourceCount", { count: discoverFeedSources.length })
-        : discoverFeedSources[0]?.name ?? $_("ui_allSources"),
-  );
-
   function sourceNameWithoutLanguage(entry: BrowseSourceEntry) {
     const langSuffix = `(${entry.lang.toUpperCase()})`;
     return entry.displayName.endsWith(langSuffix)
@@ -4816,21 +5845,165 @@
       : entry.displayName;
   }
 
-  function selectDiscoverSourceFilter(entry: BrowseSourceEntry) {
-    discoverSelectedSource = discoverSelectedSource === entry.id ? "" : entry.id;
-    if (discoverSelectedSource) {
+  /** Popular reads "Ongoing · Ch. 182"; Latest leads with the new chapter. */
+  function discoverMangaCaption(manga: Manga) {
+    const status = manga.status && manga.status.toUpperCase() !== "UNKNOWN" ? formatWorkStatus(manga.status) : "";
+    const chapters = manga.chapterCount ? $_("browse_chapterShort", { count: manga.chapterCount }) : "";
+    if (discoverFeedSort === "latest" && chapters) return { lead: chapters, rest: status };
+    return { lead: "", rest: [status, chapters].filter(Boolean).join(" · ") || (manga.source?.displayName ?? "") };
+  }
+
+  /** The sources carrying a tile, in the order they showed it. */
+  function discoverTileSources(work: DiscoverWork) {
+    return (discoverWorkSources.get(discoverWorkKey(work)) ?? [])
+      .map((id) => discoverSourceById.get(id))
+      .filter((entry): entry is BrowseSourceEntry => Boolean(entry));
+  }
+
+  function discoverNovelSource(result: NovelSourceSearchResult) {
+    return discoverSourceById.get(result.sourceId)?.novelSource
+      ?? allNovelSources.find((source) => source.pluginId === result.sourceId);
+  }
+
+  function openDiscoverNovel(result: NovelSourceSearchResult) {
+    const source = discoverNovelSource(result);
+    if (source) void openNovelSourceResult(source, result);
+  }
+
+  function selectDiscoverSource(id: string) {
+    discoverSelectedSource = id;
+    if (discoverSelectedTracker !== null) {
       discoverSelectedTracker = null;
       resetTrackerCatalogState();
     }
-    catalogSourcePickerOpen = false;
+    discoverSourceMenuOpen = false;
+    if (discoverScroller) discoverScroller.scrollTop = 0;
   }
 
-  function selectDiscoverTrackerFilter(tracker: BrowseTrackerEntry) {
-    discoverSelectedTracker = discoverSelectedTracker === tracker.id ? null : tracker.id;
-    if (discoverSelectedTracker !== null) discoverSelectedSource = "";
+  function selectDiscoverTracker(tracker: BrowseTrackerEntry) {
+    discoverSelectedTracker = tracker.id;
+    discoverSelectedSource = "";
     resetTrackerCatalogState();
-    catalogTrackingPickerOpen = false;
+    discoverSourceMenuOpen = false;
+    if (discoverScroller) discoverScroller.scrollTop = 0;
   }
+
+  /** The Language row and the summary name a language in the app language; "all" reads Any language. */
+  function discoverLanguageLabel(lang: string) {
+    return lang === "all" ? $_("browse.discover.anyLanguage") : languageFlagName(lang, currentAppLocale()) || lang.toUpperCase();
+  }
+
+  /** Picking a language returns to the Filters window's main view (browse-discover-v2.html). */
+  function pickDiscoverLanguage(lang: string) {
+    src_selectedLang = lang;
+    showDiscoverFiltersView("main");
+  }
+
+  const discoverSortOptions = $derived([
+    { id: "popular", label: $_("ui_popular") },
+    { id: "latest", label: $_("ui_latest") },
+  ]);
+
+  /** browse-discover-v2.html .dsum: what the Filters window holds, read beside its button. Books have no sort,
+   *  so their summary leads with the language. */
+  const discoverSummary = $derived.by(() => {
+    const manga = activeContentType === "manga";
+    const parts: string[] = [];
+    if (manga && src_selectedLang !== "all") parts.push(discoverLanguageLabel(src_selectedLang));
+    const included = manga ? tag_activeTags.map(discoverGenreLabel) : [];
+    const excluded = manga ? tag_excludedTags.map(discoverGenreLabel) : [];
+    if (included.length) parts.push(included.length > 2 ? `${included.slice(0, 2).join(", ")} +${included.length - 2}` : included.join(", "));
+    return {
+      lead: manga ? (discoverFeedSort === "latest" ? $_("ui_latest") : $_("ui_popular")) : discoverLanguageLabel(src_selectedLang),
+      parts,
+      neg: excluded.length
+        ? $_("browse.discover.genresNot", { genre: excluded.length > 1 ? $_("browse.discover.genreCount", { count: excluded.length }) : excluded[0] })
+        : "",
+      grouped: discoverGroupBySource && !discoverFocusedSource && !discoverFocusedTracker ? $_("browse.discover.bySource") : "",
+    };
+  });
+
+  /** "MangaDex, Comick and Bato", or "5 sources" past three. */
+  function discoverSourceNames(entries: BrowseSourceEntry[]) {
+    return entries.length > 3 ? $_("browse_sourceCount", { count: entries.length }) : formatAppList(entries.map(sourceNameWithoutLanguage));
+  }
+
+  /** Grouped by source, the page has rows only for the sources that sent works. */
+  const discoverHasGroups = $derived(
+    discoverFeedSources.some((source) =>
+      activeContentType === "novels"
+        ? (discoverGroupNovels[source.id]?.length ?? 0) > 0
+        : (discoverGroupManga[source.id] ?? []).some(shouldShowCatalogManga),
+    ),
+  );
+
+  /** browse-discover-v2.html .dnote: under the last row, the sources still coming in and how far along they are. */
+  const discoverNote = $derived.by<{ text: string; progress: number } | null>(() => {
+    if (tag_hasActiveTags) {
+      return tag_loadingMoreLocal || tag_loadingMoreSource ? { text: $_("ui_loadingMore"), progress: 0.4 } : null;
+    }
+    if (discoverFocusedTracker) {
+      return trackerCatalogLoadingMore
+        ? { text: $_("browse.discover.loadingMoreFrom", { sources: discoverFocusedTracker.name }), progress: 0.4 }
+        : null;
+    }
+    if (discoverLoading || discoverError) return null;
+    const feed = discoverFeedSources;
+    if (!discoverFocusedSource) {
+      const waiting = feed.filter((source) => discoverSourceStates[source.id] === "loading");
+      if (waiting.length > 0) {
+        return {
+          text: $_("browse.discover.stillLoading", { sources: discoverSourceNames(waiting) }),
+          progress: Math.max(0.2, (feed.length - waiting.length) / feed.length),
+        };
+      }
+    }
+    const fetching = feed.filter((source) => discoverFetchingIds.includes(source.id));
+    if (!discoverLoadingMore && fetching.length === 0) return null;
+    const asking = fetching.length > 0 ? fetching : discoverFocusedSource ? [discoverFocusedSource] : [];
+    if (asking.length === 0) return { text: $_("ui_loadingMore"), progress: 0.4 };
+    return {
+      text: $_("browse.discover.loadingMoreFrom", { sources: discoverSourceNames(asking) }),
+      progress: feed.length > 1 ? Math.max(0.2, (feed.length - asking.length) / feed.length) : 0.4,
+    };
+  });
+
+  /** browse-discover-v2.html .fade: a list fades at an edge while more of it lies past that edge. */
+  const discoverListFade: Attachment<HTMLElement> = (node) => {
+    const update = () => {
+      node.classList.toggle("end", node.scrollTop + node.clientHeight >= node.scrollHeight - 2);
+      node.classList.toggle("up", node.scrollTop > 2);
+    };
+    update();
+    node.addEventListener("scroll", update, { passive: true });
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    resize?.observe(node);
+    const mutation = typeof MutationObserver === "undefined" ? null : new MutationObserver(update);
+    mutation?.observe(node, { childList: true });
+    return () => {
+      node.removeEventListener("scroll", update);
+      resize?.disconnect();
+      mutation?.disconnect();
+    };
+  };
+
+  /** browse-discover-v2.html .drow: a source's row is one line of covers; the tiles that wrap below it hide. */
+  const discoverFold: Attachment<HTMLElement> = (node) => {
+    const update = () => {
+      const tiles = Array.from(node.children) as HTMLElement[];
+      const top = tiles[0]?.offsetTop ?? 0;
+      for (const tile of tiles) tile.classList.toggle("of", tile.offsetTop !== top);
+    };
+    update();
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    resize?.observe(node);
+    const mutation = typeof MutationObserver === "undefined" ? null : new MutationObserver(update);
+    mutation?.observe(node, { childList: true });
+    return () => {
+      resize?.disconnect();
+      mutation?.disconnect();
+    };
+  };
 
   function dedupeTrackSearches(items: TrackSearch[]) {
     const seen = new Set<string>();
@@ -5337,6 +6510,7 @@
         q${index}: Page(page: 1, perPage: 5) {
           media(type: MANGA, search: $search${index}${adultFilter}) {
             id
+            idMal
             title { romaji english native }
             synonyms
             coverImage { large extraLarge }
@@ -5366,6 +6540,7 @@
           const candidates = aniListTitleCandidates(media);
           const match = bestTrackerTitleMatch(title, candidates);
           const results = match ? [mapAniListMediaToTrackSearch(match.item, tracker, title, forceNovel)] : [];
+          if (match?.item.idMal) aniListMalIds.add(String(match.item.id));
           trackerScoreSearchCache.set(trackerScoreSearchKey(tracker, title, contentType), results);
         });
       } catch {
@@ -6247,7 +7422,7 @@
         );
         if (!data.fetchSourceManga.hasNextPage || data.fetchSourceManga.mangas.length === 0) cursor.done = true;
         return withMangaSourceMetadata(
-          data.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw(manga, browseVisibilitySettings)),
+          data.fetchSourceManga.mangas.filter(visibleManga(browseVisibilitySettings)),
           cursor.source,
         ).map((manga) => ({ manga, genre: cursor.genre }));
       }));
@@ -6443,7 +7618,7 @@
           signal,
         );
         const mangas = withMangaSourceMetadata(
-          data.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw(manga, browseVisibilitySettings)),
+          data.fetchSourceManga.mangas.filter(visibleManga(browseVisibilitySettings)),
           source,
         );
         const match = bestTrackerTitleMatch(item.title, mangas);
@@ -6751,180 +7926,407 @@
     }
   }
 
+  function isDiscoverNovel(work: DiscoverWork): work is NovelSourceSearchResult {
+    return !("id" in work);
+  }
+
+  function discoverWorkKey(work: DiscoverWork) {
+    return isDiscoverNovel(work) ? `n:${work.sourceId}:${work.path}` : `m:${work.id}`;
+  }
+
+  /** Every way the feed knows a work it already shows: its id, the ids the user linked to it, its title. */
+  function discoverLookupKeys(work: DiscoverWork) {
+    const keys: string[] = [];
+    if (isDiscoverNovel(work)) {
+      keys.push(`p:${work.sourceId}:${work.path}`);
+    } else {
+      keys.push(`id:${work.id}`);
+      for (const linked of store.settings.mangaLinks?.[work.id] ?? []) keys.push(`id:${linked}`);
+    }
+    const title = normalizeTitle(work.title) || work.title.trim().toLowerCase();
+    if (title) keys.push(`t:${title}`);
+    return keys;
+  }
+
+  function resetDiscoverRuns() {
+    if (discoverWaveTimer) clearTimeout(discoverWaveTimer);
+    discoverWaveTimer = null;
+    discoverWaveElapsed = false;
+    discoverFirstWaveShown = false;
+    discoverRuns = [];
+    discoverWorkIndex = new Map();
+    discoverWorkSources = new Map();
+    discoverSourceStates = {};
+    discoverFetchingIds = [];
+    discoverGroupManga = {};
+    discoverGroupNovels = {};
+    discoverMangaResults = [];
+    discoverNovelResults = [];
+    discoverLoadedKey = "";
+    discoverLoading = false;
+    discoverLoadingMore = false;
+    discoverHasNextPage = false;
+    discoverError = "";
+  }
+
+  function syncDiscoverRunState() {
+    discoverSourceStates = Object.fromEntries(discoverRuns.map((run) => [run.entry.id, run.status]));
+    discoverFetchingIds = discoverRuns.filter((run) => run.fetching && run.status === "ready").map((run) => run.entry.id);
+  }
+
+  /** Queues a source's works, skipping any it already sent; returns how many were new. */
+  function enqueueDiscoverWorks(run: DiscoverRun, works: DiscoverWork[]) {
+    let fresh = 0;
+    for (const work of works) {
+      const key = discoverWorkKey(work);
+      if (run.seen.has(key)) continue;
+      run.seen.add(key);
+      run.queue.push(work);
+      fresh += 1;
+    }
+    return fresh;
+  }
+
+  /** Shows a work, or adds the source to the tile already showing it. Returns whether a tile was added. */
+  function placeDiscoverWork(work: DiscoverWork, sourceId: string, tiles: DiscoverWork[], carriers: Map<string, string[]>) {
+    const keys = discoverLookupKeys(work);
+    let tileKey = keys.map((key) => discoverWorkIndex.get(key)).find((key) => key !== undefined);
+    if (tileKey === undefined) {
+      tileKey = discoverWorkKey(work);
+      tiles.push(work);
+      carriers.set(tileKey, [sourceId]);
+      for (const key of keys) discoverWorkIndex.set(key, tileKey);
+      return true;
+    }
+    const sources = carriers.get(tileKey) ?? [];
+    if (!sources.includes(sourceId)) carriers.set(tileKey, [...sources, sourceId]);
+    // The copy in the library stands for the work: its tile opens what the user already has.
+    if (!isDiscoverNovel(work) && work.inLibrary) {
+      const index = tiles.findIndex((tile) => discoverWorkKey(tile) === tileKey);
+      const shown = index >= 0 ? tiles[index] : undefined;
+      if (shown && !isDiscoverNovel(shown) && !shown.inLibrary) {
+        tiles[index] = work;
+        const nextKey = discoverWorkKey(work);
+        if (nextKey !== tileKey) {
+          carriers.set(nextKey, carriers.get(tileKey) ?? [sourceId]);
+          carriers.delete(tileKey);
+          for (const [key, value] of discoverWorkIndex) if (value === tileKey) discoverWorkIndex.set(key, nextKey);
+          tileKey = nextKey;
+        }
+      }
+    }
+    for (const key of keys) if (!discoverWorkIndex.has(key)) discoverWorkIndex.set(key, tileKey);
+    return false;
+  }
+
+  /**
+   * Takes works from the sources in turn (rank 1 of each, then rank 2...) and adds them under what the page shows.
+   * A source stops at `depth` works deep. Returns how many tiles were added.
+   */
+  function revealDiscoverWorks(runs: DiscoverRun[], count: number, depth = Infinity) {
+    const novels = activeContentType === "novels";
+    const tiles: DiscoverWork[] = novels ? [...discoverNovelResults] : [...discoverMangaResults];
+    const carriers = new Map(discoverWorkSources);
+    let added = 0;
+    let moved = true;
+    while (moved && added < count && tiles.length < DISCOVER_FEED_CAP) {
+      moved = false;
+      for (const run of runs) {
+        if (added >= count || tiles.length >= DISCOVER_FEED_CAP) break;
+        if (run.status !== "ready" || run.taken >= depth) continue;
+        const work = run.queue.shift();
+        if (!work) continue;
+        moved = true;
+        run.taken += 1;
+        if (placeDiscoverWork(work, run.entry.id, tiles, carriers)) added += 1;
+      }
+    }
+    if (novels) discoverNovelResults = tiles as NovelSourceSearchResult[];
+    else discoverMangaResults = tiles as Manga[];
+    discoverWorkSources = carriers;
+    return added;
+  }
+
+  /** A source that answers after the first wave joins under what is on screen, as deep in its ranking as the others went. */
+  function mergeLateDiscoverSource(run: DiscoverRun) {
+    const others = discoverRuns.filter((other) => other !== run && other.status === "ready");
+    const depth = Math.max(0, ...others.map((other) => other.taken)) || DISCOVER_BATCH;
+    return revealDiscoverWorks([run], Infinity, depth);
+  }
+
+  /** "Group by source" shows each source's own first row, whatever the mixed feed did with those works. */
+  function setDiscoverGroupRow(run: DiscoverRun) {
+    const row = run.queue.slice(0, DISCOVER_GROUP_ROW);
+    if (run.entry.contentKind === "novels") {
+      discoverGroupNovels = { ...discoverGroupNovels, [run.entry.id]: row as NovelSourceSearchResult[] };
+    } else {
+      discoverGroupManga = { ...discoverGroupManga, [run.entry.id]: row as Manga[] };
+    }
+  }
+
+  async function fetchDiscoverPage(entry: BrowseSourceEntry, page: number, sort: CatalogFeed, signal: AbortSignal) {
+    if (entry.novelSource) {
+      const works = await browseInstalledNovelSource({
+        profileId: store.runtimeResolvedLocalProfileId,
+        serverUrl: store.runtimeServerUrl,
+      }, entry.novelSource.pluginId, page);
+      return { works: works as DiscoverWork[], hasNext: works.length > 0 };
+    }
+    const source = entry.mangaSource;
+    if (!source) return { works: [] as DiscoverWork[], hasNext: false };
+    const visible = (mangas: Manga[]) => withMangaSourceMetadata(
+      mangas.filter(visibleManga(browseVisibilitySettings)),
+      entry,
+    ) as DiscoverWork[];
+    let failure: unknown = null;
+    try {
+      const d = await searchSourceManga(
+        { source: source.id, type: sort === "latest" ? "LATEST" : "POPULAR", page, query: null },
+        signal,
+      );
+      const works = visible(d.fetchSourceManga.mangas);
+      if (works.length > 0 || page > 1) return { works, hasNext: d.fetchSourceManga.hasNextPage };
+    } catch (error) {
+      if (signal.aborted || page > 1) throw error;
+      failure = error;
+    }
+    // A source without a working popular or latest list still has search: a few broad words stand in for it.
+    const terms = sort === "latest" ? ["new", "latest", "chapter", "update"] : ["action", "romance", "fantasy", "adventure"];
+    for (const query of terms) {
+      if (signal.aborted) break;
+      try {
+        const works = visible(await fetchSourceMangaSearchWithFallback({ sourceId: source.id, query, signal }));
+        if (works.length > 0) return { works, hasNext: false };
+      } catch (error) {
+        failure ??= error;
+      }
+    }
+    if (failure) throw failure;
+    return { works: [] as DiscoverWork[], hasNext: false };
+  }
+
+  function updateDiscoverHasNext() {
+    const shown = activeContentType === "novels" ? discoverNovelResults.length : discoverMangaResults.length;
+    discoverHasNextPage = shown < DISCOVER_FEED_CAP
+      && discoverRuns.some((run) => run.status === "ready" && (run.queue.length > 0 || run.hasNext));
+  }
+
+  /** The novel runtime closes once no source is being asked. */
+  function releaseDiscoverNovelRuntime() {
+    if (activeContentType !== "novels" || discoverRuns.some((run) => run.fetching)) return;
+    void shutdownInstalledNovelSourcesRuntime().catch(() => {});
+  }
+
+  /** While the end of the page is in view it keeps asking for more, as scrolling there would. */
+  function scheduleDiscoverFill(key: string) {
+    void tick().then(() => {
+      const scroller = discoverScroller;
+      if (discoverLoadedKey !== key || !scroller || scroller.clientHeight === 0) return;
+      if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 420) loadMore();
+    });
+  }
+
+  /** The first wave shows once every source answered, or after a short wait with what came in by then. */
+  function maybeShowDiscoverFirstWave(key: string) {
+    if (discoverLoadedKey !== key || discoverFirstWaveShown) return;
+    const settled = discoverRuns.every((run) => run.status !== "loading");
+    const ready = discoverRuns.some((run) => run.status === "ready" && run.queue.length > 0);
+    if (!settled && !(discoverWaveElapsed && ready)) return;
+    discoverFirstWaveShown = true;
+    if (discoverWaveTimer) clearTimeout(discoverWaveTimer);
+    discoverWaveTimer = null;
+    revealDiscoverWorks(discoverRuns, DISCOVER_BATCH);
+    discoverLoading = false;
+    const failed = discoverRuns.filter((run) => run.status === "failed");
+    if (settled && failed.length > 0 && failed.length === discoverRuns.length) {
+      discoverError = sourceBrowseErrorBody(failed[0].error, failed[0].entry.contentKind === "novels" ? "novels" : "manga");
+    }
+    updateDiscoverHasNext();
+    scheduleDiscoverFill(key);
+  }
+
+  async function startDiscoverRun(run: DiscoverRun, key: string, signal: AbortSignal, quiet = false) {
+    run.status = "loading";
+    run.error = null;
+    run.fetching = true;
+    syncDiscoverRunState();
+    try {
+      const { works, hasNext } = await fetchDiscoverPage(run.entry, 1, discoverRunSort, signal);
+      if (discoverLoadedKey !== key) return;
+      run.page = 1;
+      enqueueDiscoverWorks(run, works);
+      run.hasNext = hasNext && run.queue.length > 0;
+      run.status = "ready";
+      setDiscoverGroupRow(run);
+      if (discoverError) discoverError = "";
+    } catch (error) {
+      if (discoverLoadedKey !== key) return;
+      run.status = "failed";
+      run.error = error;
+      if (!signal.aborted) console.warn(`Discover could not load ${run.entry.displayName}.`, error);
+    } finally {
+      if (discoverLoadedKey === key) {
+        run.fetching = false;
+        syncDiscoverRunState();
+      }
+    }
+    if (discoverLoadedKey !== key) return;
+    if (!discoverFirstWaveShown) maybeShowDiscoverFirstWave(key);
+    else if (run.status === "ready" && mergeLateDiscoverSource(run) > 0) scheduleDiscoverFill(key);
+    updateDiscoverHasNext();
+    if (!quiet && discoverRuns.every((other) => other.status !== "loading")) notifyDiscoverFailures(key);
+    releaseDiscoverNovelRuntime();
+  }
+
   async function loadDiscoverFeed(key: string) {
     discoverAbortCtrl?.abort();
+    clearProgressToast(DISCOVER_NOTICE_ID);
+    resetDiscoverRuns();
     const ctrl = new AbortController();
     discoverAbortCtrl = ctrl;
     discoverLoadedKey = key;
     discoverLoading = true;
-    discoverError = "";
-    discoverMangaResults = [];
-    discoverNovelResults = [];
-    discoverCurrentPage = 1;
-    discoverHasNextPage = false;
-    discoverLoadingMore = false;
-
-    try {
-      if (activeContentType === "novels") {
-        const settled = await Promise.allSettled(discoverFeedSources.map(async (entry) => {
-          if (!entry.novelSource || ctrl.signal.aborted) return [] as NovelSourceSearchResult[];
-          return browseInstalledNovelSource({
-            profileId: store.runtimeResolvedLocalProfileId,
-            serverUrl: store.runtimeServerUrl,
-          }, entry.novelSource.pluginId, 1);
-        }));
-        const results = settled.flatMap((result) =>
-          result.status === "fulfilled" ? result.value : [],
-        );
-        if (discoverLoadedKey !== key) return;
-        discoverNovelResults = results.slice(0, 48);
-        discoverHasNextPage = results.length > 0;
-        const failures = settled.filter((result) => result.status === "rejected");
-        if (discoverNovelResults.length === 0 && failures.length > 0) {
-          const firstFailure = failures[0] as PromiseRejectedResult;
-          discoverError = firstFailure.reason instanceof Error
-            ? firstFailure.reason.message
-            : translate("browse_novelDiscoveryError");
-        }
-        return;
-      }
-
-      const fetchType = catalogFeed === "latest" ? "LATEST" : "POPULAR";
-      const fallbackTerms = catalogFeed === "latest"
-        ? ["new", "latest", "chapter", "update"]
-        : ["action", "romance", "fantasy", "adventure"];
-      const settled = await Promise.allSettled(discoverFeedSources.map(async (entry) => {
-        if (!entry.mangaSource || ctrl.signal.aborted) return [] as Manga[];
-        try {
-          const d = await searchSourceManga(
-            { source: entry.mangaSource.id, type: fetchType, page: 1, query: null },
-            ctrl.signal,
-          );
-          const popular = withMangaSourceMetadata(
-            d.fetchSourceManga.mangas.filter((m) => !shouldHideNsfw(m, browseVisibilitySettings)),
-            entry,
-          );
-          if (popular.length > 0) {
-            return popular;
-          }
-        } catch (error) {
-          if (ctrl.signal.aborted) return [] as Manga[];
-          console.warn(`Discover ${fetchType} failed for ${entry.displayName}; trying keyword fallback.`, error);
-        }
-
-        for (const term of fallbackTerms) {
-          if (ctrl.signal.aborted) return [] as Manga[];
-          const fallback = await fetchSourceMangaSearchWithFallback({
-            sourceId: entry.mangaSource.id,
-            query: term,
-            signal: ctrl.signal,
-          });
-          const visible = withMangaSourceMetadata(
-            fallback.filter((m) => !shouldHideNsfw(m, browseVisibilitySettings)),
-            entry,
-          );
-          if (visible.length > 0) {
-            return visible;
-          }
-        }
-        return [] as Manga[];
-      }));
-      const results = settled.flatMap((result) =>
-        result.status === "fulfilled" ? result.value : [],
-      );
+    discoverRunSort = discoverFeedSort;
+    discoverRuns = discoverFeedSources.map((entry) => ({
+      entry,
+      status: "loading",
+      error: null,
+      queue: [],
+      page: 0,
+      hasNext: false,
+      fetching: false,
+      taken: 0,
+      seen: new Set<string>(),
+    }));
+    syncDiscoverRunState();
+    discoverWaveTimer = setTimeout(() => {
+      discoverWaveTimer = null;
       if (discoverLoadedKey !== key) return;
-      discoverMangaResults = dedupeMangaByTitle(dedupeMangaById(results), store.settings.mangaLinks).slice(0, 48);
-      discoverHasNextPage = settled.some((result) =>
-        result.status === "fulfilled" && result.value.length > 0,
-      );
-      const failures = settled.filter((result) => result.status === "rejected");
-      if (discoverMangaResults.length === 0 && failures.length > 0) {
-        const firstFailure = failures[0] as PromiseRejectedResult;
-        discoverError = firstFailure.reason instanceof Error
-          ? firstFailure.reason.message
-          : translate("browse_discoveryError");
-      }
-    } catch (error) {
-      if (discoverLoadedKey !== key) return;
-      discoverError = error instanceof Error ? error.message : translate("browse_discoveryError");
-    } finally {
-      if (discoverLoadedKey === key && discoverAbortCtrl === ctrl) discoverLoading = false;
-      if (activeContentType === "novels") {
-        void shutdownInstalledNovelSourcesRuntime().catch(() => {});
-      }
-    }
+      discoverWaveElapsed = true;
+      maybeShowDiscoverFirstWave(key);
+    }, DISCOVER_FIRST_WAVE_MS);
+    await Promise.all(discoverRuns.map((run) => startDiscoverRun(run, key, ctrl.signal)));
   }
 
-  async function loadDiscoverMore() {
-    if (discoverFocusedTracker || discoverLoadingMore || discoverLoading || !discoverHasNextPage || discoverFeedSources.length === 0) return;
-    const page = discoverCurrentPage + 1;
-    const key = discoverLoadedKey;
-    discoverLoadingMore = true;
+  async function fetchDiscoverRunPage(run: DiscoverRun, key: string) {
+    const signal = discoverAbortCtrl?.signal;
+    if (!signal || run.fetching || !run.hasNext) return;
+    run.fetching = true;
+    syncDiscoverRunState();
     try {
-      if (activeContentType === "novels") {
-        const settled = await Promise.allSettled(discoverFeedSources.map(async (entry) => {
-          if (!entry.novelSource) return [] as NovelSourceSearchResult[];
-          return browseInstalledNovelSource({
-            profileId: store.runtimeResolvedLocalProfileId,
-            serverUrl: store.runtimeServerUrl,
-          }, entry.novelSource.pluginId, page);
-        }));
-        if (discoverLoadedKey !== key) return;
-        const incoming = settled.flatMap((result) => result.status === "fulfilled" ? result.value : []);
-        discoverNovelResults = capProviderResults([...discoverNovelResults, ...incoming]);
-        discoverCurrentPage = page;
-        discoverHasNextPage = incoming.length > 0;
-        return;
-      }
-
-      const fetchType = catalogFeed === "latest" ? "LATEST" : "POPULAR";
-      const settled = await Promise.allSettled(discoverFeedSources.map(async (entry) => {
-        if (!entry.mangaSource) return { mangas: [] as Manga[], hasNextPage: false };
-        const d = await searchSourceManga(
-          { source: entry.mangaSource.id, type: fetchType, page, query: null },
-        );
-        return {
-          mangas: withMangaSourceMetadata(
-            d.fetchSourceManga.mangas.filter((m) => !shouldHideNsfw(m, browseVisibilitySettings)),
-            entry,
-          ),
-          hasNextPage: d.fetchSourceManga.hasNextPage,
-        };
-      }));
+      const page = run.page + 1;
+      const { works, hasNext } = await fetchDiscoverPage(run.entry, page, discoverRunSort, signal);
       if (discoverLoadedKey !== key) return;
-      const incoming = settled.flatMap((result) => result.status === "fulfilled" ? result.value.mangas : []);
-      discoverMangaResults = capProviderResults(dedupeMangaByTitle(
-        dedupeMangaById([...discoverMangaResults, ...incoming]),
-        store.settings.mangaLinks,
-      ));
-      discoverCurrentPage = page;
-      discoverHasNextPage = settled.some((result) => result.status === "fulfilled" && result.value.hasNextPage);
+      run.page = page;
+      // A source that sends back only what it already sent has nothing further.
+      const fresh = enqueueDiscoverWorks(run, works);
+      run.hasNext = hasNext && fresh > 0 && page < DISCOVER_MAX_PAGES;
     } catch (error) {
-      console.error(error);
+      if (discoverLoadedKey !== key) return;
+      run.hasNext = false;
+      if (!signal.aborted) console.warn(`Discover could not load more from ${run.entry.displayName}.`, error);
     } finally {
-      discoverLoadingMore = false;
-      if (activeContentType === "novels") {
-        void shutdownInstalledNovelSourcesRuntime().catch(() => {});
+      if (discoverLoadedKey === key) {
+        run.fetching = false;
+        syncDiscoverRunState();
+        updateDiscoverHasNext();
       }
     }
+    if (discoverLoadedKey !== key) return;
+    releaseDiscoverNovelRuntime();
+    scheduleDiscoverFill(key);
+  }
+
+  /**
+   * The end of the page asks for more: what the sources already sent shows at once, and sources running low are
+   * asked for their next page. A slow source does not hold the others back for long; its works join when they come.
+   */
+  async function loadDiscoverMore() {
+    if (discoverFocusedTracker || discoverGroupedView || discoverLoadingMore || discoverLoading || !discoverHasNextPage) return;
+    const key = discoverLoadedKey;
+    discoverLoadingMore = true;
+    let added = 0;
+    try {
+      const needy = discoverRuns.filter((run) =>
+        run.status === "ready" && run.hasNext && !run.fetching && run.queue.length < DISCOVER_QUEUE_LOW,
+      );
+      const fetches = needy.map((run) => fetchDiscoverRunPage(run, key));
+      const queued = discoverRuns.reduce((total, run) => total + (run.status === "ready" ? run.queue.length : 0), 0);
+      if (fetches.length > 0 && queued < DISCOVER_BATCH) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          Promise.allSettled(fetches),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, DISCOVER_MORE_WAIT_MS);
+          }),
+        ]);
+        clearTimeout(timer);
+      }
+      if (discoverLoadedKey !== key) return;
+      added = revealDiscoverWorks(discoverRuns, DISCOVER_BATCH);
+      updateDiscoverHasNext();
+    } finally {
+      if (discoverLoadedKey === key) discoverLoadingMore = false;
+    }
+    if (discoverLoadedKey === key && (added > 0 || !discoverRuns.some((run) => run.fetching))) scheduleDiscoverFill(key);
+  }
+
+  function discoverFailureNotice(failed: DiscoverRun[], key: string) {
+    return {
+      kind: "error" as const,
+      title: failed.length === 1
+        ? translate("browse_discover_failedOne", { source: sourceNameWithoutLanguage(failed[0].entry) })
+        : translate("browse_discover_failedMany", { count: failed.length }),
+      body: translate("browse_tabs_discover"),
+      actions: [{ label: translate("activity_retry"), run: () => void retryDiscoverSources(key) }],
+    };
+  }
+
+  /** A source that did not answer is a title bar notice with Retry (browse-discover-v2.html), not a line in the page. */
+  function notifyDiscoverFailures(key: string) {
+    const failed = discoverRuns.filter((run) => run.status === "failed");
+    if (failed.length === 0) return;
+    addToast({ id: DISCOVER_NOTICE_ID, duration: 0, ...discoverFailureNotice(failed, key) });
+  }
+
+  async function retryDiscoverSources(key: string) {
+    const signal = discoverAbortCtrl?.signal;
+    const failed = discoverRuns.filter((run) => run.status === "failed");
+    if (discoverLoadedKey !== key || !signal || failed.length === 0) {
+      clearProgressToast(DISCOVER_NOTICE_ID);
+      return;
+    }
+    const names = formatAppList(failed.map((run) => sourceNameWithoutLanguage(run.entry)));
+    showProgressToast(DISCOVER_NOTICE_ID, { title: translate("browse_discover_askingAgain", { sources: names }) });
+    await Promise.all(failed.map((run) => startDiscoverRun(run, key, signal, true)));
+    if (discoverLoadedKey !== key) return;
+    const still = failed.filter((run) => run.status === "failed");
+    if (still.length > 0) {
+      finishProgressToast(DISCOVER_NOTICE_ID, { duration: 0, ...discoverFailureNotice(still, key) });
+      return;
+    }
+    const titles = failed.reduce((total, run) => total + run.seen.size, 0);
+    finishProgressToast(DISCOVER_NOTICE_ID, {
+      kind: "success",
+      title: translate("browse_discover_answered", { sources: names }),
+      body: titles === 1 ? translate("browse_discover_titleCountOne") : translate("browse_discover_titleCount", { count: titles }),
+    });
   }
 
   $effect(() => {
     const key = [
       activeBrowseTab,
       activeContentType,
-      catalogFeed,
+      discoverFeedSort,
       includeNsfwSources ? "nsfw" : "safe",
       src_selectedLang,
       discoverSelectedSource,
-      discoverSelectedTracker ?? "all-tracking",
       discoverFeedSources.map((source) => source.id).join(","),
-      tag_activeTags.join(","),
     ].join("|");
 
     if (activeBrowseTab !== "browse" || tag_hasActiveTags || discoverFocusedTracker || discoverFeedSources.length === 0) return;
     if (discoverLoadedKey === key) return;
-    void loadDiscoverFeed(key);
+    untrack(() => void loadDiscoverFeed(key));
   });
 
   $effect(() => {
@@ -6982,7 +8384,7 @@
       );
       if (ctrl.signal.aborted) return;
       const incoming = withMangaSourceMetadata(
-        d.fetchSourceManga.mangas.filter((m) => !shouldHideNsfw(m, browseVisibilitySettings)),
+        d.fetchSourceManga.mangas.filter(visibleManga(browseVisibilitySettings)),
         src,
       );
       src_browseResults = page === 1 ? incoming : [...src_browseResults, ...incoming];
@@ -7130,56 +8532,370 @@
   });
 </script>
 
-<div class="root" class:root--embedded={presentation === "embedded"} bind:this={browseRoot}>
-  <AppTopbar className="browse-topbar">
-    {#snippet left()}
-      <nav class="n-segmented" data-active={shownContentType === "novels" ? "novels" : "manga"} aria-label={$_("browse.contentType")}>
-        <span class="n-segmented__thumb" aria-hidden="true"></span>
-        <button
-          type="button"
-          class="n-segmented__btn"
-          class:is-active={shownContentType === "manga"}
-          onclick={() => pickContentType("manga")}
-        >
-          {$_("common.comics")}
-        </button>
-        <button
-          type="button"
-          class="n-segmented__btn"
-          class:is-active={shownContentType === "novels"}
-          onclick={() => pickContentType("novels")}
-        >
-          {$_("common.books")}
-        </button>
-      </nav>
-    {/snippet}
+<!-- library.html .pop .in .add: a work already in the library keeps a mint check where Add shows on hover,
+     so the caption under the cover keeps the work's own status. The transition is local: it plays when Add
+     turns into the check, not when a page of results first renders. -->
+{#snippet inLibraryMark()}
+  <span class="browseInLibrary" role="img" aria-label={$_("detail_status_inLibrary")} title={$_("detail_status_inLibrary")} in:popIn={{ y: 0, scale: 0.5, duration: 420 }}><Check size={16} weight="bold" aria-hidden="true" /></span>
+{/snippet}
 
-    {#snippet center()}
-      <div class="browse-topbar__center">
-        <div class="n-search n-search--browse">
-          <span class="n-search__icon material-symbols-outlined" aria-hidden="true">search</span>
-          <input
-            bind:this={browseSearchInput}
-            value={searchQuery}
-            class="n-search__input"
-            role="combobox"
-            aria-expanded={store.searchOpen}
-            aria-controls="epigraph-search-results"
-            aria-activedescendant={store.searchOpen ? store.searchActiveResultId ?? undefined : undefined}
-            aria-autocomplete="list"
-            placeholder={browseSearchPlaceholder()}
-            oninput={(event) => {
-              const value = (event.currentTarget as HTMLInputElement).value;
-              handleTopbarSearchInput(value);
-              openBrowseSearchPalette(value);
-            }}
-            onfocus={handleBrowseSearchFocus}
-            onclick={handleBrowseSearchFocus}
-            onblur={handleBrowseSearchBlur}
-            onkeydown={(event) => event.key === "Enter" && handleSearch(searchQuery)}
+<!-- browse-foryou.html .tp: the Taste profile, docked in the shell's third column (Layout.svelte) while Search
+     shows its picks. What shapes the picks, read at a glance; the rest is in Full insights. Without a profile
+     it says what would build one (browse-noprofile.html, browse-nolibrary.html). -->
+{#snippet tastePane()}
+  <div class={["tastePane", searchSteer && "is-steered"]}>
+    <h2 class="tasteTitle">{$_("ui_tasteProfile")}</h2>
+    {#if searchTasteState === "profile" && searchTasteSourceLine}<p class="tasteSource">{searchTasteSourceLine}</p>{/if}
+    {#if searchTasteState !== "profile"}
+      <!-- browse-noprofile.html / browse-nolibrary.html: what builds the profile, no settings yet. -->
+      {#snippet tasteTrackerNeed(lead: boolean)}
+        <div class="tasteNeed">
+          <Target size={16} aria-hidden="true" />
+          <div>
+            <p class="tasteNeedTitle">{$_("browse.taste.trackersTitle")}</p>
+            <p class="tasteNeedBody">
+              {#if activeContentType === "novels"}
+                {lead ? $_("browse.taste.trackersStartNovels") : $_("browse.taste.trackersSharpenNovels")}
+              {:else}
+                {lead ? $_("browse.taste.trackersStart") : $_("browse.taste.trackersSharpen")}
+              {/if}
+            </p>
+            <button type="button" class={["tasteNeedLink", lead && "is-accent"]} onclick={connectTrackerFromBrowse}>{$_("browse.taste.connectTracker")}</button>
+          </div>
+        </div>
+      {/snippet}
+      <p class="tasteLede">{searchTasteState === "empty" ? $_("browse.taste.emptyLede") : $_("browse.taste.unbuiltLede")}</p>
+      {#if searchTasteState === "empty"}
+        <p class="tasteLabel">{$_("browse.taste.seedLabel")}</p>
+        <div class="tasteSeeds" role="group" aria-label={$_("browse.taste.seedLabel")}>
+          {#each SEARCH_SEED_GENRES as tag (tag)}
+            {@const picked = searchSeedGenres.includes(tag)}
+            <button type="button" class={["tasteSeed", picked && "is-on"]} aria-pressed={picked} onclick={() => toggleSeedGenre(tag)}>
+              {#if picked}<Check size={13} weight="bold" aria-hidden="true" />{/if}
+              {tasteTagLabel(tag, currentAppLocale())}
+            </button>
+          {/each}
+        </div>
+        {#if !searchTrackerConnected}{@render tasteTrackerNeed(true)}{/if}
+        <div class="tasteNeed">
+          <Books size={16} aria-hidden="true" />
+          <div>
+            <p class="tasteNeedTitle">{$_("browse.taste.libraryTitle")}</p>
+            <p class="tasteNeedBody">{$_("browse.taste.libraryEmpty")}</p>
+            <button type="button" class="tasteNeedLink" onclick={() => setNavPage("library")}>{$_("browse.taste.importFiles")}</button>
+          </div>
+        </div>
+      {:else}
+        {#if searchUnanalyzedCount > 0}
+          {@const duration = $_(searchAnalysisMinutes === 1 ? "common.minute" : "common.minutes", { values: { count: searchAnalysisMinutes } })}
+          <div class="tasteNeed">
+            <Books size={16} aria-hidden="true" />
+            <div>
+              <p class="tasteNeedTitle">{$_("browse.taste.libraryTitle")}</p>
+              <p class="tasteNeedBody">
+                {searchUnanalyzedCount === 1
+                  ? $_("browse.taste.libraryPendingOne", { values: { duration } })
+                  : $_("browse.taste.libraryPending", { values: { count: searchUnanalyzedCount, duration } })}
+              </p>
+              <button type="button" class="tasteNeedLink is-accent" disabled={searchAnalysisRequested} onclick={analyzeLibraryFromBrowse}>
+                <Sparkle size={14} aria-hidden="true" />
+                {searchAnalysisRequested ? $_("browse.taste.analyzingLibrary") : $_("browse.taste.analyzeLibrary")}
+              </button>
+            </div>
+          </div>
+        {/if}
+        {#if !searchTrackerConnected}{@render tasteTrackerNeed(false)}{/if}
+      {/if}
+    {:else}
+      {#if searchTasteSeeds.length > 0}
+        <div class="tasteGroup">
+          <p class="tasteLabel">{$_("browse.taste.shapedBy")}</p>
+          <div class="tasteSeedCovers">
+            {#each searchTasteSeeds as seed (seed.id)}
+              <span class="tasteSeedCover" title={$_("browse.taste.seedScore", { values: { title: seed.title, score: seed.score } })}>
+                <img src={resolveMangaCoverUrl(seed.cover, { context: "browse", persistence: "memory" })} alt={seed.title} loading="lazy" decoding="async" />
+                <span class="tasteSeedScore"><Star size={11} weight="fill" aria-hidden="true" />{seed.score}</span>
+              </span>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      <div class="tasteGroup">
+        <p class="tasteLabel">{$_("browse.taste.genres")}</p>
+        {#if searchTasteGenres.length > 0}
+          <div class="tasteGenres" role="group" aria-label={$_("browse.taste.steerGroup")}>
+            {#each searchTasteGenres as genre (genre.tag)}
+              {@const on = searchSteer === genre.tag}
+              <button
+                type="button"
+                class={["tasteGenre", on && "is-on"]}
+                aria-pressed={on}
+                title={on ? $_("browse.taste.steerAll") : $_("browse.taste.steerOnly", { values: { genre: genre.label } })}
+                onclick={() => void steerSearchPicks(() => { searchSteerGenre = on ? null : genre.tag; })}
+              >
+                <span class="tasteGenreName">{genre.label}</span>
+                <span class="tasteGenreBar" aria-hidden="true"><i style:width={`${genre.bar}%`}></i></span>
+                <span class="tasteGenreShare">{genre.share}%</span>
+              </button>
+            {/each}
+          </div>
+        {:else}
+          <p class="tasteNote">{$_("ui_noLibraryGenresYet")}</p>
+        {/if}
+      </div>
+
+      {#if searchTasteFormats.length > 0}
+        <div class="tasteGroup">
+          <p class="tasteLabel">{$_("browse.taste.formats")}</p>
+          <div class="tasteFormatStrip" aria-hidden="true">
+            {#each searchTasteFormats as format (format.type)}<i style:flex-grow={format.share}></i>{/each}
+          </div>
+          <div class="tasteFormats">
+            {#each searchTasteFormats as format (format.type)}
+              <div><b>{format.share}%</b><span>{format.label}</span></div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      {#if searchTasteSources.length > 0}
+        <div class="tasteGroup tasteGroup--sources">
+          <p class="tasteLabel">{$_("browse.taste.readsFrom")}</p>
+          <div class="tasteSources">
+            {#each searchTasteSources as source (source.name)}
+              <div>
+                <img src={resolveServiceIconUrl(source.iconUrl, { kind: source.kind })} alt="" onerror={(event) => applyServiceIconFallback(event, source.kind)} />
+                <span class="tasteSourceName">{source.name}</span>
+                <span class="tasteSourceShare">{source.share}%</span>
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      {#if searchTasteShownLess.length > 0}
+        <div class="tasteGroup" title={$_("browse.taste.shownLessHint")}>
+          <p class="tasteLabel">{$_("browse.taste.shownLess")}</p>
+          <p class="tasteLow">{searchTasteShownLess.join(", ")}</p>
+        </div>
+      {/if}
+
+      <div class="tasteGroup">
+        <div class="tasteOption" title={$_("browse.taste.showMineHint")}>
+          <span>{$_("browse.taste.showMine")}</span>
+          <Switch
+            checked={searchIncludeLibrary}
+            label={$_("browse.taste.showMine")}
+            onchange={(next) => void steerSearchPicks(() => { searchIncludeLibrary = next; })}
           />
         </div>
+        <button class="tasteLink" type="button" onclick={() => (isInsightsOpen = true)}>{$_("browse.taste.fullInsights")}</button>
       </div>
+
+      {#if searchUnanalyzedCount > 0}
+        <div class="tasteFoot">
+          <span>
+            {searchUnanalyzedCount === 1
+              ? $_("browse.taste.unanalyzedOne")
+              : $_("browse.taste.unanalyzed", { values: { count: searchUnanalyzedCount } })}
+          </span>
+          <button
+            type="button"
+            class="ep-ib ep-ib--sm tasteFootButton"
+            title={$_("browse.taste.analyzeLibrary")}
+            aria-label={$_("browse.taste.analyzeLibrary")}
+            disabled={searchAnalysisRequested}
+            onclick={analyzeLibraryFromBrowse}
+          >
+            <ArrowClockwise size={15} aria-hidden="true" />
+          </button>
+        </div>
+      {/if}
+    {/if}
+  </div>
+{/snippet}
+
+<!-- A tracker's mark: the cover band's tile and Trending's score. -->
+{#snippet trackerLogo(tracker: string)}
+  {#if tracker === "anilist"}
+    <!-- AniList Icon -->
+    <svg viewBox="0 0 24 24" class="source-metric-flag-img" xmlns="http://www.w3.org/2000/svg">
+      <path d="M24 17.53v2.421c0 .71-.391 1.101-1.1 1.101h-5l-.057-.165L11.84 3.736c.106-.502.46-.788 1.053-.788h2.422c.71 0 1.1.391 1.1 1.1v12.38H22.9c.71 0 1.1.392 1.1 1.101z" fill="#02a9ff"/>
+      <path d="M11.034 2.947l6.337 18.104h-4.918l-1.052-3.131H6.019l-1.077 3.131H0L6.361 2.948h4.673zm-.66 10.96-1.69-5.014-1.541 5.015h3.23z" fill="#fff"/>
+    </svg>
+  {:else if tracker === "myanimelist"}
+    <!-- MyAnimeList Icon -->
+    <svg viewBox="0 0 24 24" class="source-metric-flag-img" xmlns="http://www.w3.org/2000/svg">
+      <path d="M14.921 6.479c-.82 0-3.683 0-4.947 3.156-.662 1.652-.986 4.812.876 7.886l1.934-1.41s-.767-1.095-1.083-3.191h2.897l.022 3.19h2.604V8.835h-2.581v2.043l-2.46-.023s.413-2.408 2.877-2.336h2.454l-.572-2.04ZM0 6.528v9.624h2.348v-5.84l2.031 2.664 2.047-2.652v5.828h2.336V6.528H6.437L4.368 9.474 2.31 6.528Zm18.447.022v9.583h5.022L24 14.09h-3.232V6.55Z" fill="#fff"/>
+    </svg>
+  {:else if tracker === "kitsu"}
+    <!-- Kitsu Icon -->
+    <svg viewBox="0 0 24 24" class="source-metric-flag-img" xmlns="http://www.w3.org/2000/svg">
+      <path d="M1.429 5.441a12.478 12.478 0 0 0 1.916 2.056c.011.011.022.011.022.022.452.387 1.313.947 1.937 1.173 0 0 3.886 1.496 4.091 1.582a1.4 1.4 0 0 0 .237.075.694.694 0 0 0 .808-.549c.011-.065.022-.172.022-.248V5.161c.011-.667-.205-1.679-.398-2.239 0-.011-.011-.022-.011-.032A11.979 11.979 0 0 0 8.824.36L8.781.285a.697.697 0 0 0-.958-.162c-.054.032-.086.075-.129.119L7.608.36a4.743 4.743 0 0 0-.786 3.412 8.212 8.212 0 0 0-.775.463c-.043.032-.42.291-.71.56A4.803 4.803 0 0 0 1.87 4.3c-.043.011-.097.021-.14.032-.054.022-.107.043-.151.076a.702.702 0 0 0-.193.958l.043.075zM8.222 1.07c.366.614.678 1.249.925 1.917-.495.086-.98.215-1.453.388a3.918 3.918 0 0 1 .528-2.305zM4.658 5.463a7.467 7.467 0 0 0-.893 1.216 11.68 11.68 0 0 1-1.453-1.55 3.825 3.825 0 0 1 2.346.334zm13.048-.302a7.673 7.673 0 0 0-2.347-.474 7.583 7.583 0 0 0-3.811.818l-.215.108v3.918c0 .054 0 .258-.032.431a1.535 1.535 0 0 1-.646.98 1.545 1.545 0 0 1-1.152.247 2.618 2.618 0 0 1-.409-.118 747.6 747.6 0 0 1-3.402-1.313 8.9 8.9 0 0 0-.323-.129 30.597 30.597 0 0 0-3.822 3.832l-.075.086a.698.698 0 0 0 .538 1.098.676.676 0 0 0 .42-.118c.011-.011.022-.022.043-.032 1.313-.947 2.756-1.712 4.284-2.325a.7.7 0 0 1 .818.13.704.704 0 0 1 .054.915l-.237.388a20.277 20.277 0 0 0-1.97 4.306l-.032.129a.646.646 0 0 0 .108.538.713.713 0 0 0 .549.301.657.657 0 0 0 .42-.118c.054-.043.108-.086.151-.14l.043-.065a18.95 18.95 0 0 1 1.765-2.153 20.156 20.156 0 0 1 10.797-6.018c.032-.011.065-.011.097-.011.237.011.42.215.409.452a.424.424 0 0 1-.344.398c-3.908.829-10.948 5.469-8.483 12.208.043.108.075.172.129.269a.71.71 0 0 0 .538.301.742.742 0 0 0 .657-.398c.398-.754 1.152-1.593 3.326-2.497 6.061-2.508 7.062-6.093 7.17-8.364v-.129a7.716 7.716 0 0 0-5.016-7.451zm-6.083 17.762c-.56-1.669-.506-3.283.151-4.823 1.26 2.035 3.456 2.207 3.456 2.207-2.25.937-3.133 1.863-3.607 2.616z" fill="#fff"/>
+    </svg>
+  {:else if tracker === "mangaupdates"}
+    <!-- MangaUpdates Icon -->
+    <svg viewBox="0 0 24 24" class="source-metric-flag-img" xmlns="http://www.w3.org/2000/svg">
+      <path d="M4.5 0C2.02 0 0 2.02 0 4.5v15C0 21.98 2.02 24 4.5 24h15c2.48 0 4.5-2.02 4.5-4.5v-15C24 2.02 21.98 0 19.5 0Zm0 1.5h15c1.675 0 3 1.325 3 3v15c0 1.675-1.325 3-3 3h-15c-1.675 0-3-1.325-3-3v-15c0-1.675 1.325-3 3-3zm12.791.595c-.475 0-.87.132-1.187.401-.3.253-.552.587-.758 1-.222.443-.39.901-.501 1.376-.111.475-.228.944-.355 1.403-.412 1.568-.84 3.127-1.283 4.68a36.509 36.509 0 0 1-1.64 4.56 35.575 35.575 0 0 1-1.093-5.059 37.104 37.104 0 0 1-.355-5.156c0-.206.015-.402.047-.592.032-.206.047-.412.047-.618a1.385 1.385 0 0 0-.689-1.236 2.084 2.084 0 0 0-.688-.308c-.253-.08-.5-.12-.738-.12-.333 0-.641.071-.926.214a2.9 2.9 0 0 0-.759.547 3.62 3.62 0 0 0-.548.783 3.629 3.629 0 0 0-.307.879 35.408 35.408 0 0 0-.405 2.115c-.095.696-.245 1.4-.45 2.112a51.043 51.043 0 0 1-.786 2.353c-.285.84-.563 1.687-.832 2.543-.27.854-.499 1.708-.689 2.563-.19.84-.284 1.632-.284 2.376 0 .349.023.698.07 1.046.064.333.176.633.335.902.158.27.372.484.641.642.27.174.608.26 1.02.26.443 0 .785-.116 1.022-.354.253-.221.437-.54.548-.952.143-.555.214-1.11.214-1.664.016-.57.061-1.13.14-1.685.096-.76.261-1.496.499-2.209.253-.712.538-1.426.855-2.138.238.903.493 1.789.762 2.66.285.871.53 1.76.735 2.663.08.333.15.671.214 1.02.063.332.15.666.26.999.143.443.365.845.666 1.21.3.364.706.547 1.213.547.316 0 .64-.048.972-.143.349-.08.65-.23.903-.451.11-.095.215-.238.31-.428s.182-.397.261-.618a6.432 6.432 0 0 0 .38-1.187c.096-.364.182-.736.262-1.116.079-.38.173-.752.284-1.116.126-.444.27-.88.427-1.307.175-.443.35-.879.525-1.306.222-.587.428-1.18.618-1.782.19-.602.37-1.206.545-1.807.19.76.317 1.519.38 2.279.064.76.102 1.53.118 2.306l.097 2.302c.047.76.149 1.522.307 2.283.095.459.268.846.522 1.163.269.316.659.474 1.166.474.412 0 .743-.094.996-.284.253-.19.452-.427.595-.712.142-.285.236-.604.284-.952.047-.347.073-.688.073-1.02v-.002c0-1.013-.079-2.008-.237-2.989a39.692 39.692 0 0 0-.548-2.994 39.075 39.075 0 0 1-.642-3.516 29.924 29.924 0 0 1-.214-3.565c0-.253.01-.498.027-.735.031-.254.047-.506.047-.76 0-.347-.08-.633-.238-.855a1.46 1.46 0 0 0-.57-.547 2.233 2.233 0 0 0-.81-.285 3.931 3.931 0 0 0-.855-.093z" fill="#fff"/>
+    </svg>
+  {:else if tracker === "bangumi"}
+    <!-- Bangumi Icon -->
+    <svg viewBox="0 0 362 410" class="source-metric-flag-img" xmlns="http://www.w3.org/2000/svg">
+      <path d="M284.083 6.56177C285.982 3.84619 289.723 3.18424 292.438 5.08325C295.154 6.9823 295.816 10.7232 293.917 13.4387L209.476 134.189C209.505 134.201 209.535 134.213 209.564 134.225C216.298 137.014 222.416 141.103 227.569 146.256C229.071 147.758 230.483 149.343 231.798 151H332C348.569 151 362 164.432 362 181V346C362 362.569 348.568 376 332 376H175.275L133.035 407.974C129.358 410.756 124.255 410.665 120.681 407.751C117.107 404.837 115.989 399.856 117.975 395.695L127.37 376H44C19.6996 376 0.000189693 356.301 0 332V181C0 164.432 13.4315 151 30 151H144.853C146.168 149.343 147.579 147.758 149.081 146.256C153.375 141.962 158.338 138.407 163.769 135.728L45.2051 14.1897C42.8914 11.8178 42.9388 8.01922 45.3105 5.70532C47.6826 3.39156 51.481 3.43886 53.7949 5.81079L176.243 131.331C180.2 130.449 184.252 130 188.325 130C191.323 130 194.309 130.243 197.255 130.723L284.083 6.56177ZM127 400L158.707 376H138.449L127 400ZM44 167C36.268 167 30 173.268 30 181V332C30.0002 339.732 36.2681 346 44 346H332C339.732 346 346 339.732 346 332V181C346 173.268 339.732 167 332 167H44Z" fill="#ff3599"/>
+      <path d="M332 167C339.732 167 346 173.268 346 181V332C346 339.732 339.732 346 332 346H198.34L127 400L152.762 346H44C36.268 346 30 339.732 30 332V181C30 173.268 36.268 167 44 167H332Z" fill="white"/>
+      <path d="M220 232C221.437 232 222.764 232.771 223.476 234.02C224.187 235.268 224.174 236.803 223.441 238.039L191.441 292.039C190.721 293.255 189.413 294 188 294C186.587 294 185.279 293.255 184.559 292.039L152.559 238.039C151.826 236.803 151.813 235.268 152.524 234.02C153.236 232.771 154.563 232 156 232H220ZM312 279C314.209 279 316 280.791 316 283C316 285.209 314.209 287 312 287H248.5C246.291 287 244.5 285.209 244.5 283C244.5 280.791 246.291 279 248.5 279H312ZM127.5 278.5C129.709 278.5 131.5 280.291 131.5 282.5C131.5 284.709 129.709 286.5 127.5 286.5H64C61.7909 286.5 60 284.709 60 282.5C60 280.291 61.7909 278.5 64 278.5H127.5ZM188 282.153L212.979 240H163.021L188 282.153ZM312 265C314.209 265 316 266.791 316 269C316 271.209 314.209 273 312 273H248.5C246.291 273 244.5 271.209 244.5 269C244.5 266.791 246.291 265 248.5 265H312ZM127.5 264.5C129.709 264.5 131.5 266.291 131.5 268.5C131.5 270.709 129.709 272.5 127.5 272.5H64C61.7909 272.5 60 270.709 60 268.5C60 266.291 61.7909 264.5 64 264.5H127.5ZM310.498 207.793C312.546 206.963 314.877 207.951 315.707 209.998C316.537 212.046 315.549 214.377 313.502 215.207L264.65 235L313.502 254.793C315.549 255.623 316.537 257.954 315.707 260.002C314.877 262.049 312.546 263.037 310.498 262.207L252.498 238.707C250.988 238.095 250 236.629 250 235C250 233.371 250.988 231.905 252.498 231.293L310.498 207.793ZM60.293 209.498C61.1225 207.451 63.4545 206.463 65.502 207.293L123.502 230.793C125.012 231.405 126 232.871 126 234.5C126 236.129 125.012 237.595 123.502 238.207L65.502 261.707C63.4545 262.537 61.1225 261.549 60.293 259.502C59.4634 257.454 60.4506 255.123 62.498 254.293L111.35 234.5L62.498 214.707C60.4506 213.877 59.4634 211.546 60.293 209.498Z" fill="#ff3599"/>
+    </svg>
+  {:else if tracker === "hardcover"}
+    <img src={hardcoverLogo} alt="" class="source-metric-flag-img" />
+  {:else}
+    <!-- Fallback Icon -->
+    <svg viewBox="0 0 24 24" class="source-metric-flag-img" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M12 6.5l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5L12 6.5z" fill="#fff"/>
+    </svg>
+  {/if}
+{/snippet}
+
+<!-- browse.html .cover .band: the first matched tracker's score across the cover foot. -->
+{#snippet trackerBand(info: TrackerBandInfo)}
+  <div class="source-metric-banner" aria-label={$_("ui_trackerRatingBanner")} title={trackerBandTitle(info)}>
+    <!-- browse-search.html .band .stk: the other trackers peek from behind the scoring mark, the nearer one on top. -->
+    <span class="source-metric-stack" style:--n={info.also?.length ?? 0}>
+    {#if info.also?.[1]}
+      <i class="source-metric-also is-far" aria-hidden="true" style:background-color={getTrackerBgColor(info.also[1])}></i>
+    {/if}
+    {#if info.also?.[0]}
+      <i class="source-metric-also is-near" aria-hidden="true" style:background-color={getTrackerBgColor(info.also[0])}></i>
+    {/if}
+    <span
+      class="source-metric-flag"
+      aria-label={info.tracker}
+      style="background-color: {getTrackerBgColor(info.tracker)};"
+    >
+      {@render trackerLogo(info.tracker)}
+    </span>
+    </span>
+    <div class="source-metric-pill has-flag">
+      <span class="source-metric-downloaded has-flag pill-only" aria-label={$_("ui_score")}>
+        <span class="source-metric-score-val">{info.score}</span>
+        <!-- Golden Star Icon -->
+        <svg viewBox="0 0 24 24" class="source-metric-star-img" fill="#ffb800" xmlns="http://www.w3.org/2000/svg">
+          <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>
+        </svg>
+      </span>
+    </div>
+  </div>
+{/snippet}
+
+<!-- browse-discover-v2.html .xt: a source's, extension's or tracker's 16px mark. -->
+{#snippet discoverIcon(url: string | null, kind: "source" | "extension" | "tracker")}
+  <img class="xt" src={resolveServiceIconUrl(url, { kind })} alt="" loading="lazy" decoding="async" onerror={(event) => applyServiceIconFallback(event, kind)} />
+{/snippet}
+
+<!-- .m .xs: in the mixed feed a caption leads with the marks of the sources that carry the work. -->
+{#snippet discoverIcons(work: DiscoverWork)}
+  {@const sources = discoverTileSources(work)}
+  {#if sources.length > 0}
+    <span class="xs" title={formatAppList(sources.map(sourceNameWithoutLanguage))}>
+      {#each sources.slice(0, 3) as source (source.id)}
+        {@render discoverIcon(source.iconUrl, source.contentKind === "novels" ? "extension" : "source")}
+      {/each}
+    </span>
+  {/if}
+{/snippet}
+
+<!-- A Discover tile is a search result's card (.kwCard): the cover with its score band and Add, then the title
+     on two lines and one caption line. -->
+{#snippet discoverMangaTile(m: Manga, mixed: boolean)}
+  {@const band = discoverShowScores ? discover_trackerBands.get(recommendationTitleKey(m.title, "manga")) : undefined}
+  {@const caption = discoverMangaCaption(m)}
+  <div class="kwCard">
+    <button class="n-library-card" type="button" onclick={() => showQuickPreview(m)}>
+      <div class="card-cover-container">
+        <div class="n-library-card__cover">
+          <img src={resolveMangaCoverUrl(m, { context: "browse", persistence: m.inLibrary ? "persistent" : "memory", cacheGeneration: store.libraryCoverCacheGeneration })} alt={m.title} loading="lazy" decoding="async" />
+        </div>
+        {#if band}{@render trackerBand(band)}{/if}
+        {#if m.inLibrary}{@render inLibraryMark()}{/if}
+      </div>
+      <div class="n-library-card__info">
+        <p class="n-library-card__title">{m.title}</p>
+        <div class="n-library-card__meta">
+          <span class="discoverCaption">{#if mixed}{@render discoverIcons(m)}{/if}{#if caption.lead}<b>{caption.lead}</b>{#if caption.rest}{` · ${caption.rest}`}{/if}{:else}{caption.rest}{/if}</span>
+        </div>
+      </div>
+    </button>
+    {#if !m.inLibrary}
+      <button class="kwAdd" type="button" aria-label={`${$_("ui_addToLibrary")}: ${m.title}`} title={$_("ui_addToLibrary")} disabled={kw_addingId === m.id} onclick={() => addKeywordMangaToLibrary(m)}><Plus size={16} weight="bold" aria-hidden="true" /></button>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet discoverNovelTile(result: NovelSourceSearchResult, mixed: boolean)}
+  {@const inLibrary = Boolean(novelLibraryState && isNovelInLibrary(novelLibraryState, createNovelLibraryId(result.sourceId, result.path)))}
+  {@const source = discoverSourceById.get(result.sourceId)}
+  <div class="kwCard">
+    <button class="n-library-card" type="button" disabled={src_openingNovelPath !== null} onclick={() => openDiscoverNovel(result)}>
+      <div class="card-cover-container">
+        <div class="n-library-card__cover">
+          {#if result.coverUrl}
+            <img src={resolveMangaCoverUrl(result.coverUrl, { context: "browse", persistence: "memory" })} alt={result.title} loading="lazy" decoding="async" />
+          {:else}
+            <div class="coverFallback">{$_("ui_book")}</div>
+          {/if}
+        </div>
+        {#if inLibrary}{@render inLibraryMark()}{/if}
+      </div>
+      <div class="n-library-card__info">
+        <p class="n-library-card__title">{result.title}</p>
+        <div class="n-library-card__meta">
+          <span class="discoverCaption">{#if mixed}{@render discoverIcons(result)}{/if}{src_openingNovelPath === result.path ? $_("ui_opening") : source ? sourceNameWithoutLanguage(source) : $_("ui_book")}</span>
+        </div>
+      </div>
+    </button>
+  </div>
+{/snippet}
+
+{#snippet discoverSkeleton(count: number)}
+  <div class="dgrid dmix" aria-busy="true">
+    {#each Array(count) as _, i (i)}
+      <div class="skCard"><div class="skeleton skCover"></div><div class="skeleton skTitle"></div></div>
+    {/each}
+  </div>
+{/snippet}
+
+<!-- Empty and error states read as Search's (states.html .st): icon, title, one line, no frame. -->
+{#snippet discoverState(icon: "error" | "search_off", title: string, body: string)}
+  <div class="kwState dstate" role="status">
+    <span class="kwState__ic" aria-hidden="true">{#if icon === "error"}<WarningCircle size={22} />{:else}<MagnifyingGlass size={22} />{/if}</span>
+    <h3>{title}</h3>
+    <p>{body}</p>
+  </div>
+{/snippet}
+
+{#snippet sourceGapState()}
+  <div class="kwState dstate" role="status">
+    <span class="kwState__ic" aria-hidden="true">{#if sourceGap === "novels"}<PuzzlePiece size={22} />{:else}<FunnelSimple size={22} />{/if}</span>
+    {#if sourceGap === "adult"}
+      {@const names = Array.from(new Set(allSources.map((source) => source.name)))}
+      <h3>{$_("browse_gap_adultTitle")}</h3>
+      <p>{names.length === 1 ? $_("browse_gap_adultBodyOne", { name: names[0] }) : $_("browse_gap_adultBody", { count: names.length })}</p>
+      <button class="ep-btn" type="button" onclick={() => updateSettings({ showNsfw: true })}>{$_("sources.adult.show")}</button>
+    {:else if sourceGap === "language"}
+      <h3>{$_("browse_empty_languageFilter")}</h3>
+      <p>{$_("browse_empty_languageFilterHint")}</p>
+    {:else}
+      <h3>{$_("browse_gap_novelsTitle")}</h3>
+      <p>{$_("browse_gap_novelsBody")}</p>
+      <button class="ep-btn" type="button" onclick={() => selectBrowseTab("source")}>{$_("browse_gap_openSources")}</button>
+    {/if}
+  </div>
+{/snippet}
+
+<div class="root" class:root--embedded={presentation === "embedded"} bind:this={browseRoot}>
+  <AppTopbar className="browse-topbar">
+    {#snippet center()}
+      <div class="browse-topbar__center" aria-hidden="true"></div>
     {/snippet}
 
     {#snippet right()}
@@ -7192,31 +8908,123 @@
     {/snippet}
   </AppTopbar>
 
-  <div class="browseSubtabs">
-    <button class="browseSubtab" class:browseSubtabActive={activeBrowseTab === "keyword"} onclick={() => selectBrowseTab("keyword")}>
-      {browseTabLabel("keyword")}
-    </button>
-    <button class="browseSubtab" class:browseSubtabActive={activeBrowseTab === "browse"} onclick={() => selectBrowseTab("browse")}>
-      {browseTabLabel("browse")}
-    </button>
-    <button class="browseSubtab" class:browseSubtabActive={activeBrowseTab === "source"} onclick={() => selectBrowseTab("source")}>
-      {browseTabLabel("source")}
-    </button>
+  <div class="browseHeader" class:browseHeaderSource={activeBrowseTab === "source"}>
+    <nav class="browseKindSwitch browseKindInline" aria-label={$_("browse.contentType")}>
+      <button
+        type="button"
+        class="browseKindButton"
+        class:is-active={shownContentType === "manga"}
+        aria-pressed={shownContentType === "manga"}
+        onclick={() => pickContentType("manga")}
+      >
+        {$_("common.comics")}
+      </button>
+      <button
+        type="button"
+        class="browseKindButton"
+        class:is-active={shownContentType === "novels"}
+        aria-pressed={shownContentType === "novels"}
+        onclick={() => pickContentType("novels")}
+      >
+        {$_("common.books")}
+      </button>
+    </nav>
+
+    <!-- The page's local search sits at the right end of the title row, centred on it (DESIGN.md › Browse). -->
+    {#if browseHeaderSearchPlaceholder}
+      <label class="browseHeaderSearch">
+        <MagnifyingGlass size={14} weight="regular" aria-hidden="true" />
+        <input
+          bind:this={browseSearchInput}
+          value={searchQuery}
+          enterkeyhint="search"
+          aria-label={browseHeaderSearchPlaceholder}
+          placeholder={browseHeaderSearchPlaceholder}
+          oninput={(event) => handleTopbarSearchInput((event.currentTarget as HTMLInputElement).value)}
+          onkeydown={(event) => event.key === "Enter" && activeBrowseTab === "keyword" && handleSearch(searchQuery)}
+        />
+        {#if searchQuery}
+          <button
+            class="browseHeaderSearchClear"
+            type="button"
+            aria-label={$_("ui_clearSearch")}
+            title={$_("ui_clearSearch")}
+            onclick={() => handleTopbarSearchInput("")}
+          >
+            <X size={13} weight="regular" aria-hidden="true" />
+          </button>
+        {/if}
+      </label>
+    {/if}
+
+    {#if activeBrowseTab !== "source"}
+      <div class="browseTabRow browseSubtabs">
+        <div class="browseTabs" aria-label={$_("browse.views")}>
+          <button class="browseHeaderTab browseSubtab" class:browseSubtabActive={activeBrowseTab === "keyword"} class:is-active={activeBrowseTab === "keyword"} aria-pressed={activeBrowseTab === "keyword"} onclick={() => selectBrowseTab("keyword")}>
+            {browseTabLabel("keyword")}
+          </button>
+          <button class="browseHeaderTab browseSubtab" class:browseSubtabActive={activeBrowseTab === "browse"} class:is-active={activeBrowseTab === "browse"} aria-pressed={activeBrowseTab === "browse"} onclick={() => selectBrowseTab("browse")}>
+            {browseTabLabel("browse")}
+          </button>
+        </div>
+      </div>
+    {/if}
   </div>
 
   {#if activeBrowseTab === "keyword"}
     {#if !kw_submitted}
-      <section class="searchLanding">
-        <div class="searchCanvas">
-          <main class="searchMainColumn">
-          <div class="searchHeroCopy">
-            <span class="n-eyebrow">{$_("browse.search.eyebrow")}</span>
-            <h2>{$_("browse.search.title")}</h2>
-            <p>{searchHeroStatusText}</p>
-          </div>
+      <!-- browse-foryou.html: the picks, each section in the form that suits it. The Taste profile docks in the
+           shell's third column (tastePane); the filter line's last button hides and shows it. -->
+      <section class="searchLanding" bind:this={searchLandingEl} onscroll={handleSearchLandingScroll}>
+        <main class="searchMainColumn">
+          <p class="searchSrOnly" role="status">{searchHeroStatusText}</p>
+          {#if searchViewSections.length > 0 || presentation === "page"}
+            <div class="searchPicks">
+              <div class="searchPickFilters" role="group" aria-label={$_("browse.search.title")} data-overflowing={searchPicksOverflowing || undefined} {@attach watchPicksOverflow(searchViewSections.length)}>
+                {#if searchViewSections.length > 0}
+                  <button type="button" aria-pressed={!activeSearchSection} onclick={() => void steerSearchPicks(() => { searchSectionFilter = null; })}>
+                    {searchTasteState === "profile" ? $_("browse.search.allPicks") : $_("browse.search.all")}
+                  </button>
+                  {#each searchViewSections as section (section.key)}
+                    <button type="button" aria-pressed={activeSearchSection?.key === section.key} onclick={() => void steerSearchPicks(() => { searchSectionFilter = section.key; })}>
+                      {recommendationSectionShort(section)}
+                    </button>
+                  {/each}
+                {/if}
+              </div>
+              <div class="searchPicksEnd">
+                {#if searchSteer && !(presentation === "page" && shellPane.open)}
+                  <!-- browse-foryou.html .st: with the pane hidden, the steering genre stays in sight. -->
+                  <span class="searchSteerChip">
+                    <b>{tasteTagLabel(searchSteer, currentAppLocale())}</b>
+                    <span class="searchSteerCount">
+                      {searchSteeredCount === 1 ? $_("browse.taste.picksOne") : $_("browse.taste.picks", { values: { count: searchSteeredCount } })}
+                    </span>
+                    <button type="button" class="ep-ib searchSteerClear" title={$_("browse.taste.steerAll")} aria-label={$_("browse.taste.steerAll")} onclick={() => void steerSearchPicks(() => { searchSteerGenre = null; })}>
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </span>
+                {/if}
+                {#if presentation === "page"}
+                  <button
+                    type="button"
+                    class="ep-ib searchPaneToggle"
+                    aria-pressed={shellPane.open}
+                    aria-label={$_("ui_tasteProfile")}
+                    title={shellPane.open ? $_("browse.taste.hide") : $_("browse.taste.show")}
+                    onclick={() => shellPane.toggle()}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M4.5 4.5v15M8.5 7.5h10M8.5 12h7M8.5 16.5h4" />
+                    </svg>
+                  </button>
+                {/if}
+              </div>
+            </div>
+          {/if}
 
           {#if searchRecommendationHydrating}
-            <div class="searchRecommendationSkeleton" role="status" use:trackSearchSkeleton>
+            <div class="searchRecommendationSkeleton" role="status">
               <span class="searchSrOnly">{$_("browse.search.preparingRecommendations")}</span>
               {#each Array(SEARCH_SKELETON_SECTION_COUNT) as _, sectionIndex (sectionIndex)}
                 <div class="searchRecommendationSection" aria-hidden="true">
@@ -7237,65 +9045,119 @@
                 </div>
               {/each}
             </div>
+          {:else if searchEmptyStateMessage && sourceGap}
+            {@render sourceGapState()}
           {:else if searchEmptyStateMessage}
             {#if setupState && setupState.kind !== "ready"}
-              <div class="setup-banner">
-                <SetupStatusCard
-                  state={setupState}
-                  surface="search"
-                  onAddManually={openRepoManagerFlow}
-                  onOpenExtensions={() => { activeBrowseTab = "source"; }}
-                  onRetry={refreshSetupState}
-                />
-              </div>
+              <SetupStatusCard
+                state={setupState}
+                surface="search"
+                onAddManually={openRepoManagerFlow}
+                onOpenExtensions={() => selectBrowseTab("source")}
+                onRetry={refreshSetupState}
+              />
             {:else}
               <NocturneState
-                layout="compact"
                 tone="info"
-                icon="info"
+                icon="search"
                 eyebrow={$_("browse.search.statusEyebrow")}
                 title={$_("browse.search.recommendationsUnavailable")}
                 body={searchEmptyStateMessage}
               />
             {/if}
           {:else}
-            {#each searchRecommendationSections as section, sectionIndex (section.key)}
-              <section class="searchRecommendationSection" use:arriveAfterSearchSkeleton={sectionIndex}>
-                <div class="searchRecommendationHeader">
+            {#each visibleSearchSections as section (section.key)}
+              {@const form = searchSectionForm(section.key)}
+              {@const sectionTitle = recommendationSectionTitle(section)}
+              <section class={["searchRecommendationSection", `is-${form}`]}>
+                <div class="searchRecommendationHeader" data-flip={`h:${section.key}`}>
                   <div>
-                    <span class="searchSectionIcon material-symbols-outlined" aria-hidden="true">
-                      {section.key === "outsideYourUsualReads" ? "explore" : section.key === "freshInYourSources" ? "local_fire_department" : "star"}
-                    </span>
-                    <h3>{recommendationSectionTitle(section)}</h3>
+                    <h3>{sectionTitle}</h3>
                     <p>{recommendationSectionReason(section)}</p>
                   </div>
-                  {#if section.items.length > 0 || canLoadSearchSectionMore(section.key)}
-                    <div class="searchRailControls" aria-label={$_("recommendations.rail.controls", { values: { title: recommendationSectionTitle(section) } })}>
-                      <button type="button" aria-label={$_("recommendations.rail.previous", { values: { title: recommendationSectionTitle(section) } })} onclick={() => scrollSearchSection(section.key, -1)}>
-                        <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+                  {#if form !== "grid" && (section.items.length > 0 || canLoadSearchSectionMore(section.key))}
+                    <div class="searchRailControls" aria-label={$_("recommendations.rail.controls", { values: { title: sectionTitle } })}>
+                      <button type="button" aria-label={$_("recommendations.rail.previous", { values: { title: sectionTitle } })} onclick={() => scrollSearchSection(section.key, -1)}>
+                        <CaretLeft size={15} aria-hidden="true" />
                       </button>
-                      <button type="button" aria-label={$_("recommendations.rail.next", { values: { title: recommendationSectionTitle(section) } })} onclick={() => section.items.length > 0 ? advanceSearchSection(section.key) : loadMoreSearchRecommendations(section.key)}>
-                        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                      <button type="button" aria-label={$_("recommendations.rail.next", { values: { title: sectionTitle } })} onclick={() => section.items.length > 0 ? advanceSearchSection(section.key) : loadMoreSearchRecommendations(section.key)}>
+                        <CaretRight size={15} aria-hidden="true" />
                       </button>
                     </div>
                   {/if}
                 </div>
-                {#if section.items.length > 0}
+                {#if section.items.length > 0 && form === "rank"}
+                  <!-- browse-foryou.html .rank: Trending as a ranked list, three rows deep, read across. -->
                   <div
-                    class="searchRecommendationRow"
+                    class="searchRankList"
+                    style:--search-rank-rows={Math.min(3, section.items.length)}
                     data-search-row={section.key}
+                    data-flip-clip
                     use:railScroll
                     aria-busy={isSearchSectionLoadingMore(section.key)}
                     onscroll={(event) => handleSearchRailScroll(section.key, event)}
-                    in:arrive={{ y: 10 }}
+                  >
+                    {#each section.items as item, itemIndex (item.candidate.id)}
+                      {@const rankOwned = searchPickOwned(item)}
+                      {@const rankInfo = rankOwned ? null : getRecommendationBannerInfo(item)}
+                      <button type="button" class="searchRankRow" data-flip={`${section.key}:${item.candidate.id}`} onclick={() => openSearchRecommendation(item)}>
+                        <span class="searchRankNumber">{itemIndex + 1}</span>
+                        <span class="searchRankCover">
+                          {#if hasSearchCover(item.candidate)}
+                            <img
+                              src={resolveMangaCoverUrl(item.candidate.coverUrl, { context: "browse", persistence: "memory" })}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              fetchpriority="low"
+                              onerror={() => markSearchCoverFailed(item.candidate)}
+                            />
+                          {/if}
+                        </span>
+                        <span class="searchRankText">
+                          <span class="searchRankTitle">{item.candidate.title}</span>
+                          <span class="searchRankMeta">{searchRankCaption(item)}</span>
+                        </span>
+                        {#if rankOwned}
+                          <span class="searchRankOwned" role="img" aria-label={$_("detail_status_inLibrary")} title={$_("detail_status_inLibrary")}><Check size={14} weight="bold" aria-hidden="true" /></span>
+                        {:else if rankInfo}
+                          <span class="searchRankScore" title={trackerBandTitle(rankInfo)}>
+                            <i aria-hidden="true" style:background-color={getTrackerBgColor(rankInfo.tracker)}>{@render trackerLogo(rankInfo.tracker)}</i>
+                            {rankInfo.score}
+                          </span>
+                        {/if}
+                      </button>
+                    {/each}
+                  </div>
+                {:else if section.items.length > 0}
+                  {@const days = form === "days" ? searchFreshDays(section.items) : null}
+                  <div
+                    class={[
+                      "searchRecommendationRow",
+                      form === "grid" && "searchRecommendationRow--grid",
+                      form === "lead" && "searchRecommendationRow--lead",
+                      days && "searchRecommendationRow--days",
+                    ]}
+                    data-search-row={section.key}
+                    data-flip-clip
+                    use:railScroll
+                    aria-busy={isSearchSectionLoadingMore(section.key)}
+                    onscroll={(event) => handleSearchRailScroll(section.key, event)}
                   >
                     {#each section.items as item, itemIndex (item.candidate.id)}
                       {@const bannerInfo = getRecommendationBannerInfo(item)}
-                      <button
-                        class="n-library-card"
-                        onclick={() => openSearchRecommendation(item)}
-                        in:arrive={{ y: 10, delay: (itemIndex % SEARCH_CARD_STAGGER_BATCH) * SEARCH_CARD_STAGGER_MS }}
+                      {@const owned = searchPickOwned(item)}
+                      {@const addable = !owned && searchMangaByCandidateId.has(item.candidate.id)}
+                      <!-- browse-foryou.html .tl: the cover button and its Add side by side, never one inside the other. -->
+                      <div
+                        class={["searchCard", days && days[itemIndex] !== days[itemIndex + 1] && "is-dayEnd"]}
+                        data-flip={`${section.key}:${item.candidate.id}`}
                       >
+                      <button class="n-library-card" type="button" onclick={() => openSearchRecommendation(item)}>
+                        {#if days}
+                          <!-- browse-foryou.html .days .dl: the day opens over its first cover; a hairline runs to the next day. -->
+                          <span class="searchDayLabel">{days[itemIndex] !== days[itemIndex - 1] ? days[itemIndex] : ""}</span>
+                        {/if}
                         <div class="card-cover-container searchRecommendationCard">
                           <div class="n-library-card__cover">
                             {#if hasSearchCover(item.candidate)}
@@ -7317,69 +9179,30 @@
                             {/if}
                           </div>
                           {#if bannerInfo}
-                            <div class="source-metric-banner" aria-label={$_("ui_trackerRatingBanner")}>
-                              <span
-                                class="source-metric-flag"
-                                aria-label={bannerInfo.tracker}
-                                style="background-color: {getTrackerBgColor(bannerInfo.tracker)};"
-                              >
-                                {#if bannerInfo.tracker === "anilist"}
-                                  <!-- AniList Icon -->
-                                  <svg viewBox="0 0 24 24" class="source-metric-flag-img" xmlns="http://www.w3.org/2000/svg">
-                                    <path d="M24 17.53v2.421c0 .71-.391 1.101-1.1 1.101h-5l-.057-.165L11.84 3.736c.106-.502.46-.788 1.053-.788h2.422c.71 0 1.1.391 1.1 1.1v12.38H22.9c.71 0 1.1.392 1.1 1.101z" fill="#02a9ff"/>
-                                    <path d="M11.034 2.947l6.337 18.104h-4.918l-1.052-3.131H6.019l-1.077 3.131H0L6.361 2.948h4.673zm-.66 10.96-1.69-5.014-1.541 5.015h3.23z" fill="#fff"/>
-                                  </svg>
-                                {:else if bannerInfo.tracker === "myanimelist"}
-                                  <!-- MyAnimeList Icon -->
-                                  <svg viewBox="0 0 24 24" class="source-metric-flag-img" xmlns="http://www.w3.org/2000/svg">
-                                    <path d="M14.921 6.479c-.82 0-3.683 0-4.947 3.156-.662 1.652-.986 4.812.876 7.886l1.934-1.41s-.767-1.095-1.083-3.191h2.897l.022 3.19h2.604V8.835h-2.581v2.043l-2.46-.023s.413-2.408 2.877-2.336h2.454l-.572-2.04ZM0 6.528v9.624h2.348v-5.84l2.031 2.664 2.047-2.652v5.828h2.336V6.528H6.437L4.368 9.474 2.31 6.528Zm18.447.022v9.583h5.022L24 14.09h-3.232V6.55Z" fill="#fff"/>
-                                  </svg>
-                                {:else if bannerInfo.tracker === "kitsu"}
-                                  <!-- Kitsu Icon -->
-                                  <svg viewBox="0 0 24 24" class="source-metric-flag-img" xmlns="http://www.w3.org/2000/svg">
-                                    <path d="M1.429 5.441a12.478 12.478 0 0 0 1.916 2.056c.011.011.022.011.022.022.452.387 1.313.947 1.937 1.173 0 0 3.886 1.496 4.091 1.582a1.4 1.4 0 0 0 .237.075.694.694 0 0 0 .808-.549c.011-.065.022-.172.022-.248V5.161c.011-.667-.205-1.679-.398-2.239 0-.011-.011-.022-.011-.032A11.979 11.979 0 0 0 8.824.36L8.781.285a.697.697 0 0 0-.958-.162c-.054.032-.086.075-.129.119L7.608.36a4.743 4.743 0 0 0-.786 3.412 8.212 8.212 0 0 0-.775.463c-.043.032-.42.291-.71.56A4.803 4.803 0 0 0 1.87 4.3c-.043.011-.097.021-.14.032-.054.022-.107.043-.151.076a.702.702 0 0 0-.193.958l.043.075zM8.222 1.07c.366.614.678 1.249.925 1.917-.495.086-.98.215-1.453.388a3.918 3.918 0 0 1 .528-2.305zM4.658 5.463a7.467 7.467 0 0 0-.893 1.216 11.68 11.68 0 0 1-1.453-1.55 3.825 3.825 0 0 1 2.346.334zm13.048-.302a7.673 7.673 0 0 0-2.347-.474 7.583 7.583 0 0 0-3.811.818l-.215.108v3.918c0 .054 0 .258-.032.431a1.535 1.535 0 0 1-.646.98 1.545 1.545 0 0 1-1.152.247 2.618 2.618 0 0 1-.409-.118 747.6 747.6 0 0 1-3.402-1.313 8.9 8.9 0 0 0-.323-.129 30.597 30.597 0 0 0-3.822 3.832l-.075.086a.698.698 0 0 0 .538 1.098.676.676 0 0 0 .42-.118c.011-.011.022-.022.043-.032 1.313-.947 2.756-1.712 4.284-2.325a.7.7 0 0 1 .818.13.704.704 0 0 1 .054.915l-.237.388a20.277 20.277 0 0 0-1.97 4.306l-.032.129a.646.646 0 0 0 .108.538.713.713 0 0 0 .549.301.657.657 0 0 0 .42-.118c.054-.043.108-.086.151-.14l.043-.065a18.95 18.95 0 0 1 1.765-2.153 20.156 20.156 0 0 1 10.797-6.018c.032-.011.065-.011.097-.011.237.011.42.215.409.452a.424.424 0 0 1-.344.398c-3.908.829-10.948 5.469-8.483 12.208.043.108.075.172.129.269a.71.71 0 0 0 .538.301.742.742 0 0 0 .657-.398c.398-.754 1.152-1.593 3.326-2.497 6.061-2.508 7.062-6.093 7.17-8.364v-.129a7.716 7.716 0 0 0-5.016-7.451zm-6.083 17.762c-.56-1.669-.506-3.283.151-4.823 1.26 2.035 3.456 2.207 3.456 2.207-2.25.937-3.133 1.863-3.607 2.616z" fill="#fff"/>
-                                  </svg>
-                                {:else if bannerInfo.tracker === "mangaupdates"}
-                                  <!-- MangaUpdates Icon -->
-                                  <svg viewBox="0 0 24 24" class="source-metric-flag-img" xmlns="http://www.w3.org/2000/svg">
-                                    <path d="M4.5 0C2.02 0 0 2.02 0 4.5v15C0 21.98 2.02 24 4.5 24h15c2.48 0 4.5-2.02 4.5-4.5v-15C24 2.02 21.98 0 19.5 0Zm0 1.5h15c1.675 0 3 1.325 3 3v15c0 1.675-1.325 3-3 3h-15c-1.675 0-3-1.325-3-3v-15c0-1.675 1.325-3 3-3zm12.791.595c-.475 0-.87.132-1.187.401-.3.253-.552.587-.758 1-.222.443-.39.901-.501 1.376-.111.475-.228.944-.355 1.403-.412 1.568-.84 3.127-1.283 4.68a36.509 36.509 0 0 1-1.64 4.56 35.575 35.575 0 0 1-1.093-5.059 37.104 37.104 0 0 1-.355-5.156c0-.206.015-.402.047-.592.032-.206.047-.412.047-.618a1.385 1.385 0 0 0-.689-1.236 2.084 2.084 0 0 0-.688-.308c-.253-.08-.5-.12-.738-.12-.333 0-.641.071-.926.214a2.9 2.9 0 0 0-.759.547 3.62 3.62 0 0 0-.548.783 3.629 3.629 0 0 0-.307.879 35.408 35.408 0 0 0-.405 2.115c-.095.696-.245 1.4-.45 2.112a51.043 51.043 0 0 1-.786 2.353c-.285.84-.563 1.687-.832 2.543-.27.854-.499 1.708-.689 2.563-.19.84-.284 1.632-.284 2.376 0 .349.023.698.07 1.046.064.333.176.633.335.902.158.27.372.484.641.642.27.174.608.26 1.02.26.443 0 .785-.116 1.022-.354.253-.221.437-.54.548-.952.143-.555.214-1.11.214-1.664.016-.57.061-1.13.14-1.685.096-.76.261-1.496.499-2.209.253-.712.538-1.426.855-2.138.238.903.493 1.789.762 2.66.285.871.53 1.76.735 2.663.08.333.15.671.214 1.02.063.332.15.666.26.999.143.443.365.845.666 1.21.3.364.706.547 1.213.547.316 0 .64-.048.972-.143.349-.08.65-.23.903-.451.11-.095.215-.238.31-.428s.182-.397.261-.618a6.432 6.432 0 0 0 .38-1.187c.096-.364.182-.736.262-1.116.079-.38.173-.752.284-1.116.126-.444.27-.88.427-1.307.175-.443.35-.879.525-1.306.222-.587.428-1.18.618-1.782.19-.602.37-1.206.545-1.807.19.76.317 1.519.38 2.279.064.76.102 1.53.118 2.306l.097 2.302c.047.76.149 1.522.307 2.283.095.459.268.846.522 1.163.269.316.659.474 1.166.474.412 0 .743-.094.996-.284.253-.19.452-.427.595-.712.142-.285.236-.604.284-.952.047-.347.073-.688.073-1.02v-.002c0-1.013-.079-2.008-.237-2.989a39.692 39.692 0 0 0-.548-2.994 39.075 39.075 0 0 1-.642-3.516 29.924 29.924 0 0 1-.214-3.565c0-.253.01-.498.027-.735.031-.254.047-.506.047-.76 0-.347-.08-.633-.238-.855a1.46 1.46 0 0 0-.57-.547 2.233 2.233 0 0 0-.81-.285 3.931 3.931 0 0 0-.855-.093z" fill="#fff"/>
-                                  </svg>
-                                {:else if bannerInfo.tracker === "bangumi"}
-                                  <!-- Bangumi Icon -->
-                                  <svg viewBox="0 0 362 410" class="source-metric-flag-img" xmlns="http://www.w3.org/2000/svg">
-                                    <path d="M284.083 6.56177C285.982 3.84619 289.723 3.18424 292.438 5.08325C295.154 6.9823 295.816 10.7232 293.917 13.4387L209.476 134.189C209.505 134.201 209.535 134.213 209.564 134.225C216.298 137.014 222.416 141.103 227.569 146.256C229.071 147.758 230.483 149.343 231.798 151H332C348.569 151 362 164.432 362 181V346C362 362.569 348.568 376 332 376H175.275L133.035 407.974C129.358 410.756 124.255 410.665 120.681 407.751C117.107 404.837 115.989 399.856 117.975 395.695L127.37 376H44C19.6996 376 0.000189693 356.301 0 332V181C0 164.432 13.4315 151 30 151H144.853C146.168 149.343 147.579 147.758 149.081 146.256C153.375 141.962 158.338 138.407 163.769 135.728L45.2051 14.1897C42.8914 11.8178 42.9388 8.01922 45.3105 5.70532C47.6826 3.39156 51.481 3.43886 53.7949 5.81079L176.243 131.331C180.2 130.449 184.252 130 188.325 130C191.323 130 194.309 130.243 197.255 130.723L284.083 6.56177ZM127 400L158.707 376H138.449L127 400ZM44 167C36.268 167 30 173.268 30 181V332C30.0002 339.732 36.2681 346 44 346H332C339.732 346 346 339.732 346 332V181C346 173.268 339.732 167 332 167H44Z" fill="#ff3599"/>
-                                    <path d="M332 167C339.732 167 346 173.268 346 181V332C346 339.732 339.732 346 332 346H198.34L127 400L152.762 346H44C36.268 346 30 339.732 30 332V181C30 173.268 36.268 167 44 167H332Z" fill="white"/>
-                                    <path d="M220 232C221.437 232 222.764 232.771 223.476 234.02C224.187 235.268 224.174 236.803 223.441 238.039L191.441 292.039C190.721 293.255 189.413 294 188 294C186.587 294 185.279 293.255 184.559 292.039L152.559 238.039C151.826 236.803 151.813 235.268 152.524 234.02C153.236 232.771 154.563 232 156 232H220ZM312 279C314.209 279 316 280.791 316 283C316 285.209 314.209 287 312 287H248.5C246.291 287 244.5 285.209 244.5 283C244.5 280.791 246.291 279 248.5 279H312ZM127.5 278.5C129.709 278.5 131.5 280.291 131.5 282.5C131.5 284.709 129.709 286.5 127.5 286.5H64C61.7909 286.5 60 284.709 60 282.5C60 280.291 61.7909 278.5 64 278.5H127.5ZM188 282.153L212.979 240H163.021L188 282.153ZM312 265C314.209 265 316 266.791 316 269C316 271.209 314.209 273 312 273H248.5C246.291 273 244.5 271.209 244.5 269C244.5 266.791 246.291 265 248.5 265H312ZM127.5 264.5C129.709 264.5 131.5 266.291 131.5 268.5C131.5 270.709 129.709 272.5 127.5 272.5H64C61.7909 272.5 60 270.709 60 268.5C60 266.291 61.7909 264.5 64 264.5H127.5ZM310.498 207.793C312.546 206.963 314.877 207.951 315.707 209.998C316.537 212.046 315.549 214.377 313.502 215.207L264.65 235L313.502 254.793C315.549 255.623 316.537 257.954 315.707 260.002C314.877 262.049 312.546 263.037 310.498 262.207L252.498 238.707C250.988 238.095 250 236.629 250 235C250 233.371 250.988 231.905 252.498 231.293L310.498 207.793ZM60.293 209.498C61.1225 207.451 63.4545 206.463 65.502 207.293L123.502 230.793C125.012 231.405 126 232.871 126 234.5C126 236.129 125.012 237.595 123.502 238.207L65.502 261.707C63.4545 262.537 61.1225 261.549 60.293 259.502C59.4634 257.454 60.4506 255.123 62.498 254.293L111.35 234.5L62.498 214.707C60.4506 213.877 59.4634 211.546 60.293 209.498Z" fill="#ff3599"/>
-                                  </svg>
-                                {:else if bannerInfo.tracker === "hardcover"}
-                                  <img src={hardcoverLogo} alt="" class="source-metric-flag-img" />
-                                {:else}
-                                  <!-- Fallback Icon -->
-                                  <svg viewBox="0 0 24 24" class="source-metric-flag-img" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                    <path d="M12 6.5l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5L12 6.5z" fill="#fff"/>
-                                  </svg>
-                                {/if}
-                              </span>
-                              <div class="source-metric-pill has-flag">
-                                <span class="source-metric-downloaded has-flag pill-only" aria-label={$_("ui_score")}>
-                                  <span class="source-metric-score-val">{bannerInfo.score}</span>
-                                  <!-- Golden Star Icon -->
-                                  <svg viewBox="0 0 24 24" class="source-metric-star-img" fill="#ffb800" xmlns="http://www.w3.org/2000/svg">
-                                    <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>
-                                  </svg>
-                                </span>
-                              </div>
-                            </div>
+                            {@render trackerBand(bannerInfo)}
                           {/if}
+                          {#if owned}{@render inLibraryMark()}{/if}
                         </div>
                         <div class="n-library-card__info">
                           <p class="n-library-card__title">{item.candidate.title}</p>
                           <div class="n-library-card__meta">
-                            <span class="n-library-card__author">{recommendationProviderLabel(item)}</span>
-                            <span class="n-library-card__vol">{recommendationStatusLabel(item)}</span>
+                            <span class="n-library-card__author">{searchCardCaption(section.key, item)}</span>
                           </div>
                         </div>
                       </button>
+                      {#if addable}
+                        <button
+                          class="kwAdd"
+                          type="button"
+                          aria-label={`${$_("ui_addToLibrary")}: ${item.candidate.title}`}
+                          title={$_("ui_addToLibrary")}
+                          disabled={searchAddingId === item.candidate.id}
+                          onclick={() => void addSearchPickToLibrary(item)}
+                        >
+                          <Plus size={16} weight="bold" aria-hidden="true" />
+                        </button>
+                      {/if}
+                      </div>
                     {/each}
                     {#if isSearchSectionLoadingMore(section.key)}
                       {#each Array(SEARCH_LOADING_MORE_CARD_COUNT) as _, cardIndex (cardIndex)}
@@ -7395,870 +9218,521 @@
                     layout="compact"
                     tone="info"
                     icon="search"
-                    eyebrow={recommendationSectionTitle(section)}
+                    eyebrow={sectionTitle}
                     title={$_("ui_noMatchingPicksYet")}
                     body={activeContentType === "novels" ? $_("browse_noNewMatchesNovels") : $_("browse_noNewMatchesManga")}
                   />
                 {/if}
               </section>
             {/each}
-
           {/if}
-          </main>
-
-          <aside class="searchInsightPanel">
-            <section class="searchInsightCard searchTasteCard">
-              <div class="searchPanelTitle">
-                <span>{$_("ui_tasteProfile")}</span>
-                <span class="material-symbols-outlined" aria-hidden="true">info</span>
-              </div>
-              <p class="searchPanelLabel">{$_("ui_topGenres")}</p>
-              <div class="searchTastePills">
-                {#if searchTasteTags.length > 0}
-                  {#each searchTasteTags as tag (tag)}
-                    <span>{tag}</span>
-                  {/each}
-                {:else}
-                  <span class="is-muted">{$_("ui_noLibraryGenresYet")}</span>
-                {/if}
-              </div>
-
-              <div class="searchKnownToggle">
-                <button
-                  class="browseToggleRow searchPanelToggle"
-                  class:is-active={searchIncludeLibrary}
-                  type="button"
-                  aria-pressed={searchIncludeLibrary}
-                  onclick={() => (searchIncludeLibrary = !searchIncludeLibrary)}
-                >
-                  <span>{activeContentType === "novels" ? $_("ui_includeSavedProseTitles") : $_("ui_includeLibraryTrackerTitles")}</span>
-                  <span class="browseSwitch" aria-hidden="true"></span>
-                </button>
-                <p>{searchIncludeLibrary ? $_("ui_knownTitlesCanAppearForComparison") : activeContentType === "novels" ? $_("ui_onlyNovelsOutsideYourSavedNovelsAndLocal") : $_("ui_onlyTitlesOutsideYourLocalAndTrackerLibraries")}</p>
-              </div>
-
-              <div class="searchDiversity">
-                <div class="searchDiversityHeader">
-                  <span>{$_("ui_diversity")}</span>
-                </div>
-                <div class="searchDiversityTrack">
-                  <span style={`width:${searchDiversityValue}%`}></span>
-                  <i style={`left:${searchDiversityValue}%`}></i>
-                </div>
-                <div class="searchDiversityLabels">
-                  <span>{$_("ui_focused")}</span>
-                  <span>{$_("ui_balanced")}</span>
-                  <span>{$_("ui_diverse")}</span>
-                </div>
-              </div>
-
-              <div class="searchDivergentNote">
-                <span class="material-symbols-outlined" aria-hidden="true">diversity_2</span>
-                <p>{$_("ui_includesAFewDivergentPicksToAvoidLoops")}</p>
-              </div>
-
-              <div class="searchInsights">
-                <div class="searchPanelTitle">
-                  <span>{$_("ui_insights")}</span>
-                  <span class="material-symbols-outlined" aria-hidden="true">info</span>
-                </div>
-                {#each searchInsightLines as insight (insight)}
-                  <p><span class="material-symbols-outlined" aria-hidden="true">adjust</span>{insight}</p>
-                {/each}
-              </div>
-
-              <button class="searchInsightsButton" type="button" onclick={() => isInsightsOpen = true}>
-                <span class="material-symbols-outlined" aria-hidden="true">bar_chart</span>
-                {$_("ui_viewFullInsights")}
-              </button>
-            </section>
-          </aside>
-        </div>
+        </main>
       </section>
     {:else}
-      <div class="results">
+      <!-- browse-search.html: a source filter line with counts, then the results grouped by source, no boxes. -->
+      <section class="kwPanel" aria-label={$_("browse.tabs.search")}>
         {#if loadingSources}
-          <div class="empty">
-            <svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor" class="anim-spin" style="color:var(--text-faint)" aria-hidden="true">
+          <div class="kwLoading" role="status" aria-label={$_("ui_loading")}>
+            <svg width="18" height="18" viewBox="0 0 256 256" fill="currentColor" class="anim-spin" aria-hidden="true">
               <path d="M232,128a104,104,0,0,1-208,0c0-41,23.81-78.36,60.66-95.27a8,8,0,0,1,6.68,14.54C60.15,61.59,40,93.27,40,128a88,88,0,0,0,176,0c0-34.73-20.15-66.41-51.34-80.73a8,8,0,0,1,6.68-14.54C208.19,49.64,232,87,232,128Z"/>
             </svg>
           </div>
+        {:else if kw_submitted && sourceGap}
+          {@render sourceGapState()}
         {:else if kw_submitted && (
           (activeContentType === "novels" && kw_visibleNovelSourceCount === 0)
           || (activeContentType === "manga" && kw_visibleMangaSourceCount === 0)
         )}
-          <NocturneState
-            layout="center"
-            tone="info"
-            icon="search"
-            eyebrow={$_("browse.search.keywordEyebrow")}
-            title={activeContentType === "novels" ? $_("browse.search.noNovelData") : $_("browse.search.noMangaData")}
-            body={$_("browse.search.noKeywordResultsBody")}
-          />
-        {/if}
-
-        {#if activeContentType === "novels"}
-          {#each kw_novelResults as { source, novels, loading, error } (source.pluginId)}
-            <div class="sourceSection">
-              <div class="sourceHeader">
-                {#if source.iconUrl}
-                  <img
-                    src={resolveServiceIconUrl(source.iconUrl, { kind: "extension" })}
-                    onerror={(event) => applyServiceIconFallback(event, "extension")}
-                    alt={source.name}
-                    class="sourceIcon"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                {/if}
-                <h3 class="sourceName">{source.name}</h3>
-                {#if hasMultipleLangs}
-                  <span class="sourceLang">{source.lang.toUpperCase()}</span>
-                {/if}
-                {#if loading}
-                  <svg width="12" height="12" viewBox="0 0 256 256" fill="currentColor" class="anim-spin" style="color:var(--text-faint);margin-left:auto" aria-hidden="true">
-                    <path d="M232,128a104,104,0,0,1-208,0c0-41,23.81-78.36,60.66-95.27a8,8,0,0,1,6.68,14.54C60.15,61.59,40,93.27,40,128a88,88,0,0,0,176,0c0-34.73-20.15-66.41-51.34-80.73a8,8,0,0,1,6.68-14.54C208.19,49.64,232,87,232,128Z"/>
-                  </svg>
-                {:else if novels.length > 0}
-                  <span class="resultCount">{novels.length} {$_("ui_results")}</span>
-                {/if}
-              </div>
-
-              {#if error}
-                <NocturneState
-                  layout="compact"
-                  tone="warning"
-                  icon="warning"
-                  eyebrow={$_("sources.table.source")}
-                  title={$_("ui_couldNotLoadThisNovelSource")}
-                  body={error}
-                />
-              {:else if loading}
-                <div class="sourceRow">
-                  {#each Array(4) as _, i (i)}
-                    <div class="skCard">
-                      <div class="skeleton skCover"></div>
-                      <div class="skeleton skTitle"></div>
-                    </div>
-                  {/each}
-                </div>
-              {:else if novels.length > 0}
-                <div class="sourceRow" data-keyword-source-row={source.pluginId} use:railScroll>
-                  {#each novels.slice(0, (store.settings.renderLimit ?? 48)) as result (`${result.sourceId}:${result.path}`)}
-                    <button
-                      class="n-library-card"
-                      data-browse-result-key={`${result.sourceId}:${result.path}`}
-                      disabled={src_openingNovelPath !== null}
-                      onclick={() => openNovelSourceResult(source, result)}
-                      onkeydown={handleKeywordResultKeydown}
-                    >
-                      <div class="n-library-card__cover">
-                        {#if result.coverUrl}
-                          <img src={resolveMangaCoverUrl(result.coverUrl, { context: "browse", persistence: "memory" })} alt={result.title} loading="lazy" decoding="async" />
-                        {:else}
-                          <div class="coverFallback">{$_("ui_book")}</div>
-                        {/if}
-                        {#if novelLibraryState && isNovelInLibrary(novelLibraryState, createNovelLibraryId(result.sourceId, result.path))}
-                          <span class="n-library-card__badge">{$_("detail_status_inLibrary")}</span>
-                        {/if}
-                      </div>
-                      <div class="n-library-card__info">
-                        <p class="n-library-card__title">{result.title}</p>
-                        <div class="n-library-card__meta">
-                          <span class="n-library-card__author">{source.name}</span>
-                          <span class="n-library-card__vol">{src_openingNovelPath === result.path ? $_("ui_opening") : source.lang.toUpperCase()}</span>
-                        </div>
-                      </div>
-                    </button>
-                  {/each}
-                </div>
-              {:else}
-                <NocturneState
-                  layout="compact"
-                  tone="info"
-                  icon="search"
-                  eyebrow={source.name}
-                  title={$_("browse.source.noResultsFor", { query: kw_submitted })}
-                  body={$_("browse.search.noKeywordResultsBody")}
-                />
-              {/if}
-            </div>
-          {/each}
+          <div class="kwState" role="status">
+            <span class="kwState__ic" aria-hidden="true"><MagnifyingGlass size={22} /></span>
+            <h3>{activeContentType === "novels" ? $_("browse.search.noNovelData") : $_("browse.search.noMangaData")}</h3>
+            <p>{$_("browse.search.noKeywordResultsBody")}</p>
+          </div>
         {:else}
-        {#each kw_results as { source, mangas, loading, error } (source.id)}
-          {@const visibleMangas = mangas.filter(shouldShowCatalogManga)}
-          <div class="sourceSection">
-            <div class="sourceHeader">
-              <img
-                src={resolveServiceIconUrl(source.iconUrl, { kind: "source" })}
-                onerror={(event) => applyServiceIconFallback(event, "source")}
-                alt={source.displayName}
-                class="sourceIcon"
-                loading="lazy"
-                decoding="async"
-              />
-              <h3 class="sourceName">{source.displayName}</h3>
-              {#if hasMultipleLangs}
-                <span class="sourceLang">{source.lang.toUpperCase()}</span>
-              {/if}
-              {#if loading}
-                <svg width="12" height="12" viewBox="0 0 256 256" fill="currentColor" class="anim-spin" style="color:var(--text-faint);margin-left:auto" aria-hidden="true">
-                  <path d="M232,128a104,104,0,0,1-208,0c0-41,23.81-78.36,60.66-95.27a8,8,0,0,1,6.68,14.54C60.15,61.59,40,93.27,40,128a88,88,0,0,0,176,0c0-34.73-20.15-66.41-51.34-80.73a8,8,0,0,1,6.68-14.54C208.19,49.64,232,87,232,128Z"/>
-                </svg>
-              {:else if visibleMangas.length > 0}
-                <span class="resultCount">{visibleMangas.length} {$_("ui_results")}</span>
-              {/if}
+          <div class="kwSub">
+            <div class="kwFilter" role="group" aria-label={$_("detail_fields_source")}>
+              <button type="button" aria-pressed={!kw_sourceFilter} onclick={() => selectKeywordSource(null)}>{$_("ui_allSources")}</button>
+              {#each kw_groups as group (group.key)}
+                <button type="button" aria-pressed={kw_sourceFilter === group.key} onclick={() => selectKeywordSource(group.key)}>
+                  {group.name}
+                  {#if !group.loading && !group.error}<b>{group.count}</b>{/if}
+                </button>
+              {/each}
             </div>
-
-            {#if error}
-              <NocturneState
-                layout="compact"
-                tone="warning"
-                icon="warning"
-                eyebrow={$_("sources.table.source")}
-                title={$_("ui_couldNotLoadThisMangaSource")}
-                body={error}
-              />
-            {:else if loading}
-              
-              <div class="sourceRow">
-                {#each Array(4) as _, i (i)}
-                  <div class="skCard">
-                    <div class="skeleton skCover"></div>
-                    <div class="skeleton skTitle"></div>
-                  </div>
-                {/each}
-              </div>
-            {:else if visibleMangas.length > 0}
-              <div class="sourceRow" data-keyword-source-row={source.id} use:railScroll>
-                {#each visibleMangas.slice(0, (store.settings.renderLimit ?? 48)) as m (m.id)}
-                  <button
-                    class="n-library-card"
-                    data-browse-result-key={`${source.id}:${m.id}`}
-                    onclick={() => openKeywordMangaResult(m)}
-                    onkeydown={handleKeywordResultKeydown}
-                  >
-                    <div class="card-cover-container">
-                      <div class="n-library-card__cover">
-                        <img
-                          src={resolveMangaCoverUrl(m, { context: "browse", persistence: m.inLibrary ? "persistent" : "memory", cacheGeneration: store.libraryCoverCacheGeneration })}
-                          alt={m.title}
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      </div>
-                      {#if m.inLibrary}
-                        <div class="source-metric-banner" aria-label={$_("detail_status_inLibrary")}>
-                          <div class="source-metric-pill">
-                            <span class="source-metric-unread pill-only">{$_("detail_status_inLibrary")}</span>
-                          </div>
-                        </div>
-                      {/if}
-                    </div>
-                    <div class="n-library-card__info">
-                      <p class="n-library-card__title">{m.title}</p>
-                      <div class="n-library-card__meta">
-                        <span class="n-library-card__author">{m.source?.displayName ?? $_("common_browse")}</span>
-                        <span class="n-library-card__vol">{m.chapterCount ? $_("browse_chapterShort", { count: m.chapterCount }) : m.status ? formatWorkStatus(m.status) : ""}</span>
-                      </div>
-                    </div>
-                  </button>
-                {/each}
-              </div>
-            {:else}
-              <NocturneState
-                layout="compact"
-                tone="info"
-                icon="search"
-                eyebrow={source.displayName}
-                title={$_("browse.source.noResultsFor", { query: kw_submitted })}
-                body={$_("browse.search.noKeywordResultsBody")}
-              />
+            {#if kw_scopeCount > 0}
+              <span class="kwTotal">{kw_scopeCount === 1 ? $_("browse_search_resultCountOne") : $_("browse_search_resultCount", { count: kw_scopeCount })}</span>
             {/if}
           </div>
-        {/each}
-        {/if}
 
-        {#if kw_allDone && (activeContentType === "novels" ? !kw_hasNovelResults : !kw_hasResults)}
-          <NocturneState
-            layout="center"
-            tone="info"
-            icon="search"
-            eyebrow={$_("browse.search.keywordEyebrow")}
-            title={$_("browse.source.noResultsFor", { query: kw_submitted })}
-            body={$_("browse.search.noKeywordResultsBody")}
-          />
-        {/if}
-      </div>
-    {/if}
-
-  
-
-  {:else if activeBrowseTab === "browse"}
-    <div class="browseShell">
-      <div class="catalogShell">
-    <div class="splitRoot catalogRoot">
-
-      <div class="splitSidebar catalogSidebar">
-        <section class="browseFilterSection browseFilterCard">
-          <div class="browseCardHeader">
-            <h3 class="browseCardTitle">{$_("ui_filters")}</h3>
-            <button class="browseResetButton" type="button" onclick={resetBrowseSidebarFilters}>
-              {$_("ui_reset")}
-              <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
-            </button>
-          </div>
-          <div class="browseField">
-            <p class="browseFieldLabel">{$_("downloads_summary_status")}</p>
-            <div class="browseSegment">
-              <button class:is-active={catalogFeed === "all"} onclick={() => selectCatalogFeed("all")}>{$_("downloads_filter_all")}</button>
-              <button class:is-active={catalogFeed === "popular"} onclick={() => selectCatalogFeed("popular")}>{$_("ui_popular")}</button>
-              <button class:is-active={catalogFeed === "latest"} onclick={() => selectCatalogFeed("latest")}>{$_("ui_latest")}</button>
+          {#if kw_scopeDone && kw_scopeCount === 0}
+            <div class="kwState" role="status">
+              <span class="kwState__ic" aria-hidden="true"><MagnifyingGlass size={22} /></span>
+              <h3>{$_("browse.source.noResultsFor", { query: kw_submitted })}</h3>
+              <p>{$_("browse.search.noKeywordResultsBody")}</p>
             </div>
-          </div>
-          <div class="browseField browsePickerField browseLanguageField">
-            <p class="browseFieldLabel">{$_("sources_table_language")}</p>
-            <button class="browseSelectRow" class:is-open={catalogLanguagePickerOpen} type="button" onclick={() => { catalogLanguagePickerOpen = !catalogLanguagePickerOpen; catalogSourcePickerOpen = false; catalogTrackingPickerOpen = false; }}>
-              <span>{src_selectedLang === "all" ? $_("ui_allLanguages") : src_selectedLang.toUpperCase()}</span>
-              <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
-            </button>
-            {#if catalogLanguagePickerOpen}
-              <div class="browseInlinePicker browseLanguagePicker n-popover-surface n-popover-menu">
-                {#if src_selectedLang !== "all"}
-                  <button class="n-popover-item" onclick={() => { src_selectedLang = "all"; catalogLanguagePickerOpen = false; }}>{$_("ui_allLanguages")}</button>
-                {/if}
-                {#each src_availableLangs.filter((lang) => lang !== src_selectedLang) as lang (lang)}
-                  <button class="n-popover-item" onclick={() => { src_selectedLang = lang; catalogLanguagePickerOpen = false; }}>{lang.toUpperCase()}</button>
-                {/each}
-              </div>
-            {/if}
-          </div>
-          <div class="browseField browsePickerField browseSourceField">
-            <p class="browseFieldLabel">{$_("detail_fields_source")}</p>
-            <button class="browseSelectRow" class:is-open={catalogSourcePickerOpen} class:is-paused={!!discoverFocusedTracker} type="button" onclick={() => { if (discoverFocusedTracker) return; catalogSourcePickerOpen = !catalogSourcePickerOpen; catalogLanguagePickerOpen = false; catalogTrackingPickerOpen = false; }}>
-              <span>{discoverFocusedTracker ? $_("ui_usingTrackingCatalog") : discoverFocusedSource ? sourceNameWithoutLanguage(discoverFocusedSource) : $_("ui_allSources")}</span>
-              <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
-            </button>
-            {#if catalogSourcePickerOpen}
-              <div class="browseInlinePicker browseSourcePicker n-popover-surface n-popover-menu">
-                {#if discoverSelectedSource}
-                  <button class="n-popover-item" onclick={() => { discoverSelectedSource = ""; catalogSourcePickerOpen = false; }}>
-                    <span>{$_("ui_allSources")}</span>
-                    <span>{$_("ui_all")}</span>
-                  </button>
-                {/if}
-                {#each src_visibleSources.filter((src) => src.id !== discoverSelectedSource) as src (src.id)}
-                  <button class="n-popover-item" onclick={() => selectDiscoverSourceFilter(src)}>
-                    <span>{sourceNameWithoutLanguage(src)}</span>
-                    <span>{src.lang.toUpperCase()}</span>
-                  </button>
-                {/each}
-              </div>
-            {/if}
-          </div>
-          <div class="browseField browsePickerField browseTrackingField">
-            <p class="browseFieldLabel">{$_("home_sections_tracking")}</p>
-            <button class="browseSelectRow" class:is-open={catalogTrackingPickerOpen} type="button" onclick={() => { catalogTrackingPickerOpen = !catalogTrackingPickerOpen; catalogLanguagePickerOpen = false; catalogSourcePickerOpen = false; }}>
-              <span>{discoverFocusedTracker?.name ?? $_("common_off")}</span>
-              <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
-            </button>
-            <p class="browseFieldHint">{discoverFocusedTracker ? $_("ui_browsingThisTrackerCatalogInsteadOfExtensionSources") : $_("ui_turnOnATrackerCatalogWhenYouWant")}</p>
-            {#if catalogTrackingPickerOpen}
-              <div class="browseInlinePicker browseTrackingPicker n-popover-surface n-popover-menu">
-                {#if discoverSelectedTracker !== null}
-                  <button class="n-popover-item" onclick={() => { discoverSelectedTracker = null; catalogTrackingPickerOpen = false; }}>
-                    <span>{$_("ui_trackingOff")}</span>
-                    <span>{$_("ui_off")}</span>
-                  </button>
-                {/if}
-                {#if loadingTrackers}
-                  <button class="n-popover-item" disabled>
-                    <span>{$_("ui_loadingTracking")}</span>
-                    <span></span>
-                  </button>
-                {:else if trackingFilterOptions.length === 0}
-                  <button class="n-popover-item" disabled>
-                    <span>{$_("ui_noTrackingReady")}</span>
-                    <span></span>
-                  </button>
-                {:else}
-                  {#each trackingFilterOptions.filter((tracker) => tracker.id !== discoverSelectedTracker) as tracker (tracker.id)}
-                    <button class="n-popover-item" onclick={() => selectDiscoverTrackerFilter(tracker)}>
-                      <span>{tracker.name}</span>
-                      <span>{$_("ui_on")}</span>
-                    </button>
-                  {/each}
-                {/if}
-              </div>
-            {/if}
-          </div>
-          <button
-            class="browseToggleRow"
-            class:is-active={includeNsfwSources}
-            type="button"
-            aria-pressed={includeNsfwSources}
-            onclick={toggleIncludeNsfwSources}
-          >
-            <span>{$_("ui_includeNsfwExtensions")}</span>
-            <span class="browseSwitch" aria-hidden="true"></span>
-          </button>
-          <button
-            class="browseToggleRow"
-            class:is-active={includeInLibrary}
-            type="button"
-            aria-pressed={includeInLibrary}
-            onclick={() => (includeInLibrary = !includeInLibrary)}
-          >
-            <span>{$_("ui_includeInLibrary")}</span>
-            <span class="browseSwitch" aria-hidden="true"></span>
-          </button>
-        </section>
-
-        <section class="browseFilterSection browseGenresSection">
-          <div class="browseSectionHeader">
-            <h3 class="browseCardTitle">{$_("ui_genres")}</h3>
-          </div>
-          <div class="browseSectionBody">
-            <div class="splitSearchWrap catalogSearchWrap">
-          <svg width="12" height="12" viewBox="0 0 256 256" fill="currentColor" class="splitSearchIcon" aria-hidden="true">
-            <path d="M229.66,218.34l-50.07-50.07a88,88,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.31ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/>
-          </svg>
-          <input
-            bind:value={tag_tagFilter}
-            class="splitSearchInput"
-            placeholder={$_("ui_filterGenres")}
-          />
-          {#if tag_tagFilter}
-            <button class="splitSearchClear" title={$_("ui_clear")} onclick={() => (tag_tagFilter = "")}>x</button>
           {/if}
-            </div>
-            <div class="catalogTagList">
-          {#each tag_filteredGenres as tag (tag)}
-            <button
-              class="catalogOption"
-              class:catalogOptionActive={tag_activeTags.includes(tag)}
-              onclick={() => tagToggleTag(tag)}
-            >
-              <span>{tag}</span>
-              {#if tag_activeTags.includes(tag)}<span class="tagCheckMark material-symbols-outlined" aria-hidden="true">check</span>{/if}
-            </button>
-          {/each}
-          {#if tag_filteredGenres.length === 0}
-            <p class="splitEmpty">{$_("ui_noMatchingGenres")}</p>
-          {/if}
-            </div>
-          </div>
-        </section>
 
-      </div>
-
-      
-      <div class="splitContent">
-        {#if src_activeSource || src_activeNovelSource}
-          <div class="splitContentHeader">
-            <div class="splitSourceTitle">
-              {#if src_activeSource}
-                <img
-                  src={resolveServiceIconUrl(src_activeSource.iconUrl, { kind: "source" })}
-                  onerror={(event) => applyServiceIconFallback(event, "source")}
-                  alt=""
-                  class="splitSourceIcon"
-                  loading="lazy"
-                  decoding="async"
-                />
-                <span class="splitContentTitle">{src_activeSource.displayName}</span>
-                {#if src_activeSource.isNsfw}<span class="nsfwBadge">18+</span>{/if}
-              {:else if src_activeNovelSource}
-                {#if src_activeNovelSource.iconUrl}
-                  <img
-                    src={resolveServiceIconUrl(src_activeNovelSource.iconUrl, { kind: "extension" })}
-                    onerror={(event) => applyServiceIconFallback(event, "extension")}
-                    alt=""
-                    class="splitSourceIcon"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                {/if}
-                <span class="splitContentTitle">{src_activeNovelSource.name}</span>
-              {/if}
-              {#if src_loadingBrowse}
-                <svg width="13" height="13" viewBox="0 0 256 256" fill="currentColor" class="anim-spin" style="color:var(--text-faint)" aria-hidden="true">
-                  <path d="M232,128a104,104,0,0,1-208,0c0-41,23.81-78.36,60.66-95.27a8,8,0,0,1,6.68,14.54C60.15,61.59,40,93.27,40,128a88,88,0,0,0,176,0c0-34.73-20.15-66.41-51.34-80.73a8,8,0,0,1,6.68-14.54C208.19,49.64,232,87,232,128Z"/>
-                </svg>
-              {:else if src_activeSource && src_browseResults.length > 0}
-                <span class="splitResultCount">{src_browseResults.length} {$_("ui_results")}</span>
-              {:else if src_activeNovelSource && src_novelBrowseResults.length > 0}
-                <span class="splitResultCount">{src_novelBrowseResults.length} {$_("ui_results")}</span>
-              {/if}
-            </div>
-          </div>
-
-          <div class="sourceBrowseBar">
-            <div class="searchBar" style="flex:1">
-              <svg width="12" height="12" viewBox="0 0 256 256" fill="currentColor" class="searchIcon" aria-hidden="true">
-                <path d="M229.66,218.34l-50.07-50.07a88,88,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.31ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/>
-              </svg>
-              <input
-                bind:value={src_browseQuery}
-                class="searchInput"
-                placeholder={sourceSearchPlaceholder()}
-                onkeydown={(e) => e.key === "Enter" && srcHandleSearch()}
-              />
-              {#if src_submitted}
-                <button class="clearBtn" title={$_("ui_clearSearch")} onclick={srcClearSearch}>x</button>
-              {/if}
-            </div>
-            <button
-              class="searchBtn"
-              onclick={srcHandleSearch}
-              disabled={!src_browseQuery.trim() || src_loadingBrowse}
-            >
-              {$_("novelSources_actions_search")}
-            </button>
-          </div>
-
-          {#if src_loadingBrowse && src_browseResults.length === 0 && src_novelBrowseResults.length === 0}
-            <div class="tagGrid" onscroll={handleCatalogGridScroll}>
-              {#each Array(18) as _, i (i)}
+          {#if kw_scopeGroups.length > 0 && kw_pendingNames.length === kw_scopeGroups.length}
+            <div class="kwRow kwRowSkeleton" aria-hidden="true">
+              {#each Array(KW_ROW_COLUMNS) as _, i (i)}
                 <div class="skCard">
                   <div class="skeleton skCover"></div>
                   <div class="skeleton skTitle"></div>
                 </div>
               {/each}
             </div>
-          {:else if src_activeSource && src_browseResults.length > 0}
-            <div class="tagGrid" onscroll={handleCatalogGridScroll}>
-              {#each src_browseResults.filter(shouldShowCatalogManga) as m (m.id)}
-                <button class="n-library-card" onclick={() => openMangaDetail(m)}>
-                  <div class="card-cover-container">
-                    <div class="n-library-card__cover">
-                      <img src={resolveMangaCoverUrl(m, { context: "browse", persistence: m.inLibrary ? "persistent" : "memory", cacheGeneration: store.libraryCoverCacheGeneration })} alt={m.title} loading="lazy" decoding="async" />
-                    </div>
-                    {#if m.inLibrary}
-                      <div class="source-metric-banner" aria-label={$_("detail_status_inLibrary")}>
-                        <div class="source-metric-pill">
-                          <span class="source-metric-unread pill-only">{$_("detail_status_inLibrary")}</span>
-                        </div>
-                      </div>
-                    {/if}
-                  </div>
-                  <div class="n-library-card__info">
-                    <p class="n-library-card__title">{m.title}</p>
-                    <div class="n-library-card__meta">
-                      <span class="n-library-card__author">{m.source?.displayName ?? src_activeSource?.displayName ?? $_("ui_source")}</span>
-                      <span class="n-library-card__vol">{m.chapterCount ? $_("browse_chapterShort", { count: m.chapterCount }) : m.status ? formatWorkStatus(m.status) : ""}</span>
-                    </div>
-                  </div>
-                </button>
-              {/each}
-            </div>
-            {#if src_hasNextPage}
-              <div class="loadMoreRow">
-                <button
-                  class="showMoreBtn"
-                  disabled={src_loadingBrowse}
-                  onclick={() => src_activeSource && srcFetchBrowse(
-                    src_activeSource,
-                    src_submitted ? "SEARCH" : "POPULAR",
-                    src_submitted || undefined,
-                    src_currentPage + 1,
-                  )}
-                >
-                  {#if src_loadingBrowse}{$_("ui_loading")}{:else}{$_("ui_loadMore")}{/if}
-                </button>
-              </div>
-            {/if}
-          {:else if src_activeNovelSource && src_novelBrowseResults.length > 0}
-            <div class="tagGrid" onscroll={handleCatalogGridScroll}>
-              {#each src_novelBrowseResults as result (result.path)}
-                <button class="n-library-card" disabled={src_openingNovelPath !== null} onclick={() => srcOpenNovelDetail(result)}>
-                  <div class="n-library-card__cover">
-                    {#if result.coverUrl}
-                      <img src={resolveMangaCoverUrl(result.coverUrl, { context: "browse", persistence: "memory" })} alt={result.title} loading="lazy" decoding="async" />
-                    {:else}
-                      <div class="coverFallback">{$_("ui_book")}</div>
-                    {/if}
-                    {#if novelLibraryState && isNovelInLibrary(novelLibraryState, createNovelLibraryId(result.sourceId, result.path))}
-                      <span class="n-library-card__badge">{$_("detail_status_inLibrary")}</span>
-                    {/if}
-                  </div>
-                  <div class="n-library-card__info">
-                    <p class="n-library-card__title">{result.title}</p>
-                    <div class="n-library-card__meta">
-                      <span class="n-library-card__author">{src_activeNovelSource.name}</span>
-                      <span class="n-library-card__vol">{src_openingNovelPath === result.path ? $_("ui_opening") : src_activeNovelSource.lang.toUpperCase()}</span>
-                    </div>
-                  </div>
-                </button>
-              {/each}
-            </div>
-            {#if src_hasNextPage}
-              <div class="loadMoreRow">
-                <button
-                  class="showMoreBtn"
-                  disabled={src_loadingBrowse}
-                  onclick={() => src_activeNovelSource && srcFetchNovelBrowse(
-                    src_activeNovelSource,
-                    src_submitted ? "SEARCH" : "POPULAR",
-                    src_submitted || undefined,
-                    src_currentPage + 1,
-                  )}
-                >
-                  {#if src_loadingBrowse}{$_("ui_loading")}{:else}{$_("ui_loadMore")}{/if}
-                </button>
-              </div>
-            {/if}
-          {:else if src_browseError}
-            <NocturneState
-              layout="center"
-              tone="warning"
-              icon="warning"
-              eyebrow={$_("ui_source")}
-              title={$_("ui_couldNotLoadThisSource")}
-              body={src_browseError}
-            />
-          {:else if !src_loadingBrowse}
-            <NocturneState
-              layout="center"
-              tone="info"
-              icon="search"
-              eyebrow={$_("browse.source.searchEyebrow")}
-              title={src_submitted ? $_("browse.source.noResultsFor", { query: src_submitted }) : $_("ui_noResults")}
-              body={$_("browse.source.noResultsBody")}
-            />
           {/if}
-        {:else}
-          <section class="discoverPanel">
-            <div class="splitContentHeader discoverPanelHeader">
-              <div class="catalogHeaderCopy">
-                <span class="n-eyebrow">{$_("ui_discoverNewSeries")}</span>
-                <p class="catalogSubtitle">
-                  {#if tag_hasActiveTags}
-                    {catalogActiveSummary} {$_("ui_genresManga")}{#if tag_searchSources}{$_("ui_sourcesEnabled")}{/if}
-                  {:else if discoverFocusedTracker}
-                    {discoverFocusedTracker.name} - {catalogFeedLabel(catalogFeed)} {$_("ui_mangaCatalog")}{:else}
-                  {discoverSourceLabel} - {catalogFeedLabel(catalogFeed)} - {activeContentTypeLabel()}
-                  {/if}
-                </p>
-              </div>
-              {#if tag_hasActiveTags ? (tag_loadingLocal || tag_loadingSourceSearch) : (discoverFocusedTracker ? trackerCatalogLoading : discoverLoading)}
-                <svg width="13" height="13" viewBox="0 0 256 256" fill="currentColor" class="anim-spin" style="color:var(--text-faint)" aria-hidden="true">
-                  <path d="M232,128a104,104,0,0,1-208,0c0-41,23.81-78.36,60.66-95.27a8,8,0,0,1,6.68,14.54C60.15,61.59,40,93.27,40,128a88,88,0,0,0,176,0c0-34.73-20.15-66.41-51.34-80.73a8,8,0,0,1,6.68-14.54C208.19,49.64,232,87,232,128Z"/>
-                </svg>
-              {:else}
-                <span class="catalogCountBadge">
-                  {#if tag_hasActiveTags}
-                    {tag_totalVisible}{tag_localHasNext || tag_sourceHasMore ? "+" : ""} {$_("ui_titles")}{:else if discoverFocusedTracker}
-                    {discoverResultCount} {$_("ui_titles")}{:else}
-                    {discoverResultCount}{discoverHasNextPage ? "+" : ""} {$_("ui_titles")}{/if}
-                </span>
-              {/if}
-            </div>
 
-            {#if tag_hasActiveTags && tag_loadingLocal}
-              <div class="tagGrid" onscroll={handleCatalogGridScroll}>
-                {#each Array(18) as _, i (i)}
-                  <div class="skCard">
-                    <div class="skeleton skCover"></div>
-                    <div class="skeleton skTitle"></div>
+          {#if activeContentType === "novels"}
+            {#each kw_novelResults as { source, novels, loading, error } (source.pluginId)}
+              {#if kwShowsGroup(source.pluginId, loading, novels.length, error)}
+                {@const expanded = kw_sourceFilter === source.pluginId}
+                <section class="kwGroup">
+                  <div class="kwGroupHead">
+                    <h3><span class="kwGroupName">{source.name}</span><LangFlag lang={source.lang} /></h3>
+                    {#if !error}
+                      <span class="kwCount">{novels.length === 1 ? $_("browse_search_resultCountOne") : $_("browse_search_resultCount", { count: novels.length })}</span>
+                    {/if}
+                    {#if !error && !expanded && novels.length > KW_ROW_COLUMNS}
+                      <button class="kwSeeAll" type="button" onclick={() => selectKeywordSource(source.pluginId)}>{$_("browse_search_seeAll")}</button>
+                    {/if}
                   </div>
-                {/each}
-              </div>
-            {:else if tag_hasActiveTags && tag_mergedResults.length > 0}
-              <div class="tagGrid" onscroll={handleCatalogGridScroll}>
-                {#each tag_mergedResults.filter(shouldShowCatalogManga) as m (m.id)}
-                  <button class="n-library-card" onclick={() => openMangaDetail(m)}>
-                    <div class="card-cover-container">
-                      <div class="n-library-card__cover">
-                        <img src={resolveMangaCoverUrl(m, { context: "browse", persistence: m.inLibrary ? "persistent" : "memory", cacheGeneration: store.libraryCoverCacheGeneration })} alt={m.title} loading="lazy" decoding="async" />
-                      </div>
-                      {#if m.inLibrary}
-                        <div class="source-metric-banner" aria-label={$_("detail_status_inLibrary")}>
-                          <div class="source-metric-pill">
-                            <span class="source-metric-unread pill-only">{$_("detail_status_inLibrary")}</span>
-                          </div>
+                  {#if error}
+                    <p class="kwError"><WarningCircle size={16} aria-hidden="true" />{$_("ui_couldNotLoadThisNovelSource")}</p>
+                    <p class="kwErrorBody">{readableErrorText(error)}</p>
+                  {:else}
+                    <div
+                      class="kwRow"
+                      class:is-expanded={expanded}
+                      data-keyword-source-row={source.pluginId}
+                      data-keyword-expanded={expanded ? "" : undefined}
+                      use:railScroll
+                    >
+                      {#each novels.slice(0, (store.settings.renderLimit ?? 48)) as result (`${result.sourceId}:${result.path}`)}
+                        {@const match = kwTitleMatch(result.title)}
+                        <div class="kwCard">
+                          <button
+                            class="n-library-card"
+                            data-browse-result-key={`${result.sourceId}:${result.path}`}
+                            disabled={src_openingNovelPath !== null}
+                            onclick={() => openNovelSourceResult(source, result)}
+                            onkeydown={handleKeywordResultKeydown}
+                          >
+                            <div class="card-cover-container">
+                              <div class="n-library-card__cover">
+                                {#if result.coverUrl}
+                                  <img src={resolveMangaCoverUrl(result.coverUrl, { context: "browse", persistence: "memory" })} alt={result.title} loading="lazy" decoding="async" />
+                                {:else}
+                                  <div class="coverFallback">{$_("ui_book")}</div>
+                                {/if}
+                              </div>
+                              {#if novelLibraryState && isNovelInLibrary(novelLibraryState, createNovelLibraryId(result.sourceId, result.path))}{@render inLibraryMark()}{/if}
+                            </div>
+                            <div class="n-library-card__info">
+                              <p class="n-library-card__title">{#if match}{match.before}<mark class="kwMark">{match.hit}</mark>{match.after}{:else}{result.title}{/if}</p>
+                              <div class="n-library-card__meta">
+                                {#if src_openingNovelPath === result.path}
+                                  <span class="discoverCaption">{$_("ui_opening")}</span>
+                                {/if}
+                              </div>
+                            </div>
+                          </button>
                         </div>
-                      {/if}
+                      {/each}
                     </div>
-                    <div class="n-library-card__info">
-                      <p class="n-library-card__title">{m.title}</p>
-                      <div class="n-library-card__meta">
-                        <span class="n-library-card__author">{m.source?.displayName ?? $_("common_browse")}</span>
-                        <span class="n-library-card__vol">{m.chapterCount ? $_("browse_chapterShort", { count: m.chapterCount }) : m.status ? formatWorkStatus(m.status) : ""}</span>
-                      </div>
+                  {/if}
+                </section>
+              {/if}
+            {/each}
+          {:else}
+            {#each kw_results as { source, mangas, loading, error } (source.id)}
+              {@const visibleMangas = mangas.filter(shouldShowCatalogManga)}
+              {#if kwShowsGroup(source.id, loading, visibleMangas.length, error)}
+                {@const expanded = kw_sourceFilter === source.id}
+                <section class="kwGroup">
+                  <div class="kwGroupHead">
+                    <h3><span class="kwGroupName">{source.displayName}</span><LangFlag lang={source.lang} /></h3>
+                    {#if !error}
+                      <span class="kwCount">{visibleMangas.length === 1 ? $_("browse_search_resultCountOne") : $_("browse_search_resultCount", { count: visibleMangas.length })}</span>
+                    {/if}
+                    {#if !error && !expanded && visibleMangas.length > KW_ROW_COLUMNS}
+                      <button class="kwSeeAll" type="button" onclick={() => selectKeywordSource(source.id)}>{$_("browse_search_seeAll")}</button>
+                    {/if}
+                  </div>
+                  {#if error}
+                    <p class="kwError"><WarningCircle size={16} aria-hidden="true" />{$_("ui_couldNotLoadThisMangaSource")}</p>
+                    <p class="kwErrorBody">{readableErrorText(error)}</p>
+                  {:else}
+                    <div
+                      class="kwRow"
+                      class:is-expanded={expanded}
+                      data-keyword-source-row={source.id}
+                      data-keyword-expanded={expanded ? "" : undefined}
+                      use:railScroll
+                    >
+                      {#each visibleMangas.slice(0, (store.settings.renderLimit ?? 48)) as m (m.id)}
+                        {@const match = kwTitleMatch(m.title)}
+                        {@const caption = kwMangaCaption(m)}
+                        {@const band = kw_trackerBands.get(recommendationTitleKey(m.title, "manga"))}
+                        <div class="kwCard">
+                          <button
+                            class="n-library-card"
+                            data-browse-result-key={`${source.id}:${m.id}`}
+                            onclick={() => openKeywordMangaResult(m)}
+                            onkeydown={handleKeywordResultKeydown}
+                          >
+                            <div class="card-cover-container">
+                              <div class="n-library-card__cover">
+                                <img
+                                  src={resolveMangaCoverUrl(m, { context: "browse", persistence: m.inLibrary ? "persistent" : "memory", cacheGeneration: store.libraryCoverCacheGeneration })}
+                                  alt={m.title}
+                                  loading="lazy"
+                                  decoding="async"
+                                />
+                              </div>
+                              {#if band}{@render trackerBand(band)}{/if}
+                              {#if m.inLibrary}{@render inLibraryMark()}{/if}
+                            </div>
+                            <div class="n-library-card__info">
+                              <p class="n-library-card__title">{#if match}{match.before}<mark class="kwMark">{match.hit}</mark>{match.after}{:else}{m.title}{/if}</p>
+                              <div class="n-library-card__meta">
+                                {#if caption}
+                                  <span class="discoverCaption">{caption}</span>
+                                {/if}
+                              </div>
+                            </div>
+                          </button>
+                          {#if !m.inLibrary}
+                            <button
+                              class="kwAdd"
+                              type="button"
+                              aria-label={`${$_("ui_addToLibrary")}: ${m.title}`}
+                              title={$_("ui_addToLibrary")}
+                              disabled={kw_addingId === m.id}
+                              onclick={() => addKeywordMangaToLibrary(m)}
+                            >
+                              <Plus size={16} weight="bold" aria-hidden="true" />
+                            </button>
+                          {/if}
+                        </div>
+                      {/each}
                     </div>
-                  </button>
+                  {/if}
+                </section>
+              {/if}
+            {/each}
+          {/if}
+
+          {#if kw_pendingNames.length > 0}
+            <div class="kwPending" role="status">
+              <span class="kwPendingLine" aria-hidden="true"><i style:width={`${Math.round(kw_pendingProgress * 100)}%`}></i></span>
+              {$_("browse_search_stillSearching", {
+                sources: kw_pendingNames.length > 3 ? $_("browse_sourceCount", { count: kw_pendingNames.length }) : formatAppList(kw_pendingNames),
+              })}
+            </div>
+          {/if}
+        {/if}
+      </section>
+    {/if}
+
+  {:else if activeBrowseTab === "browse"}
+    <!-- browse-discover-v2.html: one line (Source, then what the filters hold beside the Filters button) above the
+         cover wall. The page is its own scroller: reaching its end keeps asking the sources for more. -->
+    <section class="discoverPage" aria-label={$_("browse.tabs.discover")} bind:this={discoverScroller} onscroll={handleCatalogGridScroll}>
+      <span class="discoverSrOnly">{$_("ui_discoverNewSeries")}</span>
+      <div class="dbar">
+        <div class="so discoverSourceField">
+          <button class="sortlbl" class:on={discoverSourceMenuOpen} type="button" aria-haspopup="dialog" aria-expanded={discoverSourceMenuOpen} title={$_("detail_fields_source")} onclick={toggleDiscoverSourceMenu}>
+            {#if discoverFocusedTracker}
+              {@render discoverIcon(discoverFocusedTracker.icon, "tracker")}<span>{discoverFocusedTracker.name}</span>
+            {:else if discoverFocusedSource}
+              {@render discoverIcon(discoverFocusedSource.iconUrl, activeContentType === "novels" ? "extension" : "source")}<span>{sourceNameWithoutLanguage(discoverFocusedSource)}</span>
+            {:else}
+              <span>{$_("ui_allSources")}</span>
+            {/if}
+            <CaretDown size={12} aria-hidden="true" />
+          </button>
+          {#if discoverSourceMenuOpen}
+            <!-- .spop: every source in one list; one that is still loading or did not answer cannot be picked. -->
+            <div class="ep-layer vpop spop" role="dialog" aria-label={$_("detail_fields_source")} in:popIn out:popOut>
+              <div class="ol fade" {@attach discoverListFade}>
+                <button class:on={!discoverFocusedSource && !discoverFocusedTracker} type="button" aria-pressed={!discoverFocusedSource && !discoverFocusedTracker} onclick={() => selectDiscoverSource("")}>
+                  <span class="nm"><i class="fm dot ring" aria-hidden="true"></i><span>{$_("ui_allSources")}</span></span>
+                  {#if !discoverFocusedSource && !discoverFocusedTracker}<Check size={15} aria-hidden="true" />{/if}
+                </button>
+                {#each discoverSourceChoices as source (source.id)}
+                  {@const state = discoverSourceStates[source.id]}
+                  {@const current = source.id === discoverSelectedSource && !discoverFocusedTracker}
+                  {#if !current && (state === "loading" || state === "failed")}
+                    <span class="off">
+                      <span class="nm">{@render discoverIcon(source.iconUrl, activeContentType === "novels" ? "extension" : "source")}<span>{sourceNameWithoutLanguage(source)}</span></span>
+                      <small class:err={state === "failed"}>{state === "failed" ? $_("browse.discover.sourceFailed") : $_("browse.discover.sourceLoading")}</small>
+                    </span>
+                  {:else}
+                    <button class:on={current} type="button" aria-pressed={current} onclick={() => selectDiscoverSource(source.id)}>
+                      <span class="nm">{@render discoverIcon(source.iconUrl, activeContentType === "novels" ? "extension" : "source")}<span>{sourceNameWithoutLanguage(source)}</span></span>
+                      {#if current}<Check size={15} aria-hidden="true" />{/if}
+                    </button>
+                  {/if}
                 {/each}
-                {#if tag_loadingSourceSearch}
-                  {#each Array(8) as _, i (i)}
-                    <div class="skCard">
-                      <div class="skeleton skCover"></div>
-                      <div class="skeleton skTitle"></div>
-                    </div>
+                {#if activeContentType === "manga" && trackingFilterOptions.length > 0}
+                  <div class="vsep"></div>
+                  <div class="vl">{$_("browse.discover.trackers")}</div>
+                  {#each trackingFilterOptions as tracker (tracker.id)}
+                    {@const current = discoverFocusedTracker?.id === tracker.id}
+                    <button class:on={current} type="button" aria-pressed={current} onclick={() => selectDiscoverTracker(tracker)}>
+                      <span class="nm">{@render discoverIcon(tracker.icon, "tracker")}<span>{tracker.name}</span></span>
+                      {#if current}<Check size={15} aria-hidden="true" />{/if}
+                    </button>
                   {/each}
                 {/if}
-                {#if tag_loadingMoreLocal || tag_loadingMoreSource}
-                  <div class="showMoreCell">
-                    <span class="inlineLoading">{$_("ui_loadingMore")}</span>
-                  </div>
-                {/if}
               </div>
-            {:else if tag_hasActiveTags}
-              <NocturneState
-                layout="center"
-                tone="info"
-                icon="search"
-                eyebrow={$_("browse.tabs.discover")}
-                title={$_("ui_nothingFoundForThisView")}
-                body={$_("browse.discover.noGenreResultsBody")}
-              />
-            {:else if discoverFocusedTracker && trackerCatalogResults.length > 0}
-              <div class="tagGrid" onscroll={handleCatalogGridScroll}>
-                {#each trackerCatalogResults as item (`${item.trackerId}:${item.remoteId}`)}
-                  <a class="n-library-card" href={item.trackingUrl ?? undefined} target="_blank" rel="noreferrer">
-                    <div class="n-library-card__cover">
-                      {#if item.coverUrl}
-                        <img src={resolveMangaCoverUrl(item.coverUrl, { context: "browse", persistence: "memory" })} alt={item.title} loading="lazy" decoding="async" />
-                      {:else}
-                        <div class="coverFallback">{$_("ui_manga")}</div>
-                      {/if}
-                    </div>
-                    <div class="n-library-card__info">
-                      <p class="n-library-card__title">{item.title}</p>
-                      <div class="n-library-card__meta">
-                        <span class="n-library-card__author">{discoverFocusedTracker.name}</span>
-                        <span class="n-library-card__vol">{item.publishingStatus ?? item.publishingType ?? (item.totalChapters ? `${item.totalChapters} CH` : $_("ui_reading"))}</span>
-                      </div>
-                    </div>
-                  </a>
-                {/each}
-                {#if trackerCatalogLoadingMore}
-                  <div class="showMoreCell">
-                    <span class="inlineLoading">{$_("ui_loadingMore")}</span>
-                  </div>
-                {/if}
-              </div>
-            {:else if discoverFocusedTracker && trackerCatalogError}
-              <NocturneState
-                layout="center"
-                tone="danger"
-                icon="warning"
-                eyebrow={$_("browse.discover.trackerCatalog")}
-                title={$_("ui_couldNotLoadTrackerCatalog")}
-                body={trackerCatalogError}
-              />
-            {:else if discoverFocusedTracker}
-              <NocturneState
-                layout="center"
-                tone="info"
-                icon="books"
-                eyebrow={$_("browse.discover.trackerCatalog")}
-                title={$_("ui_noReadingTitlesFound")}
-                body={$_("browse.discover.noTrackerResultsBody")}
-              />
-            {:else if discoverLoading && discoverResultCount === 0}
-              <div class="tagGrid" onscroll={handleCatalogGridScroll}>
-                {#each Array(18) as _, i (i)}
-                  <div class="skCard">
-                    <div class="skeleton skCover"></div>
-                    <div class="skeleton skTitle"></div>
-                  </div>
-                {/each}
-              </div>
-            {:else if discoverError}
-              <NocturneState
-                layout="center"
-                tone="danger"
-                icon="warning"
-                eyebrow={$_("browse.tabs.discover")}
-                title={$_("ui_couldNotLoadDiscover")}
-                body={discoverError}
-              />
-            {:else if activeContentType === "novels" && discoverNovelResults.length > 0}
-              <div class="tagGrid" onscroll={handleCatalogGridScroll}>
-                {#each discoverNovelResults as result (`${result.sourceId}:${result.path}`)}
-                  <button class="n-library-card" disabled={src_openingNovelPath !== null} onclick={() => srcOpenNovelDetail(result)}>
-                    <div class="card-cover-container">
-                      <div class="n-library-card__cover">
-                        {#if result.coverUrl}
-                          <img src={resolveMangaCoverUrl(result.coverUrl, { context: "browse", persistence: "memory" })} alt={result.title} loading="lazy" decoding="async" />
-                        {:else}
-                          <div class="coverFallback">{$_("ui_book")}</div>
+            </div>
+          {/if}
+        </div>
+        <button class="dsum" type="button" title={$_("ui_filters")} onclick={toggleDiscoverFilters}><b>{discoverSummary.lead}</b>{#each discoverSummary.parts as part (part)}{" · "}{part}{/each}{#if discoverSummary.neg}{" · "}<span class="neg">{discoverSummary.neg}</span>{/if}{#if discoverSummary.grouped}{" · "}{discoverSummary.grouped}{/if}</button>
+        <div class="fw discoverFiltersField">
+          <button class="ib" class:on={discoverFiltersOpen} class:act={discoverDirty} type="button" aria-haspopup="dialog" aria-expanded={discoverFiltersOpen} aria-label={$_("ui_filters")} title={$_("ui_filters")} onclick={toggleDiscoverFilters}>
+            <Funnel size={17} weight={discoverFiltersOpen ? "fill" : "regular"} aria-hidden="true" />
+          </button>
+          {#if discoverFiltersOpen}
+            <!-- .fpop: the Library's Filters window; Language and Genres open inside it, Back returns. -->
+            <div class="ep-layer vpop fpop" role="dialog" aria-label={$_("ui_filters")} in:popIn out:popOut>
+              {#if discoverFiltersView === "lang"}
+                <div class="vl vh">
+                  <button class="bk" type="button" aria-label={$_("ui_back")} title={$_("ui_back")} onclick={() => showDiscoverFiltersView("main")}><CaretLeft size={14} aria-hidden="true" /></button>
+                  <span>{$_("sources_table_language")}</span>
+                </div>
+                <div class="fl gl fade" {@attach discoverListFade}>
+                  {#each ["all", ...src_availableLangs] as lang (lang)}
+                    <button class:on={src_selectedLang === lang} type="button" aria-pressed={src_selectedLang === lang} onclick={() => pickDiscoverLanguage(lang)}>
+                      <span class="fll">{discoverLanguageLabel(lang)}</span>
+                      {#if src_selectedLang === lang}<Check size={15} aria-hidden="true" />{/if}
+                    </button>
+                  {/each}
+                </div>
+              {:else if discoverFiltersView === "genres" && activeContentType === "manga"}
+                <div class="vl vh">
+                  <button class="bk" type="button" aria-label={$_("ui_back")} title={$_("ui_back")} onclick={() => showDiscoverFiltersView("main")}><CaretLeft size={14} aria-hidden="true" /></button>
+                  <span>{$_("ui_genres")}</span>
+                  <em>{discoverGenresHead}</em>
+                  {#if tag_hasActiveTags}<button class="r" type="button" onclick={clearDiscoverGenres}>{$_("ui_clear")}</button>{/if}
+                </div>
+                <label class="field">
+                  <MagnifyingGlass size={13} aria-hidden="true" />
+                  <input type="text" bind:value={tag_tagFilter} placeholder={$_("browse.discover.findGenre")} aria-label={$_("browse.discover.findGenre")} spellcheck="false" autocomplete="off" />
+                </label>
+                <div class="fl gl fade" {@attach discoverListFade}>
+                  {#each tag_filteredGenres as tag (tag)}
+                    {@const label = discoverGenreLabel(tag)}
+                    {@const included = tag_activeTags.includes(tag)}
+                    {@const excluded = tag_excludedTags.includes(tag)}
+                    <button
+                      class:on={included}
+                      class:ex={excluded}
+                      type="button"
+                      aria-label={included ? $_("browse.discover.genreIncluded", { genre: label }) : excluded ? $_("browse.discover.genreExcluded", { genre: label }) : label}
+                      aria-pressed={included || excluded}
+                      data-genre-state={included ? "include" : excluded ? "exclude" : "none"}
+                      onclick={() => cycleDiscoverGenre(tag)}
+                    >
+                      <i class="fm gx" aria-hidden="true">
+                        {#if included}
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                        {:else if excluded}
+                          <s></s>
                         {/if}
-                      </div>
-                      {#if novelLibraryState && isNovelInLibrary(novelLibraryState, createNovelLibraryId(result.sourceId, result.path))}
-                        <div class="source-metric-banner" aria-label={$_("detail_status_inLibrary")}>
-                          <div class="source-metric-pill">
-                            <span class="source-metric-unread pill-only">{$_("detail_status_inLibrary")}</span>
-                          </div>
-                        </div>
-                      {/if}
-                    </div>
-                    <div class="n-library-card__info">
-                      <p class="n-library-card__title">{result.title}</p>
-                      <div class="n-library-card__meta">
-                        <span class="n-library-card__author">{discoverFocusedSource?.name ?? $_("browse.tabs.discover")}</span>
-                        <span class="n-library-card__vol">{src_openingNovelPath === result.path ? $_("ui_opening") : $_("ui_novel")}</span>
-                      </div>
-                    </div>
+                      </i>
+                      <span class="fll">{label}</span>
+                    </button>
+                  {:else}
+                    <span class="none">{$_("browse.discover.noGenreMatch", { query: tag_tagFilter.trim() })}</span>
+                  {/each}
+                </div>
+                <div class="gft">
+                  <span class="lb">{$_("browse.discover.match")}</span>
+                  <SegmentTrack
+                    className="dtrk"
+                    variant="underline"
+                    options={discoverGenreMatchOptions}
+                    value={tag_tagMode}
+                    ariaLabel={$_("browse.discover.matchMode")}
+                    onchange={(id) => {
+                      const mode: TagMode = id === "OR" ? "OR" : "AND";
+                      tag_tagMode = mode;
+                      genreMode = mode;
+                    }}
+                  />
+                  <span class="hint">{$_("browse.discover.excludeHint")}</span>
+                </div>
+              {:else}
+                <div class="vl vh">
+                  <span>{activeContentType === "manga" ? $_("browse.discover.sort") : $_("ui_filters")}</span>
+                  {#if discoverDirty}<button class="r" type="button" onclick={resetDiscoverFilters}>{$_("ui_reset")}</button>{/if}
+                </div>
+                {#if activeContentType === "manga"}
+                  <SegmentTrack
+                    className="dtrk"
+                    variant="underline"
+                    options={discoverSortOptions}
+                    value={discoverFeedSort}
+                    ariaLabel={$_("browse.discover.sort")}
+                    onchange={(id) => (catalogFeed = id === "latest" ? "latest" : "popular")}
+                  />
+                  <div class="vsep"></div>
+                {/if}
+                <button class="vrow" type="button" onclick={() => showDiscoverFiltersView("lang")}>
+                  <span>{$_("sources_table_language")}</span>
+                  <span class="vsel"><span>{discoverLanguageLabel(src_selectedLang)}</span><CaretRight size={14} aria-hidden="true" /></span>
+                </button>
+                {#if activeContentType === "manga"}
+                  <button class="vrow" type="button" onclick={() => showDiscoverFiltersView("genres")}>
+                    <span>{$_("ui_genres")}</span>
+                    <span class="vsel">
+                      <span>
+                        {#if discoverGenresValue.included || discoverGenresValue.excluded}
+                          {discoverGenresValue.included}{#if discoverGenresValue.included && discoverGenresValue.excluded}{" · "}{/if}{#if discoverGenresValue.excluded}<span class="neg">{$_("browse.discover.genresNot", { genre: discoverGenresValue.excluded })}</span>{/if}
+                        {:else}
+                          {$_("browse.discover.genresAny")}
+                        {/if}
+                      </span>
+                      <CaretRight size={14} aria-hidden="true" />
+                    </span>
                   </button>
-                {/each}
-                {#if discoverLoadingMore}
-                  <div class="showMoreCell">
-                    <span class="inlineLoading">{$_("ui_loadingMore")}</span>
+                {/if}
+                {#if activeContentType === "manga" || (!discoverFocusedSource && !discoverFocusedTracker)}
+                  <div class="vsep"></div>
+                {/if}
+                {#if !discoverFocusedSource && !discoverFocusedTracker}
+                  <div class="vrow">
+                    <span>{$_("browse.discover.groupBySource")}</span>
+                    <Switch checked={discoverGroupBySource} label={$_("browse.discover.groupBySource")} onchange={(value) => (discoverGroupBySource = value)} />
                   </div>
                 {/if}
-              </div>
-            {:else if activeContentType === "manga" && discoverMangaResults.length > 0}
-              <div class="tagGrid" onscroll={handleCatalogGridScroll}>
-                {#each discoverMangaResults.filter(shouldShowCatalogManga) as m (m.id)}
-                  <button class="n-library-card" onclick={() => openMangaDetail(m)}>
-                    <div class="card-cover-container">
-                      <div class="n-library-card__cover">
-                        <img src={resolveMangaCoverUrl(m, { context: "browse", persistence: m.inLibrary ? "persistent" : "memory", cacheGeneration: store.libraryCoverCacheGeneration })} alt={m.title} loading="lazy" decoding="async" />
-                      </div>
-                      {#if m.inLibrary}
-                        <div class="source-metric-banner" aria-label={$_("detail_status_inLibrary")}>
-                          <div class="source-metric-pill">
-                            <span class="source-metric-unread pill-only">{$_("detail_status_inLibrary")}</span>
-                          </div>
-                        </div>
-                      {/if}
-                    </div>
-                    <div class="n-library-card__info">
-                      <p class="n-library-card__title">{m.title}</p>
-                      <div class="n-library-card__meta">
-                        <span class="n-library-card__author">{m.source?.displayName ?? $_("browse_tabs_discover")}</span>
-                        <span class="n-library-card__vol">{m.chapterCount ? $_("browse_chapterShort", { count: m.chapterCount }) : m.status ? formatWorkStatus(m.status) : ""}</span>
-                      </div>
-                    </div>
-                  </button>
-                {/each}
-                {#if discoverLoadingMore}
-                  <div class="showMoreCell">
-                    <span class="inlineLoading">{$_("ui_loadingMore")}</span>
+                {#if activeContentType === "manga"}
+                  <div class="vrow">
+                    <span>{$_("browse.discover.scoresOnCovers")}</span>
+                    <Switch checked={discoverShowScores} label={$_("browse.discover.scoresOnCovers")} onchange={(value) => (discoverShowScores = value)} />
                   </div>
                 {/if}
-              </div>
-            {:else}
-              <NocturneState
-                layout="center"
-                tone="info"
-                icon="search"
-                eyebrow={$_("browse.tabs.discover")}
-                title={$_("ui_nothingFoundForThisView")}
-                body={$_("browse.discover.noResultsBody")}
-              />
-            {/if}
-          </section>
-        {/if}
+              {/if}
+            </div>
+          {/if}
+        </div>
       </div>
-    </div>
-    </div>
-    </div>
 
+      {#if tag_hasActiveTags && tag_loadingLocal}
+        {@render discoverSkeleton(18)}
+      {:else if tag_hasActiveTags && tag_mergedResults.length > 0}
+        <div class="dgrid dmix">
+          {#each tag_mergedResults.filter(shouldShowCatalogManga) as m (m.id)}
+            {@render discoverMangaTile(m, false)}
+          {/each}
+          {#if tag_loadingSourceSearch}
+            {#each Array(8) as _, i (i)}
+              <div class="skCard"><div class="skeleton skCover"></div><div class="skeleton skTitle"></div></div>
+            {/each}
+          {/if}
+        </div>
+      {:else if tag_hasActiveTags}
+        {@render discoverState("search_off", $_("ui_nothingFoundForThisView"), $_("browse.discover.noGenreResultsBody"))}
+      {:else if discoverFocusedTracker && trackerCatalogResults.length > 0}
+        <div class="dgrid dmix">
+          {#each trackerCatalogResults as item (`${item.trackerId}:${item.remoteId}`)}
+            {@const band = discoverShowScores ? trackerBandFromTrackSearch(item, trackingFilterOptions) : null}
+            <div class="kwCard">
+              <a class="n-library-card" href={item.trackingUrl ?? undefined} target="_blank" rel="noreferrer">
+                <div class="card-cover-container">
+                  <div class="n-library-card__cover">
+                    {#if item.coverUrl}
+                      <img src={resolveMangaCoverUrl(item.coverUrl, { context: "browse", persistence: "memory" })} alt={item.title} loading="lazy" decoding="async" />
+                    {:else}
+                      <div class="coverFallback">{$_("ui_manga")}</div>
+                    {/if}
+                  </div>
+                  {#if band}{@render trackerBand(band)}{/if}
+                </div>
+                <div class="n-library-card__info">
+                  <p class="n-library-card__title">{item.title}</p>
+                  <div class="n-library-card__meta">
+                    <span class="discoverCaption">{(item.publishingStatus && formatWorkStatus(item.publishingStatus)) || (item.publishingType ?? (item.totalChapters ? $_("browse_chapterShort", { count: item.totalChapters }) : discoverFocusedTracker.name))}</span>
+                  </div>
+                </div>
+              </a>
+            </div>
+          {/each}
+        </div>
+      {:else if discoverFocusedTracker && trackerCatalogLoading}
+        {@render discoverSkeleton(18)}
+      {:else if discoverFocusedTracker && trackerCatalogError}
+        {@render discoverState("error", $_("ui_couldNotLoadTrackerCatalog"), trackerCatalogError)}
+      {:else if discoverFocusedTracker}
+        {@render discoverState("search_off", $_("ui_noReadingTitlesFound"), $_("browse.discover.noTrackerResultsBody"))}
+      {:else if discoverLoading && discoverMangaResults.length + discoverNovelResults.length === 0}
+        {@render discoverSkeleton(18)}
+      {:else if discoverError}
+        {@render discoverState("error", $_("ui_couldNotLoadDiscover"), discoverError)}
+      {:else if discoverGroupedView && discoverHasGroups}
+        {#each discoverFeedSources as source (source.id)}
+          {@const novels = activeContentType === "novels" ? (discoverGroupNovels[source.id] ?? []) : []}
+          {@const manga = activeContentType === "manga" ? (discoverGroupManga[source.id] ?? []).filter(shouldShowCatalogManga) : []}
+          {#if novels.length + manga.length > 0}
+            <!-- .ds: a source's row; See all opens it as the page's source. -->
+            <section class="ds" aria-label={sourceNameWithoutLanguage(source)}>
+              <div class="dh">
+                {@render discoverIcon(source.iconUrl, activeContentType === "novels" ? "extension" : "source")}
+                <h3>{sourceNameWithoutLanguage(source)}</h3>
+                <button class="r" type="button" onclick={() => selectDiscoverSource(source.id)}>{$_("browse_search_seeAll")}<CaretRight size={13} aria-hidden="true" /></button>
+              </div>
+              <div class="drow" {@attach discoverFold}>
+                {#each novels as result (discoverWorkKey(result))}
+                  {@render discoverNovelTile(result, false)}
+                {/each}
+                {#each manga as m (m.id)}
+                  {@render discoverMangaTile(m, false)}
+                {/each}
+              </div>
+            </section>
+          {/if}
+        {/each}
+      {:else if !discoverGroupedView && activeContentType === "novels" && discoverNovelResults.length > 0}
+        <div class="dgrid dmix">
+          {#each discoverNovelResults as result (discoverWorkKey(result))}
+            {@render discoverNovelTile(result, !discoverFocusedSource)}
+          {/each}
+        </div>
+      {:else if !discoverGroupedView && activeContentType === "manga" && discoverMangaResults.length > 0}
+        <div class="dgrid dmix">
+          {#each discoverMangaResults.filter(shouldShowCatalogManga) as m (m.id)}
+            {@render discoverMangaTile(m, !discoverFocusedSource)}
+          {/each}
+        </div>
+      {:else if activeContentType === "manga" && setupState && setupState.kind !== "ready"}
+        <!-- An empty grid while the server is away is not "nothing found": say what Search says. -->
+        <div class="dstate">
+          <SetupStatusCard
+            state={setupState}
+            surface="search"
+            onAddManually={openRepoManagerFlow}
+            onOpenExtensions={() => selectBrowseTab("source")}
+            onRetry={refreshSetupState}
+          />
+        </div>
+      {:else if sourceGap}
+        {@render sourceGapState()}
+      {:else}
+        {@render discoverState("search_off", $_("ui_nothingFoundForThisView"), $_("browse.discover.noResultsBody"))}
+      {/if}
+
+      {#if discoverNote}
+        <div class="dnote" role="status">
+          <span class="kwPendingLine" aria-hidden="true"><i style:width={`${Math.round(discoverNote.progress * 100)}%`}></i></span>
+          {discoverNote.text}
+        </div>
+      {/if}
+    </section>
   {:else if activeBrowseTab === "source"}
-    <div class="browseShell">
+    <div class="browseShell browseShell--sources">
       <SourcesView contentType={activeContentType} topbarSearch={searchQuery} />
     </div>
   {/if}
@@ -8269,7 +9743,26 @@
       profile={searchRecommendationResult.profile}
       items={searchRecommendationItems}
       contentType={activeContentType}
+      activity={tasteActivity}
+      seeds={searchRecommendationResult.seeds}
+      source={searchTasteSourceLine}
+      analyzing={searchAnalysisRequested}
+      onAnalyze={analyzeLibraryFromBrowse}
       onClose={() => isInsightsOpen = false}
+    />
+  {/if}
+  {#if quickPreviewManga}
+    <BrowseQuickPreviewModal
+      manga={quickPreviewManga}
+      busy={quickPreviewBusy}
+      onClose={() => (quickPreviewManga = null)}
+      onSetInLibrary={setQuickPreviewInLibrary}
+      onRead={readQuickPreview}
+      onOpenDetails={(options) => {
+        const manga = quickPreviewManga;
+        quickPreviewManga = null;
+        if (manga) openMangaDetail(manga, options);
+      }}
     />
   {/if}
 </div>
@@ -8283,8 +9776,8 @@
     animation: fadeIn 0.14s ease both;
     padding-top: var(--component-browse-root-padding-top);
   }
+  /* On the page, Layout keeps the legacy topbar hidden (ShellTitleBar owns the window chrome). */
   .root :global(.browse-topbar) {
-    display: grid;
     grid-template-columns: var(--component-browse-root-browse-topbar-grid-template-columns);
     align-items: center;
     gap: var(--component-browse-root-browse-topbar-gap);
@@ -8298,6 +9791,7 @@
   }
   .root.root--embedded { padding-top: 0; }
   .root.root--embedded :global(.browse-topbar) {
+    display: grid;
     position: relative;
     inset: auto;
     width: 100%;
@@ -8329,6 +9823,14 @@
     flex-shrink: 0;
     border-bottom: var(--component-browse-browsesubtabs-border-bottom);
   }
+  .browseSubtabsSpacer {
+    flex: 1 1 auto;
+  }
+  .browseKindInline {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-3);
+  }
   .browseSubtab {
     background: none;
     border: none;
@@ -8350,13 +9852,132 @@
     padding-bottom: var(--component-browse-browsesubtabactive-padding-bottom);
     border-bottom: var(--component-browse-browsesubtabactive-border-bottom);
   }
-  .setup-banner {
-    width: 100%;
-    padding: var(--component-browse-setup-banner-padding);
+  /* The title row carries the page's local search at its right end (kit .bhead .r); the tab line spans both columns,
+     so nothing but tabs sits on it. On Sources the tab line is SourcesView's, 12px under the title like this one. */
+  .browseHeader {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 24px;
+    row-gap: 12px;
+    flex-shrink: 0;
+    padding: 32px var(--browse-gutter) 0;
+    color: var(--ep-ink-1);
   }
-  .setup-banner :global(.n-state) {
-    max-width: var(--component-browse-setup-banner-n-state-max-width);
-    margin: 0;
+  .browseHeader.browseHeaderSource { padding-bottom: 12px; }
+  .browseKindSwitch { grid-column: 1; grid-row: 1; align-items: baseline; gap: var(--sp-4); }
+  .browseKindButton {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-3);
+    font-family: var(--ep-font-ui);
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 30px;
+    letter-spacing: -0.022em;
+    transition: color 120ms var(--ep-ease-out);
+  }
+  .browseKindButton:hover,
+  .browseKindButton.is-active { color: var(--ep-ink-1); }
+  .browseKindButton:focus-visible,
+  .browseHeaderTab:focus-visible {
+    outline: 2px solid var(--ep-accent);
+    outline-offset: 4px;
+  }
+  .browseTabRow.browseSubtabs {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-5);
+    min-width: 0;
+    position: relative;
+    height: 26px;
+    padding: 0;
+    border-bottom: 0;
+  }
+  /* The hairline sits inside the 26px row (browse.html .tabs) so the active underline covers it. */
+  .browseTabRow.browseSubtabs::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background: var(--ep-line);
+    pointer-events: none;
+  }
+  .browseTabs { display: flex; align-self: stretch; align-items: stretch; gap: 22px; }
+  .browseHeaderTab {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    min-height: 100%;
+    padding: 0 0 8px;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-3);
+    font-family: var(--ep-font-ui);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    letter-spacing: 0;
+    transition: color 120ms var(--ep-ease-out);
+  }
+  .browseHeaderTab:hover,
+  .browseHeaderTab.is-active { color: var(--ep-ink-1); }
+  .browseHeaderTab.is-active::after {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 2px;
+    background: var(--ep-accent);
+    content: "";
+  }
+  /* The window's search, one size down (Sidebar .ep-side__search): the same hairline, glyph and inks. */
+  .browseHeaderSearch {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: min(260px, 36vw);
+    min-width: 0;
+    height: 28px;
+    box-shadow: var(--ep-field-line);
+    color: var(--ep-ink-3);
+    transition: box-shadow 140ms var(--ep-ease-out);
+  }
+  .browseHeaderSearch:focus-within { box-shadow: var(--ep-field-line-focus); color: var(--ep-ink-1); }
+  .browseHeaderSearch > :global(svg) { flex: none; }
+  .browseHeaderSearch input {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-ui);
+    font-size: 12.5px;
+  }
+  .browseHeaderSearch input::placeholder { color: var(--ep-ink-3); }
+  .browseHeaderSearchClear {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    margin-right: -4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-3);
+    transition: color 150ms var(--ep-ease-out);
+  }
+  .browseHeaderSearchClear:hover,
+  .browseHeaderSearchClear:focus-visible { color: var(--ep-ink-1); }
+  @container canvas (width < 900px) {
+    .browseHeaderSearch { width: min(240px, 32vw); }
   }
   .catalogSidebar {
     width: var(--component-browse-catalogsidebar-width);
@@ -8456,62 +10077,35 @@
     box-shadow: var(--component-browse-searchbtn-disabled-box-shadow);
   }
   .searchLanding {
+    position: relative;
     flex: 1;
     min-height: 0;
     container-type: size;
     overflow-y: auto;
     padding: var(--component-browse-searchlanding-padding);
     background: var(--component-browse-searchlanding-background);
-    scrollbar-width: thin;
+    scrollbar-width: none;
     scrollbar-color: var(--component-browse-searchlanding-scrollbar-color);
   }
-  .searchCanvas {
-    --search-card-width: clamp(124px, 13.2vw, 180px);
-    --search-card-gap: clamp(15px, 0.95vw, 17px);
-    --search-rail-width: calc((var(--search-card-width) * 7) + (var(--search-card-gap) * 6));
-    --search-panel-width: clamp(286px, 18vw, 328px);
-    display: grid;
-    grid-template-columns: minmax(0, var(--search-rail-width)) minmax(var(--search-panel-width), 1fr);
-    gap: var(--component-browse-searchcanvas-gap);
-    align-items: start;
-    justify-content: start;
-  }
+  .searchLanding::-webkit-scrollbar { display: none; }
   .searchMainColumn {
     min-width: 0;
     width: 100%;
     max-width: 100%;
     display: flex;
     flex-direction: column;
-    gap: var(--component-browse-searchmaincolumn-gap);
+    gap: 0;
   }
-  .searchHeroCopy {
-    display: flex;
-    flex-direction: column;
-    gap: var(--component-browse-searchherocopy-gap);
-    min-width: 0;
-    max-width: var(--component-browse-searchherocopy-max-width);
-    margin-bottom: var(--component-browse-searchherocopy-margin-bottom);
-  }
-  .searchHeroCopy h2,
   .searchRecommendationHeader h3 {
     margin: 0;
     color: var(--component-browse-searchherocopy-searchrecommendationheader-color);
-    font-weight: 760;
-    letter-spacing: 0;
+    font-weight: 600;
+    letter-spacing: -0.01em;
   }
-  .searchHeroCopy h2 {
-    font-size: var(--component-browse-searchherocopy-font-size);
-    line-height: 1.08;
-  }
-  .searchHeroCopy p,
   .searchRecommendationHeader p {
     margin: 0;
     color: var(--component-browse-searchherocopy-searchrecommendationheader-color-2);
     line-height: 1.45;
-  }
-  .searchHeroCopy p {
-    font-size: var(--component-browse-searchherocopy-font-size-2);
-    max-width: var(--component-browse-searchherocopy-max-width-2);
   }
   .searchRecommendationSection {
     min-width: 0;
@@ -8523,20 +10117,24 @@
   .searchRecommendationHeader {
     display: flex;
     justify-content: space-between;
+    align-items: baseline;
     gap: var(--component-browse-searchrecommendationheader-gap);
     margin-bottom: var(--component-browse-searchrecommendationheader-margin-bottom);
-    width: min(100%, var(--search-rail-width));
+    width: 100%;
     min-width: 0;
   }
-  .searchRecommendationHeader > div {
-    display: grid;
-    grid-template-columns: var(--component-browse-searchrecommendationheader-grid-template-columns);
-    column-gap: var(--component-browse-searchrecommendationheader-column-gap);
-    align-items: center;
+  .searchRecommendationHeader > div:first-child {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    min-width: 0;
+    padding: 0;
   }
+  .searchRecommendationHeader > div:first-child h3 { flex: none; }
+  .searchRecommendationHeader > div:first-child p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .searchRecommendationHeader h3 {
     font-size: var(--component-browse-searchrecommendationheader-font-size);
-    line-height: 1.1;
+    line-height: 20px;
   }
   .searchRecommendationHeader p {
     grid-column: 2;
@@ -8571,52 +10169,28 @@
   .searchRailControls button:active {
     transform: translateY(0);
   }
-  .searchRailControls .material-symbols-outlined {
-    font-size: var(--component-browse-searchrailcontrols-material-symbols-outlined-font-size);
-  }
-  .searchSectionIcon {
-    color: var(--component-browse-searchsectionicon-color);
-    font-size: var(--component-browse-searchsectionicon-font-size);
-  }
-  .searchTastePills span {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--component-browse-searchtastepills-min-height);
-    padding: var(--component-browse-searchtastepills-padding);
-    border: var(--component-browse-searchtastepills-border);
-    border-radius: var(--component-browse-searchtastepills-border-radius);
-    background: var(--component-browse-searchtastepills-background);
-    color: var(--component-browse-searchtastepills-color);
-    font-family: var(--font-ui);
-    font-size: var(--component-browse-searchtastepills-font-size);
-    font-weight: 780;
-    letter-spacing: var(--component-browse-searchtastepills-letter-spacing);
-    text-transform: none;
-  }
   .searchRecommendationRow {
     display: flex;
-    gap: var(--search-card-gap);
-    width: min(100%, var(--search-rail-width));
+    gap: 20px;
+    width: 100%;
     max-width: 100%;
     box-sizing: border-box;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scroll-padding-inline: var(--component-browse-searchrecommendationrow-scroll-padding-inline);
-    padding: var(--component-browse-searchrecommendationrow-padding);
-    scrollbar-width: thin;
+    padding: 0;
+    scrollbar-width: none;
     scrollbar-color: var(--component-browse-searchrecommendationrow-scrollbar-color);
   }
-  .searchRecommendationRow[data-search-row],
-  .sourceRow[data-keyword-source-row] {
+  .searchRecommendationRow::-webkit-scrollbar { display: none; }
+  .searchRecommendationRow[data-search-row] {
     cursor: grab;
   }
-  .searchRecommendationRow[data-rail-dragging],
-  .sourceRow[data-rail-dragging] {
+  .searchRecommendationRow:global([data-rail-dragging]) {
     cursor: grabbing;
     user-select: none;
   }
-  .searchRecommendationRow[data-rail-dragging] :global(*),
-  .sourceRow[data-rail-dragging] :global(*) {
+  .searchRecommendationRow:global([data-rail-dragging]) :global(*) {
     cursor: grabbing;
   }
   .searchRecommendationRow::-webkit-scrollbar {
@@ -8634,26 +10208,36 @@
     width: var(--component-browse-searchrecommendationrow-n-library-card-width);
     height: var(--component-browse-searchrecommendationrow-n-library-card-height);
     min-width: 0;
+    padding: 0;
   }
   .searchRecommendationRow .n-library-card__cover {
     flex: 0 0 auto;
+    width: 100%;
     aspect-ratio: var(--component-browse-searchrecommendationrow-n-library-card-cover-aspect-ratio);
+    border: 0;
+    border-radius: var(--ep-radius-cover);
+    box-shadow: var(--ep-shadow-cover);
   }
   .searchRecommendationRow .n-library-card__info {
     flex: var(--component-browse-searchrecommendationrow-n-library-card-info-flex);
+    margin-top: 9px;
+    gap: 2px;
     overflow: hidden;
   }
   .searchRecommendationRow .n-library-card__title {
     min-height: var(--component-browse-searchrecommendationrow-n-library-card-title-min-height);
     max-height: var(--component-browse-searchrecommendationrow-n-library-card-title-max-height);
-    line-height: 1.16;
-    overflow-wrap: anywhere;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .searchRecommendationRow .n-library-card__meta {
     min-width: 0;
   }
-  .searchRecommendationRow .n-library-card__author,
-  .searchRecommendationRow .n-library-card__vol {
+  .searchRecommendationRow .n-library-card__author {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -8696,287 +10280,6 @@
     line-height: 1.15;
     text-align: left;
   }
-  .searchInsightPanel {
-    position: sticky;
-    top: var(--component-browse-searchinsightpanel-top);
-    display: flex;
-    flex-direction: column;
-    gap: var(--component-browse-searchinsightpanel-gap);
-    justify-self: center;
-    width: var(--search-panel-width);
-    min-width: 0;
-    height: var(--component-browse-searchinsightpanel-max-height);
-    max-height: var(--component-browse-searchinsightpanel-max-height);
-  }
-  .searchTasteCard {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    height: 100%;
-  }
-  .searchInsightCard {
-    min-width: 0;
-    box-sizing: border-box;
-    padding: var(--component-browse-searchinsightcard-padding);
-    border: var(--component-browse-searchinsightcard-border);
-    border-radius: var(--component-browse-searchinsightcard-border-radius);
-    background: var(--component-browse-searchinsightcard-background);
-    box-shadow: var(--component-browse-searchinsightcard-box-shadow);
-    font-family: var(--font-sans);
-    -webkit-font-smoothing: auto;
-    text-rendering: optimizeLegibility;
-    font-synthesis: none;
-  }
-  .searchPanelTitle,
-  .searchDiversityHeader,
-  .searchDiversityLabels {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--component-browse-searchpaneltitle-searchdiversityheader-searchdiversitylabels-gap);
-    font-family: var(--font-sans);
-  }
-  .searchPanelTitle {
-    color: var(--component-browse-searchpaneltitle-color);
-    font-size: var(--component-browse-searchpaneltitle-font-size);
-    font-weight: 700;
-    letter-spacing: var(--component-browse-searchpaneltitle-letter-spacing);
-    text-transform: none;
-  }
-  .searchPanelTitle .material-symbols-outlined {
-    font-size: var(--component-browse-searchpaneltitle-material-symbols-outlined-font-size);
-    color: var(--component-browse-searchpaneltitle-material-symbols-outlined-color);
-  }
-  .searchPanelLabel {
-    margin: var(--component-browse-searchpanellabel-margin);
-    color: var(--component-browse-searchpanellabel-color);
-    font-size: var(--component-browse-searchpanellabel-font-size);
-    font-weight: 680;
-  }
-  .searchTastePills {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--component-browse-searchtastepills-gap);
-    margin-top: var(--component-browse-searchtastepills-margin-top);
-    padding-bottom: var(--component-browse-searchtastepills-padding-bottom);
-  }
-  .searchTastePills span {
-    min-width: 0;
-    max-width: 100%;
-    min-height: auto;
-    padding: var(--component-browse-searchtastepills-padding-2);
-    border: 0;
-    border-left: var(--component-browse-searchtastepills-border-left);
-    border-radius: var(--component-browse-searchtastepills-radius-flat);
-    background: transparent;
-    color: var(--component-browse-searchtastepills-color-2);
-    font-family: var(--font-sans);
-    font-size: var(--component-browse-searchtastepills-font-size-2);
-    font-weight: 700;
-    letter-spacing: var(--component-browse-searchtastepills-letter-spacing-2);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .searchKnownToggle {
-    display: flex;
-    flex-direction: column;
-    gap: var(--component-browse-searchknowntoggle-gap);
-    margin-top: var(--component-browse-searchknowntoggle-margin-top);
-    padding-top: var(--component-browse-searchknowntoggle-padding-top);
-    border-top: var(--component-browse-searchknowntoggle-border-top);
-  }
-  .searchPanelToggle {
-    min-height: var(--component-browse-searchpaneltoggle-min-height);
-    padding: 0;
-    border: 0;
-    border-radius: var(--component-browse-searchpaneltoggle-radius-flat);
-    background: transparent;
-    font-family: var(--font-sans);
-  }
-  .searchPanelToggle span:first-child {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .searchKnownToggle p {
-    margin: 0;
-    color: var(--component-browse-searchknowntoggle-color);
-    font-family: var(--font-sans);
-    font-size: var(--component-browse-searchknowntoggle-font-size);
-    line-height: 1.4;
-  }
-  .searchDiversity,
-  .searchInsights {
-    display: flex;
-    flex-direction: column;
-    gap: var(--component-browse-searchdiversity-searchinsights-gap);
-    margin-top: var(--component-browse-searchdiversity-searchinsights-margin-top);
-    padding-top: var(--component-browse-searchdiversity-searchinsights-padding-top);
-    border-top: var(--component-browse-searchdiversity-searchinsights-border-top);
-  }
-  .searchDiversityHeader span {
-    color: var(--component-browse-searchdiversityheader-color);
-    font-size: var(--component-browse-searchdiversityheader-font-size);
-    font-weight: 700;
-  }
-  .searchDiversityTrack {
-    position: relative;
-    height: var(--component-browse-searchdiversitytrack-height);
-    border-radius: var(--component-browse-searchdiversitytrack-radius-flat);
-    background: var(--component-browse-searchdiversitytrack-background);
-  }
-  .searchDiversityTrack span {
-    display: block;
-    height: 100%;
-    border-radius: var(--component-browse-searchdiversitytrack-radius-flat);
-    background: var(--component-browse-searchdiversitytrack-background-2);
-  }
-  .searchDiversityTrack i {
-    position: absolute;
-    top: 50%;
-    width: var(--component-browse-searchdiversitytrack-width);
-    height: var(--component-browse-searchdiversitytrack-height-2);
-    border: var(--component-browse-searchdiversitytrack-border);
-    border-radius: var(--component-browse-searchdiversitytrack-thumb-radius);
-    background: var(--component-browse-searchdiversitytrack-background-3);
-    transform: translate(-50%, -50%);
-  }
-  .searchDiversityLabels {
-    color: var(--component-browse-searchdiversitylabels-color);
-    font-family: var(--font-sans);
-    font-size: var(--component-browse-searchdiversitylabels-font-size);
-  }
-  .searchDivergentNote {
-    display: grid;
-    grid-template-columns: var(--component-browse-searchdivergentnote-grid-template-columns);
-    gap: var(--component-browse-searchdivergentnote-gap);
-    margin-top: var(--component-browse-searchdivergentnote-margin-top);
-    padding: 0;
-    border: 0;
-    border-radius: var(--component-browse-searchdivergentnote-radius-flat);
-    background: transparent;
-  }
-  .searchDivergentNote .material-symbols-outlined {
-    color: var(--component-browse-searchdivergentnote-material-symbols-outlined-color);
-    font-size: var(--component-browse-searchdivergentnote-material-symbols-outlined-font-size);
-  }
-  .searchDivergentNote p,
-  .searchInsights p {
-    margin: 0;
-    color: var(--component-browse-searchdivergentnote-searchinsights-color);
-    font-family: var(--font-sans);
-    font-size: var(--component-browse-searchdivergentnote-searchinsights-font-size);
-    line-height: 1.45;
-  }
-  .searchInsights p {
-    display: grid;
-    grid-template-columns: var(--component-browse-searchinsights-grid-template-columns);
-    gap: var(--component-browse-searchinsights-gap);
-    padding-top: var(--component-browse-searchinsights-padding-top);
-    border-top: var(--component-browse-searchinsights-border-top);
-  }
-  .searchInsights p:first-of-type {
-    border-top: 0;
-    padding-top: 0;
-  }
-  .searchInsights p .material-symbols-outlined {
-    color: var(--component-browse-searchinsights-material-symbols-outlined-color);
-    font-size: var(--component-browse-searchinsights-material-symbols-outlined-font-size);
-    margin-top: var(--component-browse-searchinsights-material-symbols-outlined-margin-top);
-  }
-  .searchInsightsButton {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--component-browse-searchinsightsbutton-gap);
-    border: var(--component-browse-searchinsightsbutton-border);
-    background: transparent;
-    color: var(--component-browse-searchinsightsbutton-color);
-    font-family: var(--font-sans);
-    font-size: var(--component-browse-searchinsightsbutton-font-size);
-    font-weight: 720;
-    letter-spacing: var(--component-browse-searchinsightsbutton-letter-spacing);
-    text-transform: none;
-    cursor: pointer;
-    transition: background var(--t-base), border-color var(--t-base), color var(--t-base);
-  }
-  .searchInsightsButton {
-    width: 100%;
-    min-height: var(--component-browse-searchinsightsbutton-min-height);
-    margin-top: var(--component-browse-searchinsightsbutton-margin-top);
-    border-radius: var(--component-browse-searchinsightsbutton-border-radius);
-  }
-  .searchInsightsButton:hover {
-    color: var(--component-browse-searchinsightsbutton-color-2);
-    border-color: var(--component-browse-searchinsightsbutton-border-color);
-    background: var(--component-browse-searchinsightsbutton-background);
-  }
-  .empty {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--sp-2);
-  }
-  .results {
-    flex: 1;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-  }
-  .sourceSection {
-    padding: var(--sp-1) var(--sp-4) var(--sp-3);
-    border-bottom: var(--component-browse-sourcesection-border-bottom);
-  }
-  .sourceSection:last-child { border-bottom: none; }
-  .sourceHeader {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-2);
-    padding: var(--sp-2) 0;
-  }
-  .sourceIcon {
-    width: var(--component-browse-sourceicon-width);
-    height: var(--component-browse-sourceicon-height);
-    border-radius: var(--radius-sm);
-    object-fit: cover;
-    flex-shrink: 0;
-    background: var(--bg-raised);
-  }
-  .sourceName {
-    margin: 0;
-    font-size: var(--text-base);
-    font-weight: var(--weight-medium);
-    color: var(--text-secondary);
-  }
-  .sourceLang {
-    font-family: var(--font-ui);
-    font-size: var(--text-2xs);
-    color: var(--text-faint);
-    letter-spacing: var(--tracking-wide);
-    background: var(--bg-raised);
-    border: var(--component-browse-sourcelang-border);
-    border-radius: var(--radius-sm);
-    padding: var(--component-browse-sourcelang-padding);
-  }
-  .resultCount {
-    margin-left: auto;
-    font-family: var(--font-ui);
-    font-size: var(--text-2xs);
-    color: var(--text-faint);
-    letter-spacing: var(--tracking-wide);
-  }
-  .sourceRow {
-    display: flex;
-    gap: var(--sp-3);
-    overflow-x: auto;
-    padding-bottom: var(--sp-1);
-    scrollbar-width: none;
-  }
-  .sourceRow::-webkit-scrollbar { display: none; }
   .skCard {
     display: flex;
     flex-direction: column;
@@ -8984,7 +10287,6 @@
     flex-shrink: 0;
     width: var(--component-browse-skcard-width);
   }
-  .tagGrid .skCard { width: 100%; }
   .skeleton {
     border-radius: var(--radius-sm);
     animation: shimmer 1.6s ease-in-out infinite;
@@ -9056,11 +10358,6 @@
     animation: none;
   }
 
-  .splitRoot {
-    flex: 1;
-    display: flex;
-    overflow: hidden;
-  }
   .splitSidebar {
     width: var(--component-browse-splitsidebar-width);
     flex-shrink: 0;
@@ -9107,44 +10404,6 @@
     padding: var(--sp-3);
     margin: 0;
   }
-  .splitContent {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  .splitContentHeader {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--sp-3) var(--sp-4);
-    border-bottom: var(--component-browse-splitcontentheader-border-bottom);
-    flex-shrink: 0;
-    gap: var(--sp-2);
-  }
-  .splitSourceTitle {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-2);
-    flex: 1;
-    min-width: 0;
-  }
-  .splitContentTitle {
-    font-size: var(--text-base);
-    font-weight: var(--weight-medium);
-    color: var(--text-secondary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    letter-spacing: var(--tracking-tight);
-  }
-  .splitResultCount {
-    font-family: var(--font-ui);
-    font-size: var(--text-2xs);
-    color: var(--text-faint);
-    letter-spacing: var(--tracking-wide);
-    flex-shrink: 0;
-  }
   .catalogCountBadge {
     display: inline-flex;
     align-items: center;
@@ -9159,14 +10418,6 @@
     font-weight: 650;
     letter-spacing: var(--component-browse-catalogcountbadge-letter-spacing);
   }
-  .splitSourceIcon {
-    width: var(--component-browse-splitsourceicon-width);
-    height: var(--component-browse-splitsourceicon-height);
-    border-radius: var(--radius-sm);
-    object-fit: cover;
-    flex-shrink: 0;
-    background: var(--bg-raised);
-  }
   .tagCheckMark {
     font-size: var(--component-browse-tagcheckmark-font-size);
     color: var(--component-browse-tagcheckmark-color);
@@ -9174,79 +10425,6 @@
   }
   .catalogOptionActive .tagCheckMark {
     color: var(--component-browse-catalogoptionactive-tagcheckmark-color);
-  }
-  .tagGrid {
-    display: grid;
-    grid-template-columns: var(--component-browse-taggrid-grid-template-columns);
-    gap: var(--sp-4);
-    padding: var(--sp-4);
-    overflow-y: auto;
-    flex: 1;
-    align-content: start;
-  }
-  .showMoreCell {
-    grid-column: 1 / -1;
-    display: flex;
-    justify-content: center;
-    gap: var(--sp-2);
-    padding: var(--sp-2) 0;
-  }
-  .inlineLoading {
-    font-family: var(--font-ui);
-    font-size: var(--text-xs);
-    color: var(--text-faint);
-  }
-  .showMoreBtn {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--sp-1);
-    min-height: var(--component-browse-showmorebtn-min-height);
-    padding: var(--component-browse-showmorebtn-padding);
-    border-radius: var(--component-browse-showmorebtn-border-radius);
-    border: var(--component-browse-showmorebtn-border);
-    background: var(--component-browse-showmorebtn-background);
-    font-family: var(--font-ui);
-    font-size: var(--component-browse-showmorebtn-font-size);
-    font-weight: 780;
-    letter-spacing: var(--component-browse-showmorebtn-letter-spacing);
-    text-transform: none;
-    color: var(--component-browse-showmorebtn-color);
-    cursor: pointer;
-    transition: background var(--t-base), color var(--t-base), border-color var(--t-base);
-  }
-  .showMoreBtn:hover:not(:disabled) {
-    background: var(--component-browse-showmorebtn-background-2);
-    color: var(--component-browse-showmorebtn-color-2);
-    border-color: var(--component-browse-showmorebtn-border-color);
-  }
-  .showMoreBtn:disabled { opacity: var(--component-browse-showmorebtn-disabled-opacity); cursor: default; }
-  .loadMoreRow {
-    display: none;
-    justify-content: center;
-    padding: var(--sp-3) var(--sp-4);
-    flex-shrink: 0;
-    border-top: var(--component-browse-loadmorerow-border-top);
-  }
-  .sourceBrowseBar {
-    display: flex;
-    align-items: center;
-    gap: var(--component-browse-sourcebrowsebar-gap);
-    padding: var(--component-browse-sourcebrowsebar-padding);
-    border-bottom: var(--component-browse-sourcebrowsebar-border-bottom);
-    background: var(--component-browse-sourcebrowsebar-background);
-    flex-shrink: 0;
-  }
-  .nsfwBadge {
-    font-family: var(--font-ui);
-    font-size: var(--text-2xs);
-    letter-spacing: var(--tracking-wide);
-    color: var(--color-error);
-    background: var(--component-browse-nsfwbadge-background);
-    border: var(--component-browse-nsfwbadge-border);
-    border-radius: var(--radius-sm);
-    padding: var(--component-browse-nsfwbadge-padding);
-    margin-left: auto;
-    flex-shrink: 0;
   }
 
   .browseShell {
@@ -9256,30 +10434,6 @@
     flex-direction: column;
     padding: var(--component-browse-browseshell-padding);
     overflow: hidden;
-  }
-  .catalogShell {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    overflow: hidden;
-    border-radius: var(--component-browse-catalogshell-border-radius);
-    border: var(--component-browse-catalogshell-border);
-    background: var(--component-browse-catalogshell-background);
-    box-shadow: var(--component-browse-catalogshell-box-shadow);
-  }
-  .catalogRoot {
-    flex: 1;
-    min-height: 0;
-    border-radius: var(--component-browse-catalogroot-border-radius);
-    border: var(--component-browse-catalogroot-border);
-    background: var(--component-browse-catalogroot-background);
-    overflow: hidden;
-  }
-  .catalogRoot {
-    flex-direction: row;
-    border: 0;
-    border-radius: var(--component-browse-catalogroot-radius-flat);
-    background: transparent;
   }
   .catalogSidebar {
     flex: var(--component-browse-catalogsidebar-flex);
@@ -9338,9 +10492,6 @@
     font-weight: 600;
     cursor: pointer;
   }
-  .browseResetButton .material-symbols-outlined {
-    font-size: var(--component-browse-browseresetbutton-material-symbols-outlined-font-size);
-  }
   .browseField {
     position: relative;
     display: flex;
@@ -9364,42 +10515,6 @@
     font-weight: 500;
     line-height: 1.35;
   }
-  .browseSegment {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--component-browse-browsesegment-gap);
-    min-height: var(--component-browse-browsesegment-min-height);
-    padding: var(--component-browse-browsesegment-padding);
-    border: var(--component-browse-browsesegment-border);
-    border-radius: var(--component-browse-browsesegment-border-radius);
-    background: var(--component-browse-browsesegment-background);
-    box-shadow: var(--component-browse-browsesegment-box-shadow);
-  }
-  .browseSegment button {
-    min-height: var(--component-browse-browsesegment-min-height-2);
-    border: var(--component-browse-browsesegment-border-2);
-    border-radius: var(--component-browse-browsesegment-border-radius-2);
-    background: transparent;
-    color: var(--component-browse-browsesegment-color);
-    font-size: var(--component-browse-browsesegment-font-size);
-    font-weight: 700;
-    cursor: pointer;
-    transition: var(--component-browse-browsesegment-transition);
-  }
-  .browseSegment button:hover:not(.is-active) {
-    color: var(--component-browse-browsesegment-is-active-color);
-    background: var(--component-browse-browsesegment-is-active-background);
-    border-color: var(--component-browse-browsesegment-is-active-border-color);
-  }
-  .browseSegment button.is-active {
-    color: var(--component-browse-browsesegment-is-active-color-2);
-    border-color: var(--component-browse-browsesegment-is-active-border-color-2);
-    background: var(--component-browse-browsesegment-is-active-background-2);
-    box-shadow: var(--component-browse-browsesegment-is-active-box-shadow);
-  }
-  .browseSegment button:active {
-    transform: var(--component-browse-browsesegment-transform);
-  }
   .browseSelectRow {
     display: flex;
     align-items: center;
@@ -9415,10 +10530,6 @@
     cursor: pointer;
     transition: var(--component-browse-browseselectrow-transition);
   }
-  .browseSelectRow .material-symbols-outlined {
-    font-size: var(--component-browse-browseselectrow-material-symbols-outlined-font-size);
-    color: var(--component-browse-browseselectrow-material-symbols-outlined-color);
-  }
   .browseSelectRow:hover {
     border-color: var(--component-browse-browseselectrow-border-color);
     background: var(--component-browse-browseselectrow-background-2);
@@ -9432,12 +10543,6 @@
   .browseSelectRow.is-paused:hover {
     border-color: var(--component-browse-browseselectrow-is-paused-border-color);
     background: var(--component-browse-browseselectrow-is-paused-background);
-  }
-  .browseSelectRow.is-paused .material-symbols-outlined {
-    opacity: var(--component-browse-browseselectrow-is-paused-material-symbols-outlined-opacity);
-  }
-  .browseSelectRow.is-open .material-symbols-outlined {
-    transform: rotate(180deg);
   }
   .browseField:has(.browseSelectRow.is-open) .browseSelectRow {
     border-color: var(--component-browse-browsefield-browseselectrow-is-open-border-color);
@@ -9454,12 +10559,6 @@
     max-height: var(--component-browse-browseinlinepicker-max-height);
     overflow-y: auto;
   }
-  .searchTastePills span.is-muted {
-    grid-column: 1 / -1;
-    color: var(--component-browse-searchtastepills-is-muted-color);
-    font-weight: 620;
-    text-transform: none;
-  }
   .browseLanguagePicker {
     display: flex;
     flex-direction: column;
@@ -9469,59 +10568,11 @@
     text-align: left;
     font-size: var(--component-browse-browselanguagepicker-font-size);
   }
-  .browseToggleRow {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    min-height: var(--component-browse-browsetogglerow-min-height);
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--component-browse-browsetogglerow-color);
-    font-size: var(--component-browse-browsetogglerow-font-size);
-    font-weight: 650;
-    text-align: left;
-    cursor: pointer;
-  }
-  .browseSwitch {
-    position: relative;
-    width: var(--component-browse-browseswitch-width);
-    height: var(--component-browse-browseswitch-height);
-    border-radius: var(--component-browse-browseswitch-border-radius);
-    background: var(--component-browse-browseswitch-background);
-    box-shadow: var(--component-browse-browseswitch-box-shadow);
-    transition: var(--component-browse-browseswitch-transition);
-  }
-  .browseSwitch::after {
-    content: "";
-    position: absolute;
-    top: var(--component-browse-browseswitch-top);
-    left: var(--component-browse-browseswitch-left);
-    width: var(--component-browse-browseswitch-width-2);
-    height: var(--component-browse-browseswitch-height-2);
-    border-radius: var(--component-browse-browseswitch-border-radius);
-    background: var(--component-browse-browseswitch-background-2);
-    transition: var(--component-browse-browseswitch-transition-2);
-  }
-  .browseToggleRow.is-active .browseSwitch {
-    background: var(--component-browse-browsetogglerow-is-active-browseswitch-background);
-  }
-  .browseToggleRow.is-active .browseSwitch::after {
-    transform: var(--component-browse-browsetogglerow-is-active-browseswitch-transform);
-    background: var(--component-browse-browsetogglerow-is-active-browseswitch-background-2);
-  }
   .browseSectionBody {
     max-height: none;
     opacity: 1;
     overflow: visible;
     transition: var(--component-browse-browsesectionbody-transition);
-  }
-  .splitSourceIcon,
-  .sourceIcon {
-    width: var(--component-browse-splitsourceicon-sourceicon-width);
-    height: var(--component-browse-splitsourceicon-sourceicon-height);
-    border-radius: var(--component-browse-splitsourceicon-sourceicon-border-radius);
   }
   .browseGenresSection {
     margin-top: 0;
@@ -9600,60 +10651,6 @@
   .catalogSearchWrap .splitSearchIcon {
     color: var(--component-browse-catalogsearchwrap-splitsearchicon-color);
   }
-  .splitContent {
-    min-width: 0;
-    background: var(--component-browse-splitcontent-background);
-  }
-  .splitContentHeader,
-  .sourceBrowseBar {
-    border-bottom-color: var(--component-browse-splitcontentheader-sourcebrowsebar-border-bottom-color);
-  }
-  .tagGrid {
-    grid-template-columns: var(--component-browse-taggrid-grid-template-columns-2);
-    gap: var(--component-browse-taggrid-gap);
-    padding: var(--component-browse-taggrid-padding);
-  }
-  .tagGrid :global(.n-library-card),
-  .sourceRow :global(.n-library-card) {
-    width: 100%;
-    min-width: 0;
-  }
-  .sourceRow :global(.n-library-card) {
-    flex: var(--component-browse-sourcerow-n-library-card-flex);
-  }
-  .sourceSection {
-    margin: var(--component-browse-sourcesection-margin);
-    padding: var(--component-browse-sourcesection-padding);
-    border: var(--component-browse-sourcesection-border);
-    border-radius: var(--component-browse-sourcesection-border-radius);
-    background: var(--component-browse-sourcesection-background);
-  }
-  .results {
-    padding-top: var(--component-browse-results-padding-top);
-  }
-  .sourceBrowseBar .searchBar {
-    min-height: var(--component-browse-sourcebrowsebar-searchbar-min-height);
-    border-color: var(--component-browse-sourcebrowsebar-searchbar-border-color);
-    background: var(--component-browse-sourcebrowsebar-searchbar-background);
-  }
-  .discoverPanel {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--component-browse-discoverpanel-gap);
-    padding: var(--component-browse-discoverpanel-padding);
-    overflow: auto;
-  }
-  .discoverPanelHeader {
-    min-height: var(--component-browse-discoverpanelheader-min-height);
-    padding: var(--component-browse-discoverpanelheader-padding);
-    border: 0;
-    border-bottom: var(--component-browse-discoverpanelheader-border-bottom);
-    border-radius: var(--component-browse-discoverpanelheader-radius-flat);
-    background: transparent;
-    box-shadow: var(--component-browse-discoverpanelheader-box-shadow);
-  }
   .catalogHeaderCopy {
     display: flex;
     min-width: 0;
@@ -9683,13 +10680,6 @@
     .searchLanding {
       padding: var(--component-browse-searchlanding-padding-2);
     }
-    .searchCanvas {
-      --search-card-width: clamp(118px, 21vw, 148px);
-      --search-rail-width: 100%;
-      --search-panel-width: clamp(168px, 28vw, 220px);
-      grid-template-columns: minmax(0, 1fr) minmax(var(--search-panel-width), var(--search-panel-width));
-      justify-content: start;
-    }
     .searchMainColumn,
     .searchRecommendationSection,
     .searchRecommendationHeader,
@@ -9699,46 +10689,6 @@
     }
     .searchRecommendationHeader {
       align-items: flex-start;
-    }
-    .searchInsightPanel {
-      position: sticky;
-      display: flex;
-      justify-self: center;
-      width: var(--search-panel-width);
-    }
-    .searchInsightCard {
-      display: block;
-      padding: var(--component-browse-searchinsightcard-padding-2);
-    }
-    .searchPanelTitle {
-      grid-column: auto;
-    }
-    .searchPanelLabel {
-      margin-top: var(--component-browse-searchpanellabel-margin-top);
-    }
-    .searchTastePills {
-      grid-template-columns: var(--component-browse-searchtastepills-grid-template-columns);
-      gap: var(--component-browse-searchtastepills-gap-2);
-    }
-    .searchKnownToggle {
-      grid-column: auto;
-      grid-row: auto;
-      margin-top: var(--component-browse-searchknowntoggle-margin-top-2);
-      padding-top: var(--component-browse-searchknowntoggle-padding-top-2);
-      border-top: var(--component-browse-searchknowntoggle-border-top);
-    }
-    .searchDiversity {
-      grid-column: 1 / -1;
-      margin-top: 0;
-      padding-top: var(--component-browse-searchdiversity-padding-top);
-    }
-    .searchDivergentNote,
-    .searchInsights,
-    .searchInsightsButton {
-      display: none;
-    }
-    .catalogRoot {
-      flex-direction: row !important;
     }
     .catalogSidebar {
       flex: var(--component-browse-catalogsidebar-flex-2);
@@ -9751,20 +10701,9 @@
     .browseFilterSection {
       padding: var(--component-browse-browsefiltersection-padding-2);
     }
-    .browseSegment {
-      gap: var(--component-browse-browsesegment-gap-2);
-    }
-    .browseSegment button {
-      min-height: var(--component-browse-browsesegment-min-height-2);
-      font-size: var(--component-browse-browsesegment-font-size-2);
-    }
     .browseSelectRow {
       min-height: var(--component-browse-browseselectrow-min-height-2);
       font-size: var(--component-browse-browseselectrow-font-size-2);
-    }
-    .browseToggleRow {
-      min-height: var(--component-browse-browsetogglerow-min-height-2);
-      font-size: var(--component-browse-browsetogglerow-font-size-2);
     }
     .catalogTagList {
       max-height: var(--component-browse-catalogtaglist-max-height-2);
@@ -9773,56 +10712,6 @@
       min-height: var(--component-browse-catalogoption-min-height-2);
       padding-inline: var(--component-browse-catalogoption-padding-inline);
       font-size: var(--component-browse-catalogoption-font-size-2);
-    }
-    .tagGrid {
-      grid-template-columns: var(--component-browse-taggrid-grid-template-columns-3);
-      gap: var(--component-browse-taggrid-gap-2);
-      padding: var(--component-browse-taggrid-padding-2);
-    }
-  }
-
-  @media (max-width: 1740px) {
-    .searchCanvas {
-      --search-card-width: clamp(142px, 13.5vw, 172px);
-      --search-rail-width: calc((var(--search-card-width) * 6) + (var(--search-card-gap) * 5));
-    }
-  }
-
-  @media (max-width: 1500px) {
-    .searchCanvas {
-      --search-card-width: clamp(142px, 13.5vw, 172px);
-      --search-rail-width: calc((var(--search-card-width) * 5) + (var(--search-card-gap) * 4));
-    }
-  }
-
-  @media (max-width: 1220px) {
-    .searchCanvas {
-      --search-card-width: clamp(138px, 18vw, 166px);
-      --search-rail-width: calc((var(--search-card-width) * 4) + (var(--search-card-gap) * 3));
-    }
-  }
-
-  @media (max-width: 900px) {
-    .searchCanvas {
-      --search-card-width: clamp(118px, 21vw, 148px);
-      --search-rail-width: 100%;
-    }
-  }
-
-  @media (max-width: 520px) {
-    .searchCanvas {
-      --search-card-width: 132px;
-      --search-panel-width: 100%;
-      --search-rail-width: 100%;
-      grid-template-columns: 1fr;
-      justify-content: stretch;
-    }
-    .searchInsightPanel {
-      position: static;
-      display: grid;
-      grid-template-columns: 1fr;
-      justify-self: stretch;
-      width: 100%;
     }
   }
 
@@ -9850,32 +10739,12 @@
     .searchLanding {
       padding-inline: var(--component-browse-searchlanding-padding-inline);
     }
-    .searchCanvas {
-      --search-card-width: clamp(128px, 39vw, 148px);
-    }
     .searchRecommendationHeader {
       gap: var(--component-browse-searchrecommendationheader-gap-2);
     }
     .searchRailControls button {
       width: var(--component-browse-searchrailcontrols-width-2);
       height: var(--component-browse-searchrailcontrols-height-2);
-    }
-    .searchInsightCard {
-      grid-template-columns: 1fr;
-      row-gap: var(--component-browse-searchinsightcard-row-gap);
-      padding: var(--component-browse-searchinsightcard-padding-3);
-    }
-    .searchKnownToggle,
-    .searchDiversity {
-      grid-column: auto;
-      grid-row: auto;
-    }
-    .searchKnownToggle {
-      padding-top: var(--component-browse-searchknowntoggle-padding-top-2);
-      border-top: var(--component-browse-searchknowntoggle-border-top);
-    }
-    .searchHeroCopy h2 {
-      font-size: var(--component-browse-searchherocopy-font-size-3);
     }
     .catalogSidebar {
       flex-basis: var(--component-browse-catalogsidebar-flex-basis);
@@ -9886,14 +10755,9 @@
     }
     .browseResetButton,
     .browseFieldLabel,
-    .browseSegment button,
     .browseSelectRow,
-    .browseToggleRow,
     .catalogOption {
       font-size: var(--component-browse-browseresetbutton-browsefieldlabel-browsesegment-font-size);
-    }
-    .tagGrid {
-      grid-template-columns: var(--component-browse-taggrid-grid-template-columns-4);
     }
   }
 
@@ -9904,12 +10768,6 @@
     .browse-topbar__center {
       display: none;
     }
-    .searchCanvas {
-      --search-card-width: min(132px, 42vw);
-    }
-    .searchHeroCopy h2 {
-      font-size: var(--component-browse-searchherocopy-font-size-4);
-    }
     .searchRecommendationHeader {
       flex-direction: column;
       align-items: stretch;
@@ -9917,10 +10775,1134 @@
     .searchRailControls {
       align-self: flex-start;
     }
-    .searchTastePills {
-      grid-template-columns: 1fr;
+  }
+  .root {
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-ui);
+  }
+
+  .searchLanding { color: var(--ep-ink-1); }
+  /* browse-foryou.html .picks: the filters, then at the line's end the steering chip and the pane button. */
+  .searchPicks { display: flex; align-items: center; margin-bottom: 26px; }
+  /* The filters scroll sideways when the pane leaves them too little room; the end stays in place. */
+  .searchPickFilters { display: flex; gap: 22px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .searchPickFilters::-webkit-scrollbar { display: none; }
+  .searchPickFilters[data-overflowing] { mask-image: var(--component-browse-picks-fade-mask); }
+  .searchPicksEnd { display: flex; align-items: center; gap: 14px; margin-left: auto; padding-left: 12px; }
+  /* With the pane hidden, the genre steering the page stays in sight; its count leaves on narrow canvases. */
+  .searchSteerChip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    color: var(--ep-ink-3);
+    font: 400 13px/18px var(--ep-font-ui);
+    white-space: nowrap;
+  }
+  .searchSteerChip b { color: var(--ep-ink-1); font-weight: 500; }
+  .searchSteerClear { --ep-ib-size: 24px; margin-right: -6px; }
+  @container (width < 804px) {
+    .searchSteerCount { display: none; }
+  }
+  /* The pane button: the meter glyph of the pane's genres, accent while the pane shows, no plate on hover. */
+  .searchPaneToggle { width: 30px; height: 28px; margin-right: -7px; }
+  .searchPaneToggle:is(:hover, :active) { background: none; color: var(--ep-ink-1); }
+  .searchPaneToggle[aria-pressed="true"] { color: var(--ep-accent); }
+  .searchPaneToggle svg { width: 17px; height: 17px; }
+  .searchPickFilters button {
+    position: relative;
+    flex: none;
+    min-height: 28px;
+    padding: 0;
+    color: var(--ep-ink-2);
+    font: 500 13px/18px var(--ep-font-ui);
+    cursor: default;
+  }
+  .searchPickFilters button:hover,
+  .searchPickFilters button[aria-pressed="true"] { color: var(--ep-ink-1); }
+  .searchPickFilters button[aria-pressed="true"]::after {
+    position: absolute;
+    bottom: 1px;
+    left: calc(50% - 8px);
+    width: 16px;
+    height: 2px;
+    border-radius: var(--radius-full);
+    background: var(--ep-accent);
+    content: "";
+  }
+  /* browse-foryou.html sections: 40px apart, a 15px title with its reason beside it. */
+  .searchMainColumn > .searchRecommendationSection + .searchRecommendationSection { margin-top: 40px; }
+  .searchRecommendationSkeleton { gap: 40px; }
+  .searchRecommendationHeader { min-height: var(--component-browse-searchrailcontrols-height); align-items: center; margin-bottom: 14px; }
+  .searchRecommendationHeader h3 { font-size: 15px; white-space: nowrap; }
+  /* Rails (.row, .days) and Strong matches (.lead): whole covers across the section, a wider section adds one. */
+  .searchRecommendationRow {
+    --search-card-min: max(92px, min(116px, 16cqw));
+    --search-card-gap: 20px;
+    --search-card-width: 116px;
+    gap: var(--search-card-gap);
+  }
+  .searchRecommendationRow--lead {
+    --search-card-min: max(104px, min(168px, 22cqw));
+    --search-card-gap: 24px;
+    --search-card-width: 168px;
+  }
+  @supports (width: calc(round(down, (100cqw + 20px) / 136px, 1) * 1px)) {
+    .searchRecommendationRow {
+      --search-row-count: max(1, round(down, calc((100cqw + var(--search-card-gap)) / (var(--search-card-min) + var(--search-card-gap))), 1));
+      --search-rail-card-width: calc((100% - (var(--search-row-count) - 1) * var(--search-card-gap)) / var(--search-row-count));
     }
   }
+  .searchRecommendationRow .n-library-card {
+    flex: 0 0 var(--search-rail-card-width, var(--search-card-width));
+    width: var(--search-rail-card-width, var(--search-card-width));
+  }
+  .searchRecommendationRow .skCard {
+    flex: 0 0 var(--search-rail-card-width, var(--search-card-width));
+    width: var(--search-rail-card-width, var(--search-card-width));
+  }
+  /* A pick is its cover button with Add beside it (.kwAdd, as on a search result); the pair takes the card's place. */
+  .searchCard {
+    position: relative;
+    flex: 0 0 var(--search-rail-card-width, var(--search-card-width));
+    width: var(--search-rail-card-width, var(--search-card-width));
+    min-width: 0;
+  }
+  .searchRecommendationRow .searchCard > .n-library-card { flex: none; width: 100%; }
+  .searchCard:is(:hover, :focus-within) .kwAdd { opacity: 1; }
+  /* browse-foryou.html .days .cv-a: on Fresh the cover starts under its day label (16px + 12px). */
+  .searchRecommendationRow--days .kwAdd { top: 33px; }
+  .searchRecommendationRow--lead .n-library-card__info { margin-top: 10px; }
+  .searchRecommendationRow--lead .n-library-card__title { font-size: 13.5px; }
+  /* A section picked in the filter line: the whole section as a cover grid. */
+  .searchRecommendationRow--grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 30px 24px;
+    overflow: visible;
+  }
+  .searchRecommendationRow--grid[data-search-row] { cursor: default; }
+  .searchRecommendationRow--grid :is(.searchCard, .n-library-card, .skCard) { flex: none; width: 100%; }
+  /* Fresh (.days): the day opens over its first cover; its hairline crosses the gaps to the day's last cover. */
+  .searchDayLabel {
+    display: flex;
+    align-self: stretch;
+    align-items: center;
+    gap: 10px;
+    height: 16px;
+    margin-bottom: 12px;
+    color: var(--ep-ink-2);
+    font: 500 12px/16px var(--ep-font-ui);
+    white-space: nowrap;
+  }
+  .searchDayLabel::after {
+    flex: 1;
+    height: 1px;
+    margin-right: calc(-1 * var(--search-card-gap));
+    background: var(--ep-line);
+    content: "";
+  }
+  .is-dayEnd .searchDayLabel::after { margin-right: 0; }
+  /* Trending (.rank): a ranked list three rows deep, read down each column; a narrower section shows fewer. */
+  .searchRankList {
+    display: grid;
+    /* Three rows deep; a shorter list keeps only the rows it fills. */
+    grid-template-rows: repeat(var(--search-rank-rows, 3), 64px);
+    grid-auto-flow: column;
+    grid-auto-columns: calc((100% - 56px) / 3);
+    column-gap: 28px;
+    row-gap: 4px;
+    margin: 0 -8px;
+    padding: 0 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: 8px;
+    scrollbar-width: none;
+  }
+  .searchRankList::-webkit-scrollbar { display: none; }
+  @container (width < 844px) {
+    .searchRankList { grid-auto-columns: calc((100% - 28px) / 2); }
+  }
+  @container (width < 516px) {
+    .searchRankList { grid-auto-columns: 100%; }
+  }
+  .searchRankRow {
+    display: grid;
+    grid-template-columns: 22px 40px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 14px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ep-radius-sm);
+    background: none;
+    color: var(--ep-ink-1);
+    font: inherit;
+    text-align: left;
+    cursor: default;
+  }
+  .searchRankRow:hover .searchRankTitle { color: var(--ep-accent); }
+  .searchRankNumber {
+    color: var(--ep-ink-3);
+    font: 600 15px/20px var(--ep-font-ui);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  .searchRankCover {
+    width: 40px;
+    height: 60px;
+    overflow: hidden;
+    border-radius: var(--ep-radius-control-thumb);
+    background: var(--ep-bg-lift);
+    box-shadow: var(--ep-shadow-cover);
+  }
+  .searchRankCover img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
+    outline: 1px solid var(--ep-cover-ring);
+    outline-offset: -1px;
+  }
+  .searchRankText { display: grid; min-width: 0; }
+  .searchRankTitle {
+    overflow: hidden;
+    font: 500 15px/20px var(--ep-font-display);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .searchRankMeta {
+    margin-top: 2px;
+    overflow: hidden;
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .searchRankScore {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ep-ink-2);
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .searchRankScore i {
+    display: grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    border-radius: var(--ep-radius-control-thumb);
+    color: var(--ep-band-ink);
+    font: 700 7px/1 var(--ep-font-ui);
+    font-style: normal;
+  }
+  /* The shared tracker mark (.source-metric-flag-img) fills a positioned flag; here it sits in the tile. */
+  .searchRankScore i > :global(svg) { position: static; width: 10px; height: 10px; }
+  .searchRankOwned { display: grid; color: var(--ep-ok); }
+  /* browse.html .rail card: cover, then the title 9px below it and one 12/16 meta line. */
+  .searchRecommendationRow .n-library-card { gap: 0; }
+  .searchRecommendationRow .n-library-card__meta { gap: 6px; }
+  .searchRecommendationRow .n-library-card__author {
+    color: var(--ep-ink-3);
+    font: 400 12px/16px var(--ep-font-ui);
+  }
+  .searchRecommendationHeader p { line-height: 16px; }
+  /* Tracker score as a band across the cover foot (browse.html and browse-search.html .cover .band). */
+  :is(.searchRecommendationRow .searchRecommendationCard, .kwCard) .source-metric-banner {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    gap: 6px;
+    padding: 22px 7px 7px;
+    border-end-start-radius: var(--ep-radius-cover);
+    border-end-end-radius: var(--ep-radius-cover);
+    background: var(--ep-band-scrim);
+    color: var(--ep-band-ink);
+    font: 600 12px/16px var(--ep-font-ui);
+    font-variant-numeric: tabular-nums;
+  }
+  :is(.searchRecommendationRow .searchRecommendationCard, .kwCard) .source-metric-flag {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ep-radius-control-thumb);
+    clip-path: none;
+    box-shadow: none;
+    outline: 1px solid var(--ep-band-ring);
+  }
+  :is(.searchRecommendationRow .searchRecommendationCard, .kwCard) .source-metric-flag::after { display: none; }
+  :is(.searchRecommendationRow .searchRecommendationCard, .kwCard) .source-metric-flag-img {
+    position: static;
+    width: 11px;
+    height: 11px;
+  }
+  :is(.searchRecommendationRow .searchRecommendationCard, .kwCard) .source-metric-stack {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-right: calc(var(--n) * 2px);
+  }
+  /* Positioned and last, the scoring mark paints over the tiles without a z-index of its own. */
+  :is(.searchRecommendationRow .searchRecommendationCard, .kwCard) .source-metric-also {
+    position: absolute;
+    left: 9px;
+    width: 11px;
+    height: 11px;
+    border-radius: var(--component-browse-trackerband-also-radius);
+    outline: 1px solid var(--ep-band-ring);
+  }
+  :is(.searchRecommendationRow .searchRecommendationCard, .kwCard) .source-metric-also.is-near {
+    top: -5px;
+    opacity: var(--component-browse-trackerband-also-near-opacity);
+  }
+  :is(.searchRecommendationRow .searchRecommendationCard, .kwCard) .source-metric-also.is-far {
+    top: 10px;
+    opacity: var(--component-browse-trackerband-also-far-opacity);
+  }
+  :is(.searchRecommendationRow .searchRecommendationCard, .kwCard) .source-metric-pill {
+    height: auto;
+    overflow: visible;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  :is(.searchRecommendationRow .searchRecommendationCard, .kwCard) .source-metric-downloaded {
+    flex-direction: row-reverse;
+    gap: 3px;
+    min-width: 0;
+    height: auto;
+    margin-left: -1px;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+  }
+  :is(.searchRecommendationRow .searchRecommendationCard, .kwCard) .source-metric-score-val { line-height: inherit; }
+  :is(.searchRecommendationRow .searchRecommendationCard, .kwCard) .source-metric-star-img {
+    width: 10px;
+    height: 10px;
+    fill: var(--ep-warn);
+  }
+  .searchRecommendationHeader p { color: var(--ep-ink-3); }
+  .searchRecommendationHeader h3 { color: var(--ep-ink-1); }
+  /* browse-foryou.html .tp: the Taste profile, docked in the shell's third column (Layout .shell-pane). It says
+     what the picks are built from; the rest lives in Full insights. */
+  .tastePane {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    color: var(--ep-ink-1);
+    font: 400 13px/18px var(--ep-font-ui);
+  }
+  .tasteTitle { margin: 0; color: var(--ep-ink-1); font: 600 15px/20px var(--ep-font-ui); letter-spacing: -0.01em; }
+  .tasteSource { margin: 2px 0 0; color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
+  .tasteGroup { margin-top: 24px; }
+  .tasteLabel { margin: 0 0 8px; color: var(--ep-ink-3); font: 500 12px/16px var(--ep-font-ui); }
+  /* The works that weigh most: your highest rated, with your score. */
+  .tasteSeedCovers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 8px; }
+  .tasteSeedCover { display: block; min-width: 0; }
+  .tasteSeedCover img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    border-radius: var(--component-browse-taste-seed-cover-radius);
+    background: var(--ep-bg-lift);
+    box-shadow: var(--ep-shadow-cover);
+    object-fit: cover;
+    outline: 1px solid var(--ep-cover-ring);
+    outline-offset: -1px;
+  }
+  .tasteSeedScore {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    margin-top: 6px;
+    color: var(--ep-ink-2);
+    font: 500 12px/16px var(--ep-font-ui);
+    font-variant-numeric: tabular-nums;
+  }
+  .tasteSeedScore :global(svg) { flex: none; color: var(--ep-ink-3); }
+  /* Genres: a meter list on a track scaled to the top genre; a row steers the page to that genre. */
+  .tasteGenres { display: grid; }
+  .tasteGenre {
+    display: grid;
+    grid-template-columns: 78px minmax(0, 1fr) 28px;
+    align-items: center;
+    column-gap: 10px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--component-browse-seed-radius);
+    background: none;
+    color: var(--ep-ink-1);
+    font: inherit;
+    text-align: left;
+    cursor: default;
+    transition: color var(--t-fast);
+  }
+  .tasteGenre:hover { color: var(--ep-accent); }
+  .tasteGenre.is-on { color: var(--ep-accent); font-weight: 500; }
+  .tasteGenreName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tasteGenreBar { height: 4px; border-radius: var(--component-browse-taste-bar-radius); background: var(--ep-track); }
+  .tasteGenreBar i {
+    display: block;
+    height: 100%;
+    border-radius: var(--component-browse-taste-bar-radius);
+    background: var(--ep-accent);
+    transition: background-color var(--t-fast);
+  }
+  .tasteGenreShare { color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+  .is-steered .tasteGenre:not(.is-on) { color: var(--ep-ink-3); }
+  .is-steered .tasteGenre:not(.is-on) .tasteGenreBar i { background: var(--component-browse-taste-genre-dim); }
+  .tasteNote { margin: 0; color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
+  /* Formats: one strip of their shares in steps of the accent, 2px apart, each named under it with its figure. */
+  .tasteFormatStrip { display: flex; gap: 2px; height: 6px; margin-bottom: 10px; }
+  .tasteFormatStrip i { flex-basis: 0; min-width: 4px; border-radius: var(--component-browse-taste-strip-radius); }
+  .tasteFormatStrip i:first-child {
+    border-start-start-radius: var(--component-browse-taste-strip-cap-radius);
+    border-end-start-radius: var(--component-browse-taste-strip-cap-radius);
+  }
+  .tasteFormatStrip i:last-child {
+    border-start-end-radius: var(--component-browse-taste-strip-cap-radius);
+    border-end-end-radius: var(--component-browse-taste-strip-cap-radius);
+  }
+  .tasteFormats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 12px; }
+  .tasteFormats > div { min-width: 0; }
+  .tasteFormats b { display: block; font: 600 15px/20px var(--ep-font-ui); font-variant-numeric: tabular-nums; }
+  .tasteFormats span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+    color: var(--ep-ink-2);
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  .tasteFormats span::before {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: var(--component-browse-taste-bar-radius);
+    background: var(--taste-format);
+    content: "";
+  }
+  .tasteFormatStrip i:nth-child(1),
+  .tasteFormats > div:nth-child(1) { --taste-format: var(--component-browse-taste-format-1); }
+  .tasteFormatStrip i:nth-child(2),
+  .tasteFormats > div:nth-child(2) { --taste-format: var(--component-browse-taste-format-2); }
+  .tasteFormatStrip i:nth-child(3),
+  .tasteFormats > div:nth-child(3) { --taste-format: var(--component-browse-taste-format-3); }
+  .tasteFormatStrip i { background: var(--taste-format); }
+  /* The sources the library reads from; a window under 900px tall leaves them to Full insights. */
+  .tasteSources { display: grid; row-gap: 4px; }
+  .tasteSources > div { display: flex; align-items: center; gap: 10px; min-width: 0; height: 24px; }
+  .tasteSources img { flex: none; width: 16px; height: 16px; border-radius: var(--ep-radius-control-thumb); object-fit: cover; }
+  .tasteSourceName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tasteSourceShare { margin-left: auto; color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+  @media (max-height: 899px) {
+    .tasteGroup--sources { display: none; }
+  }
+  .tasteLow { margin: 0; color: var(--ep-ink-2); }
+  .tasteOption { display: flex; align-items: center; gap: 12px; }
+  .tasteOption > span { min-width: 0; }
+  .tasteOption :global(.ep-sw) { margin-left: auto; }
+  .tasteLink {
+    display: inline-block;
+    margin-top: 12px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ep-accent);
+    font: 500 13px/18px var(--ep-font-ui);
+    cursor: default;
+  }
+  .tasteLink:focus:not(:focus-visible) { outline: none; }
+  .tasteLink:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; }
+  .tasteLink:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .tasteFoot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 20px;
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .tasteFootButton { margin-left: auto; }
+  .tasteFootButton:not(:hover) { color: var(--ep-ink-3); }
+  /* No profile yet (browse-noprofile.html, browse-nolibrary.html): a lede, then what builds one. */
+  .tasteLede { margin: 16px 0 0; color: var(--ep-ink-2); font-size: 13px; line-height: 20px; }
+  .tasteLede + .tasteLabel { margin-top: 24px; }
+  .tasteNeed { display: flex; gap: 12px; margin-top: 18px; }
+  .tasteNeed > :global(svg) { flex: none; margin-top: 2px; color: var(--ep-ink-3); }
+  .tasteNeedTitle { margin: 0; color: var(--ep-ink-1); font: 500 13px/18px var(--ep-font-ui); }
+  .tasteNeedBody { margin: 2px 0 0; color: var(--ep-ink-3); font-size: 12px; line-height: 17px; }
+  .tasteNeedLink {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 7px;
+    margin-top: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ep-ink-2);
+    font: 500 13px/18px var(--ep-font-ui);
+    white-space: nowrap;
+    cursor: default;
+  }
+  /* The glyph centres on the label; the label's baseline stays the line's, so the link sits like plain text. */
+  .tasteNeedLink :global(svg) { align-self: center; }
+  .tasteNeedLink:hover { color: var(--ep-ink-1); }
+  .tasteNeedLink.is-accent { color: var(--ep-accent); }
+  .tasteNeedLink.is-accent:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .tasteNeedLink:disabled { color: var(--ep-ink-3); text-decoration: none; }
+  .tasteSeeds { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+  .tasteSeed {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--component-browse-seed-radius);
+    background: none;
+    color: var(--ep-ink-2);
+    font: 500 13px/18px var(--ep-font-ui);
+    cursor: default;
+  }
+  .tasteSeed:hover { color: var(--ep-ink-1); }
+  .tasteSeed.is-on { color: var(--ep-ink-1); }
+  .tasteSeed :global(svg) { color: var(--ep-accent); }
+
+  .browseShell{ color: var(--ep-ink-1); }
+  .catalogSidebar { border-right: 1px solid var(--ep-line); background: transparent; }
+  .browseFilterSection,
+  .browseGenresSection {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .catalogCountBadge {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .browseCardTitle{ color: var(--ep-ink-1); }
+  .browseFieldLabel,
+  .browseFieldHint { color: var(--ep-ink-3); }
+  .browseSelectRow,
+  .browseResetButton { color: var(--ep-ink-2); }
+  .browseSelectRow { border: 0; }
+  .browseSelectRow:hover{ color: var(--ep-ink-1); }
+
+  .n-library-card { border: 0; border-radius: var(--ep-radius-cover); background: transparent; box-shadow: none; padding: 0; }
+  /* DESIGN.md: covers do not lift on hover. */
+  .n-library-card:hover { background: transparent; transform: none; }
+  .n-library-card__title { color: var(--ep-ink-1); }
+  .n-library-card__author,
+  .n-library-card__vol { color: var(--ep-ink-3); }
+
+  @media (max-width: 860px) {
+    .catalogSidebar {
+      display: flex;
+      flex: none;
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      width: 100%;
+      max-height: none;
+      overflow: visible;
+      padding: 0;
+      border-right: 0;
+      border-bottom: 1px solid var(--ep-line);
+      padding-bottom: var(--sp-3);
+      gap: 8px 12px;
+    }
+    .catalogSidebar .browseFilterSection {
+      display: flex;
+      flex: 1 1 100%;
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      gap: 8px 12px;
+    }
+    .browseCardHeader { display: contents; }
+    .browseCardTitle,
+    .browseFieldLabel,
+    .browseFieldHint { display: none; }
+    .browseResetButton { order: 99; margin-left: auto; }
+    .browseField { flex: 0 1 138px; min-width: 118px; flex-direction: row; align-items: center; gap: 8px; }
+    .catalogSidebar .browseGenresSection { display: block; flex: 0 0 128px; margin: 0; }
+    .browseSelectRow { min-height: 32px; border: 0; background: transparent; }
+  }
+
+
+
+  /* browse-discover-v2.html: Discover is one scroller. A line under the tabs (Source on the left; the filter summary
+     and Filters on the right) above a full-width cover wall; reaching the end asks the sources for more. */
+  .discoverPage {
+    container: discover / inline-size;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 var(--browse-gutter) 44px;
+    scrollbar-width: none;
+  }
+  .discoverPage::-webkit-scrollbar { display: none; }
+  .discoverPage button { letter-spacing: inherit; }
+  .discoverSrOnly {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  /* The bar sits over the covers' Add buttons and score bands, so its windows open above them. */
+  .dbar {
+    position: relative;
+    z-index: calc(var(--component-browse-browseinlinepicker-z-index) + 1);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 30px;
+    margin-top: 16px;
+  }
+  :where(.dbar, .vpop, .dh) button {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: default;
+  }
+  .so { position: relative; display: inline-flex; min-width: 0; margin: 0 auto 0 -4px; }
+  .sortlbl {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 30px;
+    padding: 0 4px;
+    color: var(--ep-ink-2);
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: color 150ms var(--ep-ease-out);
+  }
+  .sortlbl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .sortlbl:hover,
+  .sortlbl.on { color: var(--ep-ink-1); }
+  .sortlbl .xt { margin-right: -1px; }
+  .sortlbl > :global(svg) { flex: none; width: 12px; height: 12px; transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), color 150ms var(--ep-ease-out); }
+  .sortlbl.on > :global(svg) { color: var(--ep-accent); transform: rotate(180deg); }
+  .dsum {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ep-ink-3);
+    font-size: 12.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dsum b { color: var(--ep-ink-2); font-weight: 500; }
+  .dsum .neg { color: var(--ep-danger); }
+  .fw { position: relative; display: inline-flex; flex: none; margin-right: -7px; }
+  .ib {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--component-browse-discover-button-radius);
+    color: var(--ep-ink-2);
+    transition: color 150ms var(--ep-ease-out);
+  }
+  .ib:hover { color: var(--ep-ink-1); }
+  .ib.on { color: var(--ep-accent); }
+  /* A dot on Filters while anything differs from the defaults. */
+  .ib.act::after {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 6px;
+    height: 6px;
+    border-radius: var(--component-browse-discover-dot-radius);
+    background: var(--ep-accent);
+    box-shadow: var(--component-browse-discover-dot-ring);
+    content: "";
+  }
+
+  /* The windows: the Library's Filters window (288px), and Source's list hung under its label (248px). */
+  .vpop {
+    top: 40px;
+    right: 0;
+    width: 288px;
+    padding: 16px 18px 10px;
+    transform-origin: calc(100% - 15px) 0;
+  }
+  .spop { left: 0; right: auto; width: 248px; transform-origin: 15px 0; }
+  .vl {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0 0 8px;
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+  }
+  .vpop > .vl:first-child { margin-top: 0; }
+  .vsep + .vl { margin-top: 14px; }
+  .vh em { margin-left: auto; color: var(--ep-ink-3); font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .vh .r { margin-left: auto; color: var(--ep-accent); font-weight: 500; }
+  .vh em + .r { margin-left: 0; }
+  .vh .r:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .vsep { flex: none; height: 1px; margin: 16px 0 4px; background: var(--ep-line); }
+  .vrow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    height: 36px;
+    color: var(--ep-ink-1);
+    font-size: 13px;
+  }
+  .vsel {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    max-width: 160px;
+    margin-right: -3px;
+    color: var(--ep-ink-3);
+    font-size: 12.5px;
+    transition: color 150ms var(--ep-ease-out);
+  }
+  .vsel > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vsel .neg { color: var(--ep-danger); }
+  .vrow:hover .vsel { color: var(--ep-ink-2); }
+  .vsel > :global(svg) { flex: none; width: 14px; height: 14px; color: var(--ep-ink-3); }
+  .bk {
+    display: inline-grid;
+    place-items: center;
+    align-self: center;
+    width: 18px;
+    height: 18px;
+    margin: -4px -2px -4px -5px;
+    color: var(--ep-ink-3);
+    transition: color 150ms var(--ep-ease-out);
+  }
+  .bk:hover { color: var(--ep-ink-1); }
+  .bk > :global(svg) { width: 14px; height: 14px; }
+  .field {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 28px;
+    margin-bottom: 4px;
+    box-shadow: var(--ep-field-line);
+    color: var(--ep-ink-3);
+    font-size: 12.5px;
+  }
+  .field > :global(svg) { flex: none; width: 13px; height: 13px; }
+  .field input { all: unset; flex: 1; min-width: 0; color: var(--ep-ink-1); }
+  .field input::placeholder { color: var(--ep-ink-3); }
+  .field:focus-within { box-shadow: var(--ep-field-line-focus); }
+  .fl { display: flex; flex-direction: column; margin: 0 0 14px; }
+  .fl > button {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 32px;
+    color: var(--ep-ink-2);
+    font-size: 13px;
+    transition: color 150ms var(--ep-ease-out);
+  }
+  .fl > button:hover { color: var(--ep-ink-1); }
+  .fl > button.on { color: var(--ep-accent); font-weight: 500; }
+  .fl > button.ex { color: var(--ep-danger); font-weight: 500; }
+  .fl > button > :global(svg) { flex: none; width: 15px; height: 15px; margin-left: auto; }
+  .fll { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .none { color: var(--ep-ink-3); font-size: 12.5px; line-height: 32px; }
+  .gl { max-height: 256px; margin-bottom: 8px; overflow-y: auto; scrollbar-width: none; }
+  .ol { display: flex; flex-direction: column; max-height: min(360px, 60vh); overflow-y: auto; scrollbar-width: none; }
+  .gl::-webkit-scrollbar,
+  .ol::-webkit-scrollbar { display: none; }
+  /* A list fades at the edge it continues past (the classes follow its scroll). */
+  .fade:not(:global(.end)) { mask-image: var(--component-browse-discover-fade-end); }
+  .fade:global(.up) { mask-image: var(--component-browse-discover-fade-both); }
+  .fade:global(.up.end) { mask-image: var(--component-browse-discover-fade-start); }
+  .ol > button,
+  .ol > .off {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    height: 32px;
+    color: var(--ep-ink-2);
+    font-size: 13px;
+    transition: color 150ms var(--ep-ease-out);
+  }
+  .ol > button:hover { color: var(--ep-ink-1); }
+  .ol > button.on { color: var(--ep-accent); font-weight: 500; }
+  .ol > .off { color: var(--ep-ink-3); }
+  .ol > button > :global(svg) { flex: none; width: 15px; height: 15px; }
+  .nm { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .nm > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ol small { flex: none; color: var(--ep-ink-3); font-size: 11.5px; font-weight: 400; }
+  .ol small.err { color: var(--ep-danger); }
+  .fm {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 16px;
+    height: 20px;
+    color: var(--ep-ink-3);
+    font-style: normal;
+  }
+  .fm.ring::before {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--component-browse-discover-mark-radius);
+    box-shadow: var(--component-browse-discover-mark-ring);
+    content: "";
+  }
+  .on .fm { color: var(--ep-accent); }
+  .ex .fm { color: var(--ep-danger); }
+  .fm.gx { width: 14px; }
+  .gx svg { width: 13px; height: 13px; }
+  .gx s { width: 8px; height: 1.8px; border-radius: 1px; background: currentColor; }
+  .gft { display: flex; align-items: center; gap: 14px; }
+  .lb { color: var(--ep-ink-3); font-size: 12px; font-weight: 500; }
+  .hint { margin-left: auto; color: var(--ep-ink-3); font-size: 11.5px; }
+  /* The Library's track: 12.5px labels 22px apart (16px in the genre footer) on a 30px line. */
+  .fpop :global(.dtrk) { gap: 22px; height: 30px; }
+  .gft :global(.dtrk) { gap: 16px; }
+  .fpop :global(.dtrk .ep-seg__item) { height: 30px; }
+  .fpop :global(.dtrk .ep-seg__item::after) { bottom: 1px; }
+
+  /* Tiles: a search result's card. The title takes two lines; the caption one, led by the sources' marks. */
+  .xt { display: block; flex: none; width: 16px; height: 16px; border-radius: 4px; object-fit: cover; }
+  .xs { display: inline-flex; margin-right: 6px; vertical-align: -2px; }
+  .xs .xt { width: 13px; height: 13px; border-radius: 3.5px; }
+  .xs .xt + .xt { margin-left: -4px; box-shadow: 0 0 0 1.5px var(--ep-bg-canvas); }
+  .discoverCaption b { color: var(--ep-ink-2); font-weight: 500; }
+  .ds { margin-top: 30px; }
+  .ds + .ds { margin-top: 40px; }
+  .dh { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .dh .xt { width: 18px; height: 18px; border-radius: 5px; }
+  .dh h3 { margin: 0; color: var(--ep-ink-1); font: 600 15px/20px var(--ep-font-ui); letter-spacing: -0.01em; white-space: nowrap; }
+  .dh .r {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    font-weight: 500;
+    transition: color 120ms var(--ep-ease-out);
+  }
+  .dh .r:hover { color: var(--ep-ink-1); }
+  .dh .r > :global(svg) { width: 13px; height: 13px; }
+  .drow,
+  .dgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); column-gap: 22px; }
+  .drow { grid-template-rows: auto; grid-auto-rows: 0; overflow: hidden; }
+  .drow > :global(.of) { visibility: hidden; }
+  .dgrid { row-gap: 30px; }
+  .dmix { margin-top: 20px; }
+  .dgrid .skCard { width: 100%; }
+  .dnote { display: flex; align-items: center; gap: 10px; margin-top: 34px; color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
+  .discoverPage .dstate { margin-top: 24px; }
+
+  /* The title sits 9px under the cover (.t margin); the card adds no gap of its own. */
+  :is(.discoverPage, .kwPanel) .n-library-card { gap: 0; }
+  /* The cover's ::after shares the popovers' z-index; isolating the cover keeps it under an open filter window. */
+  :is(.discoverPage, .kwPanel) .n-library-card__cover { isolation: isolate; }
+  :is(.discoverPage, .kwPanel) .n-library-card {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    transition: transform var(--t-fast), box-shadow var(--t-fast);
+  }
+  :is(.discoverPage, .kwPanel) .n-library-card:hover .n-library-card__cover {
+    box-shadow: var(--ep-shadow-cover);
+  }
+  :is(.discoverPage, .kwPanel) .n-library-card__cover {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--ep-radius-cover);
+    box-shadow: var(--ep-shadow-cover);
+  }
+  :is(.discoverPage, .kwPanel) .n-library-card__cover::after {
+    --discover-cover-specular-shadow: inset 0 0 0 1px var(--ep-line);
+    position: absolute;
+    z-index: var(--component-browse-browseinlinepicker-z-index);
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: var(--discover-cover-specular-shadow);
+    content: "";
+    pointer-events: none;
+  }
+  :is(.discoverPage, .kwPanel) .n-library-card__info { display: grid; gap: 2px; margin-top: 9px; }
+  :is(.discoverPage, .kwPanel) .n-library-card__title {
+    min-height: 0;
+    overflow: hidden;
+    color: var(--ep-ink-1);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .discoverPage .n-library-card__title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    line-clamp: 2;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+  :is(.discoverPage, .kwPanel) .n-library-card__meta { min-width: 0; }
+  .discoverCaption {
+    display: block;
+    overflow: hidden;
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* browse-search.html: keyword results. A filter line of sources with their counts, then one quiet
+     group per source that found something; whitespace groups them, no section boxes. */
+  .kwPanel {
+    container: kw / inline-size;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--component-browse-searchlanding-padding);
+    scrollbar-width: none;
+  }
+  .kwPanel::-webkit-scrollbar { display: none; }
+  .kwLoading { display: flex; color: var(--ep-ink-3); }
+  .kwSub { display: flex; align-items: center; gap: 24px; min-height: 28px; }
+  .kwFilter {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .kwFilter::-webkit-scrollbar { display: none; }
+  .kwFilter button {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-2);
+    font: 500 13px/18px var(--ep-font-ui);
+    white-space: nowrap;
+    transition: color 150ms var(--ep-ease-out);
+  }
+  .kwFilter button:hover,
+  .kwFilter button[aria-pressed="true"] { color: var(--ep-ink-1); }
+  .kwFilter button::after {
+    position: absolute;
+    bottom: 1px;
+    left: calc(50% - 8px);
+    width: 16px;
+    height: 2px;
+    border-radius: var(--radius-full);
+    background: var(--ep-accent);
+    content: "";
+    transform: scaleX(0);
+    transition: transform 180ms var(--ep-ease-out);
+  }
+  .kwFilter button[aria-pressed="true"]::after { transform: scaleX(1); }
+  .kwFilter b { color: var(--ep-ink-3); font-size: 12px; font-weight: 500; }
+  .kwTotal { flex: none; margin-left: auto; color: var(--ep-ink-2); font-size: 12px; line-height: 16px; }
+  .kwGroup { margin-top: 30px; }
+  .kwGroupHead { display: flex; align-items: center; gap: 10px; min-height: 20px; margin-bottom: 12px; }
+  /* browse-search.html .gh: the source's name, its language flag, then "12 results" in the third ink. */
+  .kwGroupHead h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    color: var(--ep-ink-1);
+    font: 600 14px/20px var(--ep-font-ui);
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .kwGroupName { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .kwCount { flex: none; color: var(--ep-ink-3); font-size: 12px; line-height: 16px; white-space: nowrap; }
+  .kwSeeAll {
+    flex: none;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-3);
+    font: 500 12px/18px var(--ep-font-ui);
+    transition: color 150ms var(--ep-ease-out);
+  }
+  .kwSeeAll:hover,
+  .kwSeeAll:focus-visible { color: var(--ep-ink-1); }
+  /* Seven covers across at rest (.row7); the rest scroll sideways. "See all" wraps one source into a grid. */
+  .kwRow {
+    --kw-columns: 7;
+    display: grid;
+    grid-auto-columns: calc((100% - (var(--kw-columns) - 1) * 22px) / var(--kw-columns));
+    grid-auto-flow: column;
+    gap: 22px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .kwRow::-webkit-scrollbar { display: none; }
+  .kwRow:not(.is-expanded) { cursor: grab; }
+  /* railScroll sets data-rail-dragging at runtime, so the attribute is global to the compiler. */
+  .kwRow:global([data-rail-dragging]) { cursor: grabbing; user-select: none; }
+  .kwRow:global([data-rail-dragging]) :global(*) { cursor: grabbing; }
+  .kwRow.is-expanded {
+    grid-template-columns: repeat(var(--kw-columns), minmax(0, 1fr));
+    grid-auto-flow: row;
+    row-gap: 28px;
+    overflow: visible;
+  }
+  .kwRowSkeleton { margin-top: 30px; }
+  .kwRow .skCard { width: 100%; }
+  /* browse-search.html keeps seven columns at 800; only a narrower panel drops to four. */
+  @container kw (width < 600px) { .kwRow { --kw-columns: 4; } }
+  .kwCard { position: relative; min-width: 0; }
+  /* A button resets letter-spacing to normal; cards and filters keep the page's tracking, as browse-search.html's links do. */
+  .kwPanel button { letter-spacing: inherit; }
+  .kwMark { background: none; color: var(--ep-accent); }
+  /* browse-search.html .row7 .add, bare (user, 2026-12-11): only the glyph, in the Library card's Resume style (no
+     chip, cover ink lifted off the art by a soft shadow, accent when pointed at), at the cover's top right on hover
+     or focus. The button keeps a 26px hit box, so the 16px glyph sits 10px in from the corner, where Resume sits.
+     Icon only: "Add" is 58px on a 115px cover, but most locales' word ("Adicionar", 91px) covers the art
+     and overflows the 71px covers at 800, so the name lives in the tooltip and the accessible label. */
+  .kwAdd {
+    position: absolute;
+    z-index: var(--component-browse-browseinlinepicker-z-index);
+    top: 5px;
+    right: 5px;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--component-browse-kwadd-radius);
+    background: none;
+    color: var(--ep-band-ink);
+    opacity: 0;
+    cursor: pointer;
+    transition: opacity 150ms var(--ep-ease-out), color 150ms var(--ep-ease-out), transform 120ms var(--ep-ease-out);
+  }
+  .kwAdd :global(svg),
+  .browseInLibrary :global(svg) { flex: none; filter: var(--ep-band-glyph-shadow); }
+  .kwCard:hover .kwAdd,
+  .kwCard:focus-within .kwAdd { opacity: 1; }
+  .kwAdd:hover:not(:disabled) { color: var(--ep-accent); }
+  .kwAdd:active:not(:disabled) { transform: scale(0.88); }
+  .kwAdd:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 0; }
+  .kwAdd:disabled { cursor: default; }
+  /* library.html .pop .in .add, bare: a work in the library keeps a mint check in Add's exact place, shown at all
+     times. It pops in when Add turns into it. Positioned after the cover, it paints above it without a z-index. */
+  .browseInLibrary {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    color: var(--ep-band-ok);
+  }
+  .kwPending {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 30px;
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .kwPendingLine {
+    position: relative;
+    flex: none;
+    width: 120px;
+    height: 2px;
+    overflow: hidden;
+    border-radius: var(--radius-full);
+    background: var(--ep-track);
+  }
+  .kwPendingLine i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: var(--ep-accent);
+    transition: width 240ms var(--ep-ease-out);
+  }
+  /* Empty and error states: icon, title, one line; left-aligned, no frame (states.html .st). */
+  .kwState { max-width: 380px; margin-top: 30px; }
+  .kwPanel > .kwState:first-child { margin-top: 8px; }
+  .kwState__ic {
+    display: block;
+    width: 22px;
+    height: 22px;
+    color: var(--ep-ink-3);
+    line-height: 0;
+  }
+  .kwState h3 { margin: 14px 0 0; color: var(--ep-ink-1); font: 600 14px/20px var(--ep-font-ui); }
+  .kwState .ep-btn { margin-top: 16px; }
+  .kwState p { max-width: 34ch; margin: 6px 0 0; color: var(--ep-ink-2); font-size: 13px; line-height: 18px; }
+  .kwError { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ep-ink-1); font-size: 13px; line-height: 18px; }
+  .kwError :global(svg) { flex: none; color: var(--ep-danger); }
+  .kwErrorBody { max-width: 60ch; margin: 4px 0 0 24px; color: var(--ep-ink-2); font-size: 12px; line-height: 16px; }
+
 </style>
 
 <script module lang="ts">

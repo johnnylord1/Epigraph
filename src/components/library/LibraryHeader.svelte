@@ -8,7 +8,6 @@
   import WindowControlsInline from "../layout/WindowControlsInline.svelte";
 
   type Props = {
-    heading?: string;
     sectionTabs: LibrarySectionTabVM[];
     headerControls?: Snippet;
     centerContent?: Snippet;
@@ -18,7 +17,6 @@
   };
 
   let {
-    heading = "Library",
     sectionTabs,
     headerControls,
     centerContent,
@@ -95,11 +93,12 @@
     flex-direction: column;
     align-items: stretch;
     flex-shrink: 0;
-    padding-top: var(--component-library-topbar-height);
+    padding-top: var(--library-header-topbar-offset, var(--component-library-topbar-height));
   }
 
+  /* The legacy topbar stays hidden by Layout (ShellTitleBar + the sidebar Search own that role);
+     only its grid template is kept here. */
   .header :global(.library-header-topbar) {
-    display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
     gap: calc(16px * var(--component-library-scale));

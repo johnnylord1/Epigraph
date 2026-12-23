@@ -3,6 +3,7 @@
   import type { LibraryViewMode } from "../../lib/libraryDisplay";
   import {
     estimateLibraryVirtualRowSize,
+    libraryGridGap,
     virtualRowsToItemRange,
   } from "../../lib/library/virtualGrid";
   import LibraryCard from "./LibraryCard.svelte";
@@ -12,6 +13,7 @@
     type LibraryMotionEnvironment,
   } from "../../lib/library/motionGate";
   import { prefersReducedMotion } from "../../lib/motion/motion";
+  import { store } from "../../store/state.svelte";
   import { cubicOut } from "svelte/easing";
   import type { TransitionConfig } from "svelte/transition";
   import { onMount } from "svelte";
@@ -35,6 +37,7 @@
     showOutline?: boolean;
     showSelectableState?: boolean;
     onOpen?: (id: string, event: MouseEvent | KeyboardEvent) => void;
+    onResume?: (id: string) => void;
     onContextMenu?: (id: string, event: MouseEvent) => void;
     onPointerDown?: (id: string, event: PointerEvent) => void;
     onPointerUp?: (id: string, event: PointerEvent) => void;
@@ -45,6 +48,12 @@
     virtualizeAfter?: number;
     active?: boolean;
     panelMotionEnabled?: boolean;
+    /**
+     * A recent's wall: the day of each card ("Today", "Yesterday"…), in card order. A rail runs above
+     * every row where a day starts and names it at the day's first card; in List it is a heading over
+     * the day's first row.
+     */
+    dayLabels?: readonly string[] | null;
   };
 
   let {
@@ -60,6 +69,7 @@
     showOutline = true,
     showSelectableState = false,
     onOpen = () => {},
+    onResume,
     onContextMenu,
     onPointerDown,
     onPointerUp,
@@ -70,11 +80,31 @@
     virtualizeAfter = 1200,
     active = true,
     panelMotionEnabled = true,
+    dayLabels = null,
   }: Props = $props();
+
+  // library-history.html `.grid.tl .dl`: a 16px rail and 12px under it; in List the day's first row
+  // drops 48px (30px at the top) and its heading sits 26px above it.
+  const DAY_RAIL_SPACE = 28;
+  const LIST_DAY_SPACE = 48;
+  const LIST_FIRST_DAY_SPACE = 30;
 
   let motionEnvironment: LibraryMotionEnvironment = $state(DEFAULT_LIBRARY_MOTION_ENVIRONMENT);
 
-  const safeColumns = $derived(viewMode === "list" ? 1 : Math.max(1, effectiveColumns || 1));
+  // "Auto" fills the row like the mockup's `repeat(auto-fill, minmax(min, 1fr))`: 150px covers
+  // with a 24px gutter in the grid, 104px covers with a 14px gutter in the compact grid. The density
+  // setting moves the gutters.
+  const density = $derived(store.settings.libraryDensityPreset ?? "default");
+  const densityGap = $derived(libraryGridGap(viewMode, density));
+  const autoColumns = $derived(store.settings.libraryPreferredGridColumns === "auto");
+  const autoGrid = $derived(viewMode === "grid" && autoColumns);
+  const autoCompact = $derived(viewMode === "compact_grid" && autoColumns);
+  const safeColumns = $derived.by(() => {
+    if (viewMode === "list") return 1;
+    if (autoGrid && viewportWidth > 0) return Math.max(1, Math.floor((viewportWidth + densityGap.column) / (150 + densityGap.column)));
+    if (autoCompact && viewportWidth > 0) return Math.max(1, Math.floor((viewportWidth + densityGap.column) / (104 + densityGap.column)));
+    return Math.max(1, effectiveColumns || 1);
+  });
   const resolvedItemCount = $derived(itemCount ?? items.length);
   const shouldVirtualize = $derived(resolvedItemCount > virtualizeAfter);
   const virtualRowCount = $derived(Math.ceil(resolvedItemCount / safeColumns));
@@ -88,19 +118,19 @@
   let viewportScrollTop = $state(0);
   let viewportClientHeight = $state(0);
 
-  const fallbackColumnGap = $derived(viewMode === "compact_grid" ? 18 : 24);
-  const fallbackRowGap = $derived(viewMode === "list" ? 2 : viewMode === "compact_grid" ? 32 : 40);
-  const columnGap = $derived(viewMode === "list" ? 0 : columnGapPx || fallbackColumnGap);
-  const rowGap = $derived(viewMode === "list" ? 2 : rowGapPx || fallbackRowGap);
+  // Only the default density takes its gutters from the stylesheet.
+  const measuresGap = $derived(viewMode !== "list" && density === "default");
+  const columnGap = $derived((measuresGap && columnGapPx) || densityGap.column);
+  const rowGap = $derived((measuresGap && rowGapPx) || densityGap.row);
   const columnWidth = $derived.by(() => {
     const usable = Math.max(0, viewportWidth - columnGap * (safeColumns - 1));
     return usable > 0 ? usable / safeColumns : 148;
   });
   const estimatedItemHeight = $derived.by(() => {
     if (viewMode === "list") return estimateLibraryVirtualRowSize(viewMode, listRowHeight) - 2;
-    const copyHeight = viewMode === "compact_grid" ? 38 : 66;
+    const copyHeight = viewMode === "compact_grid" ? 25 : 47;
     return Math.max(
-      estimateLibraryVirtualRowSize(viewMode) - fallbackRowGap,
+      estimateLibraryVirtualRowSize(viewMode) - libraryGridGap(viewMode).row,
       Math.ceil(columnWidth * 1.5 + copyHeight),
     );
   });
@@ -112,31 +142,62 @@
       : "",
   );
   const rowSize = $derived(Math.max(1, (measuredItemHeight || estimatedItemHeight) + rowGap));
-  const totalSize = $derived(Math.max(0, virtualRowCount * rowSize - rowGap));
+  const timelineDays = $derived(
+    dayLabels && resolvedItemCount > 0 && dayLabels.length === resolvedItemCount ? dayLabels : null,
+  );
+  // With day rails the rows are no longer evenly spaced: `tops[row]` is where a row's rail (or, without
+  // one, its cards) starts and `extras[row]` the space the rail takes above the cards.
+  const timelineRows = $derived.by(() => {
+    const days = timelineDays;
+    if (!days) return null;
+    const columns = safeColumns;
+    const tops = new Array<number>(virtualRowCount + 1);
+    const extras = new Array<number>(virtualRowCount);
+    let top = 0;
+    for (let row = 0; row < virtualRowCount; row += 1) {
+      const start = row * columns;
+      const end = Math.min(days.length, start + columns);
+      let dayStarts = false;
+      for (let index = start; index < end && !dayStarts; index += 1) {
+        dayStarts = isDayStart(days, index);
+      }
+      const extra = !dayStarts ? 0 : viewMode !== "list" ? DAY_RAIL_SPACE : row === 0 ? LIST_FIRST_DAY_SPACE : LIST_DAY_SPACE;
+      tops[row] = top;
+      extras[row] = extra;
+      top += extra + rowSize;
+    }
+    tops[virtualRowCount] = top;
+    return { tops, extras };
+  });
+  const totalSize = $derived(
+    Math.max(0, (timelineRows ? timelineRows.tops[virtualRowCount] : virtualRowCount * rowSize) - rowGap),
+  );
   const overscanRows = $derived(viewMode === "list" ? 5 : 4);
 
   const visibleStartRow = $derived(
     shouldVirtualize
-      ? Math.max(0, Math.floor(viewportScrollTop / rowSize) - overscanRows)
+      ? Math.max(0, rowAtOffset(viewportScrollTop) - overscanRows)
       : 0,
   );
   const visibleEndRow = $derived(
     shouldVirtualize
       ? Math.min(
           virtualRowCount,
-          visibleStartRow
-            + Math.ceil(Math.max(viewportClientHeight, rowSize * 3) / rowSize)
-            + overscanRows * 2,
+          timelineRows
+            ? rowAtOffset(viewportScrollTop + Math.max(viewportClientHeight, rowSize * 3)) + 1 + overscanRows
+            : visibleStartRow
+              + Math.ceil(Math.max(viewportClientHeight, rowSize * 3) / rowSize)
+              + overscanRows * 2,
         )
       : virtualRowCount,
   );
   const renderedItems = $derived.by(() => {
     const start = visibleStartRow * safeColumns;
     const end = Math.min(resolvedItemCount, visibleEndRow * safeColumns);
-    const rendered: Array<{ index: number; vm: LibraryCardVM }> = [];
+    const rendered: Array<{ index: number; vm: LibraryCardVM; rail: DayRail | null }> = [];
     for (let index = start; index < end; index += 1) {
       const vm = resolveItem(index);
-      if (vm) rendered.push({ index, vm });
+      if (vm) rendered.push({ index, vm, rail: dayRailAt(index) });
     }
     return rendered;
   });
@@ -197,10 +258,15 @@
     };
   }
 
+  // Svelte keeps a card's first exit options for as long as the card lives. Were the duration fixed
+  // then, a card that once faded out and came back would leave with a fade beside cards that leave at
+  // once, and that mixed group is never removed: its cards stay on screen over the new layout. Read
+  // when the exit starts, the duration is the same for the whole group.
   function cardExit(_node: Element): TransitionConfig {
-    if (!animateMembership) return { duration: 0 };
     return {
-      duration: 160,
+      get duration() {
+        return animateMembership ? 160 : 0;
+      },
       easing: cubicOut,
       css: (t) => `opacity:${t};scale:${0.96 + 0.04 * t}`,
     };
@@ -272,9 +338,14 @@
       });
     };
 
-    syncViewport();
+    // The first callback comes after layout and before paint: reading here instead would lay out
+    // every card just created, synchronously. It also follows the window's height.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(syncViewport);
+    if (observer) observer.observe(el);
+    else syncViewport();
     el.addEventListener("scroll", scheduleViewportSync, { passive: true });
     return () => {
+      observer?.disconnect();
       el.removeEventListener("scroll", scheduleViewportSync);
       if (syncFrame !== null) cancelAnimationFrame(syncFrame);
     };
@@ -307,8 +378,42 @@
     const row = Math.floor(index / safeColumns);
     const column = index % safeColumns;
     const x = column * (columnWidth + columnGap);
-    const y = row * rowSize;
+    const y = timelineRows ? timelineRows.tops[row] + timelineRows.extras[row] : row * rowSize;
     return `width:${columnWidth}px;transform:translate3d(${x}px,${y}px,0);`;
+  }
+
+  type DayRail = { label: string; end: boolean };
+
+  function isDayStart(days: readonly string[], index: number): boolean {
+    return index === 0 || days[index] !== days[index - 1];
+  }
+
+  /** The last row whose top is at or above `offset`. */
+  function rowAtOffset(offset: number): number {
+    if (!timelineRows) return Math.floor(offset / rowSize);
+    const { tops } = timelineRows;
+    let low = 0;
+    let high = Math.max(0, virtualRowCount - 1);
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (tops[middle] <= offset) low = middle;
+      else high = middle - 1;
+    }
+    return low;
+  }
+
+  // Every card of a row where a day starts carries a piece of the rail; the day's first card names it and
+  // the hairline crosses the gutter until the day's last card or the row's end.
+  function dayRailAt(index: number): DayRail | null {
+    const days = timelineDays;
+    if (!days || !timelineRows) return null;
+    const row = Math.floor(index / safeColumns);
+    if (!timelineRows.extras[row]) return null;
+    const starts = isDayStart(days, index);
+    if (viewMode === "list") return starts ? { label: days[index], end: true } : null;
+    const dayEnds = index === days.length - 1 || days[index + 1] !== days[index];
+    const rowEnds = index % safeColumns === safeColumns - 1;
+    return { label: starts ? days[index] : "", end: dayEnds || rowEnds };
   }
 </script>
 
@@ -316,10 +421,11 @@
   class="virtual-grid"
   class:is-windowed={shouldVirtualize}
   class:is-reflowing={reflowing}
+  class:grid-auto={autoGrid}
   class:grid-compact={viewMode === "compact_grid"}
   class:grid-list={viewMode === "list"}
   bind:this={gridEl}
-  style={`height:${totalSize}px;${listCoverStyle}`}
+  style={`height:${totalSize}px;--day-rail-gutter:${columnGap}px;${listCoverStyle}`}
 >
   <span class="gap-probe" aria-hidden="true" bind:this={gapProbe}></span>
   {#each renderedItems as item (item.vm.id)}
@@ -334,9 +440,11 @@
         vm={item.vm}
         {viewMode}
         {showProgress}
+        showCounts={store.settings.libraryShowCounts ?? true}
         {showOutline}
         {showSelectableState}
         {onOpen}
+        {onResume}
         {onContextMenu}
         {onPointerDown}
         {onPointerUp}
@@ -348,6 +456,9 @@
         {motionEnvironment}
         {panelMotionEnabled}
       />
+      {#if item.rail}
+        <span class="day-rail" class:is-end={item.rail.end}>{#if item.rail.label}<b>{item.rail.label}</b>{/if}</span>
+      {/if}
     </div>
   {/each}
 </div>
@@ -367,14 +478,14 @@
     top: 0;
     left: 0;
     width: var(--library-grid-column-gap, 24px);
-    height: var(--library-grid-row-gap, 40px);
+    height: var(--library-grid-row-gap, 30px);
     visibility: hidden;
     pointer-events: none;
   }
 
   .virtual-grid.grid-compact .gap-probe {
-    width: var(--library-grid-compact-column-gap, 18px);
-    height: var(--library-grid-compact-row-gap, 32px);
+    width: var(--library-grid-compact-column-gap, 14px);
+    height: var(--library-grid-compact-row-gap, 18px);
   }
 
   .grid-item {
@@ -387,6 +498,43 @@
 
   .grid-item > :global(*) {
     width: 100%;
+  }
+
+  .grid-item > .day-rail {
+    position: absolute;
+    top: -28px;
+    left: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 16px;
+    color: var(--ep-ink-2);
+    font: 500 12px/16px var(--ep-font-ui);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .day-rail b {
+    font-weight: 500;
+  }
+
+  .day-rail::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    margin-right: calc(var(--day-rail-gutter, 24px) * -1);
+    background: var(--ep-line);
+  }
+
+  .day-rail.is-end::after {
+    margin-right: 0;
+  }
+
+  .virtual-grid.grid-list .grid-item > .day-rail {
+    top: -26px;
+    right: calc(10px * var(--component-library-scale, 1));
+    left: calc(10px * var(--component-library-scale, 1));
+    width: auto;
   }
 
   /* Only while a filter or sort settles: cards that stay glide to their new slot. */

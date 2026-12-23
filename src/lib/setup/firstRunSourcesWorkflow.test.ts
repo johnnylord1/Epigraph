@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildFirstRunNovelRepositories, createFirstRunSourcesWorkflow, type FirstRunRepository } from "./firstRunSourcesWorkflow";
+import { buildFirstRunNovelRepositories, catalogLanguageForLocale, createFirstRunSourcesWorkflow, type FirstRunRepository } from "./firstRunSourcesWorkflow";
 import { createEmptyNovelRepositoryState } from "../novels/repositoryState";
 
 describe("first-run sources workflow", () => {
+  it("opens the catalog on the app's own variant of a language before another variant", () => {
+    expect(catalogLanguageForLocale(["en", "pt", "pt-BR"], "pt-BR")).toBe("pt-BR");
+    expect(catalogLanguageForLocale(["en", "pt"], "pt-BR")).toBe("pt");
+    expect(catalogLanguageForLocale(["en", "Português"], "pt-BR")).toBe("Português");
+    expect(catalogLanguageForLocale(["ja"], "pt-BR")).toBeNull();
+  });
+
   it("writes only after explicit submission and rejects duplicates", async () => {
     const add = vi.fn(async (kind: "manga" | "novels", url: string) => ({
       id: "repo-1", kind, url, name: "Repository", extensions: [],

@@ -22,6 +22,7 @@ import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.snackbar.Snackbar
+import epigraph.support.showSourceMigrationGuide
 import epigraph.ui.motion.ListEntryAnimation
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.IFlexible
@@ -45,7 +46,6 @@ import eu.kanade.tachiyomi.ui.source.globalsearch.GlobalSearchController
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getBottomGestureInsets
 import eu.kanade.tachiyomi.util.system.getResourceColor
-import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.system.spToPx
 import eu.kanade.tachiyomi.util.view.activityBinding
@@ -542,7 +542,7 @@ class BrowseController :
                     router.pushController(ExtensionFilterController().withFadeTransaction())
                 }
                 R.id.action_migration_guide -> {
-                    activity?.openInBrowser(HELP_URL)
+                    activity?.showSourceMigrationGuide()
                 }
                 R.id.action_sources_settings -> {
                     router.pushController(SettingsBrowseController().withFadeTransaction())
@@ -1001,7 +1001,7 @@ class BrowseController :
                 )
             }
             R.id.action_migration_guide -> {
-                activity?.openInBrowser(HELP_URL)
+                activity?.showSourceMigrationGuide()
             }
             R.id.action_sources_settings -> {
                 router.pushController(SettingsBrowseController().withFadeTransaction())
@@ -1057,8 +1057,6 @@ class BrowseController :
     data class SmartSearchConfig(val origTitle: String, val origMangaId: Long) : Parcelable
 
     companion object {
-        const val HELP_URL = "https://mihon.app/docs/guides/source-migration"
-
         /**
          * Delay used to push non-essential first-entry work past the cross-fade settle
          * (see [eu.kanade.tachiyomi.ui.main.RootTabsController.TAB_SWAP_DURATION_MS] +

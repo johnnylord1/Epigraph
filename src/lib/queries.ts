@@ -31,6 +31,7 @@ export const GET_LIBRARY_SEARCH_SNAPSHOT = `
       nodes {
         id
         title
+        author
         thumbnailUrl
         realUrl
         inLibrary
@@ -67,9 +68,16 @@ export const GET_ALL_MANGA = `
       nodes {
         id
         title
+        author
         thumbnailUrl
         inLibrary
         downloadCount
+        source {
+          id
+          name
+          lang
+          displayName
+        }
       }
     }
   }
@@ -507,24 +515,6 @@ export const STOP_DOWNLOADER = `
             name
             pageCount
             mangaId
-            manga { id title thumbnailUrl }
-          }
-        }
-      }
-    }
-  }
-`;
-
-export const CLEAR_DOWNLOADER = `
-  mutation ClearDownloader {
-    clearDownloader(input: {}) {
-      downloadStatus {
-        state
-        queue {
-          progress
-          state
-          chapter {
-            id name pageCount mangaId
             manga { id title thumbnailUrl }
           }
         }

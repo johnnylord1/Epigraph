@@ -37,6 +37,7 @@ describe("normalizeBookProgress", () => {
       pageIndex: null,
       totalPages: null,
       sectionLabel: null,
+      sectionProgression: null,
       renderer: null,
     });
   });
@@ -59,6 +60,7 @@ describe("normalizeBookProgress", () => {
       pageIndex: 12,
       totalPages: 24,
       sectionLabel: "Page 12",
+      sectionProgression: null,
       renderer: "pdf",
     });
   });
@@ -184,9 +186,29 @@ describe("book progress precedence", () => {
       href: "OPS/ch1.xhtml",
       progressPercent: 0.42,
       sectionLabel: "Chapter 1",
-      lastReadAt: 200,
+      lastReadAt: 100,
       renderer: "epub",
     });
+  });
+
+  it("keeps the newest exact position and its timestamp together", () => {
+    const earlier = {
+      bookId: "book-1",
+      location: "epubcfi(/6/18)",
+      href: "OPS/ch9.xhtml",
+      progressPercent: 0.9,
+      lastReadAt: 100,
+      renderer: "epub" as const,
+    };
+    const latest = {
+      ...earlier,
+      location: "epubcfi(/6/2)",
+      href: "OPS/ch1.xhtml",
+      progressPercent: 0.1,
+      lastReadAt: 200,
+    };
+    expect(mergeBookProgress(earlier, latest)).toMatchObject(latest);
+    expect(mergeBookProgress(latest, earlier)).toMatchObject(latest);
   });
 
   it("promotes fallback EPUB progress to precise progress when a location arrives", () => {
@@ -241,6 +263,60 @@ describe("book progress precedence", () => {
       .toEqual({ href: "c1.xhtml#note-2", progression: null });
     expect(parseReadiumLocator("epubcfi(/6/2)")).toBeNull();
     expect(parseReadiumLocator("{not json")).toBeNull();
+  });
+
+  it("opens a position an older desktop build wrapped for sync at its exact CFI", () => {
+    expect(resolveBookResumeTarget({
+      bookId: "book-1",
+      location: JSON.stringify({ cfi: "epubcfi(/6/8!/4/2)", href: "OPS/ch2.xhtml", progression: 0.3 }),
+      href: "OPS/ch2.xhtml",
+      progressPercent: 0.3,
+      lastReadAt: 123,
+      renderer: "epub",
+    })).toBe("epubcfi(/6/8!/4/2)");
+  });
+
+  it("opens a phone locator with a CFI in its chapter at the CFI, and one with a stale CFI in its own chapter", () => {
+    const hrefs = ["Text/c2.xhtml", "Text/c5.xhtml"];
+    const sections = new Map(hrefs.map((href) => [href, { href }]));
+    const spine = {
+      spineItems: hrefs.map((href) => ({ href })),
+      get: (target: string) => target.startsWith("epubcfi(/6/4!") ? sections.get("Text/c2.xhtml")
+        : target.startsWith("epubcfi(/6/10!") ? sections.get("Text/c5.xhtml")
+        : sections.get(target.split("#")[0]) ?? null,
+    };
+    const progress = (epubcfi: string) => ({
+      bookId: "book-1",
+      location: JSON.stringify({
+        href: "OEBPS/Text/c5.xhtml",
+        type: "application/xhtml+xml",
+        locations: { epubcfi, fragments: ["p7"], position: 12, progression: 0.3, totalProgression: 0.55 },
+      }),
+      href: "OEBPS/Text/c5.xhtml",
+      progressPercent: 0.55,
+      lastReadAt: 500,
+      renderer: "epub" as const,
+    });
+
+    expect(resolveBookResumeTarget(progress("epubcfi(/6/10!/4/2/6)"), spine)).toBe("epubcfi(/6/10!/4/2/6)");
+    expect(resolveBookResumeTarget(progress("epubcfi(/6/4!/4/2/6)"), spine)).toBe("OEBPS/Text/c5.xhtml#p7");
+    expect(parseReadiumLocator(progress("epubcfi(/6/4!/4/2/6)").location)?.progression).toBe(0.3);
+  });
+
+  it("falls back to the independent chapter if the saved JSON locator is damaged", () => {
+    const saved = normalizeBookProgress({
+      bookId: "book-1",
+      location: "  {invalid-json",
+      href: "OPS/Text/chap3.xhtml#p7",
+    });
+    expect(resolveBookResumeTarget(saved)).toBe(saved.href);
+    expect(resolveBookResumeTarget({ ...saved, href: null })).toBeNull();
+  });
+
+  it("keeps how far into the section a position is", () => {
+    expect(normalizeBookProgress({ bookId: "b", sectionProgression: 0.4 }).sectionProgression).toBe(0.4);
+    expect(normalizeBookProgress({ bookId: "b", sectionProgression: 3 }).sectionProgression).toBe(1);
+    expect(normalizeBookProgress({ bookId: "b" }).sectionProgression).toBeNull();
   });
 
   it("prefers the precise resume target when both precise and fallback values exist", () => {
@@ -331,7 +407,7 @@ describe("book progress precedence", () => {
       href: "OPS/ch4.xhtml",
       progressPercent: 0.31,
       sectionLabel: "Chapter 4",
-      lastReadAt: 200,
+      lastReadAt: 150,
     });
   });
 });

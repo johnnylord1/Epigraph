@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reader</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* The reader takes the whole window. Its controls float over the page and fade out while reading. */
+.rd { position: absolute; inset: 0; background: oklch(0.1 0.008 287); }
+/* the room a docked comments sheet takes on each side (0 when closed); the page column, bottom bar and hairline give way */
+.rd { --cm-l: 0px; --cm-r: 0px; --cm-b: 0px; }
+.pages { position: absolute; inset: 0 var(--cm-r) var(--cm-b) var(--cm-l); display: flex; justify-content: center; align-items: stretch; gap: 2px; }
+.pg { height: 100%; aspect-ratio: 2 / 3; position: relative; overflow: hidden; background: oklch(0.92 0 0); }
+.pg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) contrast(1.15) brightness(1.05); }
+.pg + .pg { display: none; }
+/* wide windows show a two-page spread */
+@container win (width >= 1600px) { .pg + .pg { display: block; } }
+
+.top { position: absolute; inset: 0 0 auto 0; height: 92px; padding-left: 12px; display: flex; align-items: flex-start; padding-top: 7px; gap: 10px;
+  background: linear-gradient(oklch(0.1 0.008 287 / 0.92), oklch(0.1 0.008 287 / 0.6) 45%, transparent); }
+.top .ib { color: var(--ink-1); }
+/* the bar tools share the caption buttons' tone; open or hovered they light up */
+.top .r .ib { color: var(--ink-2); } .top .r .ib:hover, .top .r .ib.on { color: var(--ink-1); }
+.top .ttl { display: flex; align-items: baseline; gap: 10px; padding-top: 5px; min-width: 0; }
+.top .ttl .w { font: 500 16px/20px var(--display); letter-spacing: -0.01em; white-space: nowrap; }
+.top .ttl .c { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top .r { margin-left: auto; margin-top: -7px; height: 44px; display: flex; align-items: center; gap: 4px; }
+.top .caption { margin-left: 10px; }
+.top .ib.on { background: oklch(1 0 0 / 0.12); }
+/* floating inspectors sit cleanly at the right edge; compact menus anchor to their button */
+.rd > .layer { position: absolute; top: 52px; z-index: 3; }
+
+.rd .hair { left: var(--cm-l); bottom: var(--cm-b); width: calc((100% - var(--cm-l) - var(--cm-r)) * var(--hp, 0)); }
+.bot { position: absolute; inset: auto var(--cm-r) var(--cm-b) var(--cm-l); height: 96px; display: flex; align-items: flex-end; padding: 0 20px 18px; gap: 18px;
+  background: linear-gradient(transparent, oklch(0.1 0.008 287 / 0.6) 55%, oklch(0.1 0.008 287 / 0.92)); }
+.bot .link { font-size: 12px; color: var(--ink-2); }
+.bot .link svg { width: 14px; height: 14px; }
+.scrub { flex: 1; position: relative; height: 20px; display: flex; align-items: center; }
+.scrub .track { position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: oklch(1 0 0 / 0.14); display: flex; gap: 2px; overflow: hidden; }
+.scrub .track i { flex: 1; background: oklch(1 0 0 / 0.0); }
+.scrub .fill { position: absolute; left: 0; height: 3px; border-radius: 2px; background: var(--accent); }
+.scrub .knob { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 4px; background: var(--ink-1); box-shadow: 0 1px 4px oklch(0 0 0 / 0.5); }
+.scrub .tip { position: absolute; bottom: 20px; transform: translateX(-50%); font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 7px; background: var(--overlay); box-shadow: var(--overlay-shadow); }
+.bot .pn { font-size: 12px; color: var(--ink-2); white-space: nowrap; min-width: 56px; text-align: right; }
+.bot .pn b { color: var(--ink-1); font-weight: 600; }
+/* the chapter's comments sit beside the page count, with the count the source reports (none when it reports none) */
+.cmb { display: inline-flex; align-items: center; gap: 5px; flex: none; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; transition: color 0.12s; }
+.cmb svg { width: 16px; height: 16px; }
+.cmb:hover { color: var(--ink-1); }
+.cmb.on { color: var(--accent); }
+
+/* The end of a chapter, in the paged styles only (Single, Double, Fade). Turning past the last page lands on this quiet
+   beat; one more turn, Enter or the button opens the next chapter. In Strip the next chapter continues below. No box, no cover. */
+.end { position: absolute; inset: 0; display: grid; place-items: center; }
+.end .in { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.end .was { font-size: 12px; color: var(--ink-3); }
+.end .t { margin-top: 8px; font-size: 20px; line-height: 26px; font-weight: 500; color: var(--ink-1); letter-spacing: -0.01em; }
+.end .btn { margin-top: 28px; }
+/* with Auto next chapter on, a hairline fills under the button and the chapter opens by itself */
+.end .auto { margin-top: 16px; width: 120px; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.end .auto .line { width: 100%; }
+.end .auto .line i { animation: end-count 5s linear both; }
+@keyframes end-count { from { width: 0; } to { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .end .auto .line i { animation: none; width: 60%; } }
+
+/* Long strip: one column of pages scrolled with the wheel, fit to width under the zoom setting, an 8px gap with Page gap on.
+   With Auto next chapter on, the next chapter is appended below. Between them sits a quiet two-step title, no box and
+   no rule: the chapter that just ended (dimmer, smaller), a small arrow, then the one that begins.
+   The top bar names the chapter in view and the scrubber follows the scroll; scrolling lets the bars step away. */
+.lstrip { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+.lstrip::-webkit-scrollbar { display: none; }
+.lstrip .col { width: min(720px, 60%); margin: 0 auto; padding-bottom: 96px; display: flex; flex-direction: column; gap: 8px; }
+.spg { aspect-ratio: 2 / 3; position: relative; overflow: hidden; background: oklch(0.92 0 0); }
+.spg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) contrast(1.15) brightness(1.05); }
+.chm { padding: 36px 0 40px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.chm > div { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.chm .n { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.chm .t { font-size: 18px; line-height: 24px; font-weight: 500; letter-spacing: -0.01em; color: var(--ink-1); }
+.chm .was .t { font-size: 15px; line-height: 20px; color: var(--ink-2); }
+.chm .ar { color: var(--ink-3); opacity: 0.7; }
+.chm .ar svg { width: 16px; height: 16px; }
+
+/* Its own window (DetachedReaderApp): the same reader, nothing added. The main window stays behind and keeps the library;
+   closing this window or Back saves progress and closes it. Only the More menu loses "Open in its own window". */
+.desk { position: absolute; inset: 0; }
+.desk .main { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.desk::after { content: ""; position: absolute; inset: 0; background: oklch(0.08 0.01 287 / 0.45); pointer-events: none; }
+.desk .rwin { position: absolute; z-index: 1; top: 84px; right: 72px; width: 1180px; height: 860px; border-radius: 10px; overflow: hidden; box-shadow: var(--win-shadow); container: win / inline-size; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const w = B.lantern;
+const page = (seed) => `<div class="pg"><img src="https://picsum.photos/seed/${seed}/800/1200" alt=""></div>`;
+// pages that open a panel set READER_OPEN before the kit runs this
+const OPEN = window.READER_OPEN || "";
+const PANEL = READER_PANELS[OPEN] ? OPEN : "";
+// "window" shows the reader in its own window over the main one
+const WIN = OPEN === "window";
+if (WIN) READER_PANELS.more = READER_PANELS.more.replace(/<div class="mi">(?:(?!<div).)*Open in its own window<\/div>/, "");
+// variants: "end" shows the chapter's end, "calm" opens with the controls already faded (reading)
+const END = OPEN === "end";
+// "strip" shows the long strip at the seam between chapter 88 and 89
+const STRIP = OPEN === "strip";
+if (STRIP) READER_PANELS.options = comicOptions("strip");
+const total = 38, at = END ? total : STRIP ? 37 : 12, pct = (at / total) * 100;
+const spg = (ch, n) => `<div class="spg" data-ch="${ch}" data-n="${n}"><img src="https://picsum.photos/seed/strip${ch}p${n}/800/1200" alt=""></div>`;
+const strip = `<div class="lstrip"><div class="col">
+    ${[33, 34, 35, 36, 37, 38].map((n) => spg(88, n)).join("")}
+    <div class="chm">
+      <div class="was" data-ch="88" data-n="38"><span class="n">Finished · Chapter 88</span><span class="t">Night Ledger</span></div>
+      <span class="ar">${ico("caret")}</span>
+      <div class="nxt" data-ch="89" data-n="1"><span class="n">Next · Chapter 89</span><span class="t">Lamplighters</span></div>
+    </div>
+    ${[1, 2, 3, 4].map((n) => spg(89, n)).join("")}
+  </div></div>`;
+const nextUp = `<div class="end"><div class="in">
+    <div class="was">End of chapter 88</div>
+    <div class="t">Chapter 89 · Lamplighters</div>
+    <span class="btn primary">Continue${ico("arrow")}</span>
+    <div class="auto"><span class="line"><i></i></span><span>Next chapter in 5 s</span></div>
+  </div></div>`;
+document.getElementById("root").innerHTML = `<div class="stage"><div class="win"><div class="rd ${OPEN === "calm" ? "calm" : ""}">
+  ${END ? nextUp : STRIP ? strip : `<div class="pages">${page("pagea12")}${page("pagea13")}</div>`}
+  <div class="top">
+    <span class="ib">${ico("back")}</span>
+    <div class="ttl"><span class="w">${w[0]}</span><span class="c">Chapter 88 · Night Ledger</span></div>
+    <div class="r">
+      <span class="ib" data-p="chapters" title="Chapters">${ico("list")}</span><span class="ib" data-p="options" title="Reader and view">${ico("sliders")}</span><span class="ib" data-p="more">${ico("more")}</span>
+      <div class="caption"><span>${ico("min", 10)}</span><span>${ico("max", 10)}</span><span>${ico("close", 10)}</span></div>
+    </div>
+  </div>
+  ${END ? "" : `<div class="bot">
+    <span class="link">${ico("back")}Chapter 87</span>
+    <div class="scrub"><div class="track"></div><div class="fill" style="width:${pct}%"></div><span class="knob" style="left:${pct}%"></span><span class="tip" style="left:${pct}%">${at}</span></div>
+    <span class="pn"><b>${at}</b> / ${total}</span>
+    <span class="cmb" data-p="comments" title="Comments · 128">${ico("chat")}<span>128</span></span>
+    <span class="link">Chapter 89${ico("fwd")}</span>
+  </div>`}
+  <i class="hair" style="--hp:${pct / 100}"></i>
+  ${PANEL ? READER_PANELS[PANEL].replace('class="layer ', 'class="layer open ') : ""}
+</div></div></div>`;
+if (WIN) {
+  const win = document.querySelector(".win"), rd = win.querySelector(".rd");
+  win.innerHTML = `<div class="desk"><iframe class="main" src="library.html" tabindex="-1"></iframe><div class="rwin"></div></div>`;
+  win.querySelector(".rwin").append(rd);
+}
+wireReaderPanels(PANEL);
+// "comments" opens the chapter's comments docked on the right ("comments-bottom": along the bottom); every reader page
+// has the button, so the sheet opens from any of them
+const CM = /^comments/.test(OPEN);
+wireComments(document.querySelector(".rd"), OPEN === "comments-bottom" ? "bottom" : OPEN === "comments-left" ? "left" : "right", CM);
+if (STRIP) {
+  // open at the seam: the end of chapter 88 above, its title and the first page of 89 below
+  const ls = document.querySelector(".lstrip"), rd = document.querySelector(".rd");
+  const ttl = rd.querySelector(".top .ttl .c"), pn = rd.querySelector(".bot .pn"), fill = rd.querySelector(".scrub .fill"),
+    knob = rd.querySelector(".scrub .knob"), tip = rd.querySelector(".scrub .tip"), hair = rd.querySelector(".hair"),
+    links = rd.querySelectorAll(".bot .link");
+  const NAMES = { 88: ["Night Ledger", 38], 89: ["Lamplighters", 34] };
+  const follow = () => {
+    const mid = ls.scrollTop + ls.clientHeight * 0.33;
+    let cur = ls.querySelector("[data-n]");
+    ls.querySelectorAll("[data-n]").forEach((el) => { if (el.offsetTop <= mid) cur = el; });
+    const ch = +cur.dataset.ch, n = +cur.dataset.n, [name, of] = NAMES[ch], p = (n / of) * 100 + "%";
+    ttl.textContent = `Chapter ${ch} · ${name}`;
+    pn.innerHTML = `<b>${n}</b> / ${of}`;
+    fill.style.width = p; knob.style.left = p; tip.style.left = p; tip.textContent = n; hair.style.setProperty("--hp", n / of);
+    links[0].lastChild.textContent = `Chapter ${ch - 1}`; links[1].firstChild.textContent = `Chapter ${ch + 1}`;
+  };
+  const seam = ls.querySelector(".chm");
+  ls.scrollTop = seam.offsetTop + seam.offsetHeight / 2 - ls.clientHeight * 0.5;
+  follow();
+  let quiet, armed = false;
+  setTimeout(() => { armed = true; }, 300);
+  ls.addEventListener("scroll", () => {
+    follow();
+    if (!armed) return;
+    // reading by scroll: the bars step away, as on a page turn
+    clearTimeout(quiet); quiet = setTimeout(() => { if (!rd.querySelector(":scope > .layer.open")) rd.classList.add("calm"); }, 120);
+  }, { passive: true });
+}
+</script>
+</body>
+</html>

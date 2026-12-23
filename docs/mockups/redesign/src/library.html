@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.scroll { padding: 36px clamp(28px, 3.4cqw, 56px) 0; }
+.hero { display: flex; gap: 32px; align-items: flex-end; }
+.hero .cover { width: 152px; height: 228px; }
+.hero .info { flex: 1; min-width: 0; padding-bottom: 4px; }
+.hero h1 { font-size: 38px; line-height: 42px; }
+.hero .by { font: italic 400 16px/22px var(--display); color: var(--ink-2); margin-top: 6px; }
+.hero .rib { margin-top: 22px; }
+.hero .rib .ft { display: flex; align-items: center; gap: 22px; margin-top: 12px; }
+.hero .rib .ft .go { margin-top: 0; }
+.hero .rib .det { margin-bottom: 9px; font-size: 13px; font-weight: 500; color: var(--ink-2); cursor: pointer; }
+.hero .rib .ib { margin: 0 0 9px -12px; }
+.also { width: clamp(240px, 24cqw, 320px); flex: none; align-self: flex-end; }
+.also .eyebrow { margin-bottom: 8px; }
+.mini { display: flex; gap: 12px; align-items: center; height: 62px; padding: 0 8px; margin: 0 -8px; border-radius: 10px; }
+.mini.hov { background: var(--hover); }
+.mini .cover { width: 34px; height: 51px; border-radius: 4px; }
+.mini .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini .m { font-size: 12px; line-height: 16px; color: var(--ink-2); margin-top: 2px; }
+.mini .tx { min-width: 0; flex: 1; }
+.mini .fresh { color: var(--accent); font-weight: 500; }
+@container canvas (width < 900px) { .also { display: none; } }
+
+.libhead { display: flex; align-items: baseline; gap: 28px; margin-top: 40px; }
+/* sort label and Add files on the Comics/Books baseline; the icon buttons centre on that line and the
+   -6px margin puts the last icon's ink on the grid's right edge */
+.tools { margin-left: auto; margin-right: -9px; display: flex; align-items: center; height: 30px; gap: 2px; }
+.tools > .fw, .tools > .vw { align-self: center; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 30px 24px; margin-top: 20px; }
+.tile .cw { position: relative; }
+.tile .cover { width: 100%; aspect-ratio: 2 / 3; }
+.tile .pbar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; z-index: 2; border-radius: 0 0 6px 6px; overflow: hidden; background: oklch(0 0 0 / 0.35); }
+.tile .pbar i { display: block; height: 100%; background: var(--accent); }
+.tile:hover .cover, .tile.hov .cover { box-shadow: 0 2px 4px oklch(0 0 0 / 0.3), 0 18px 36px -10px oklch(0 0 0 / 0.65); }
+.cap { margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 3px; align-items: baseline; }
+.cap .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* counts are plain numbers: accent = unread, mint = downloaded */
+.cap .counts { display: inline-flex; gap: 8px; font: 600 12px/16px var(--ui); }
+.cap .un { color: var(--accent); }
+.cap .dl { color: var(--mint); }
+.cap .who { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; line-height: 16px; white-space: nowrap; }
+.cap .who .au { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cap .who .sep { color: var(--ink-3); flex: none; }
+.cap .who .src { color: var(--ink-3); flex: none; display: inline-flex; align-items: center; gap: 5px; }
+.cap .who img { width: 12px; height: 12px; border-radius: 50%; object-fit: cover; flex: none; opacity: 0.9; }
+/* quick continue: bare glyph + label at top-right over a soft top scrim — clear of the bottom progress hairline, no box or capsule */
+.tile .cw::after { content: ""; position: absolute; inset: 0 0 auto 0; height: 38%; z-index: 1; border-radius: 6px 6px 0 0; background: linear-gradient(oklch(0.08 0.015 287 / 0.76), transparent); opacity: 0; pointer-events: none; transition: opacity 140ms ease-out; }
+.tile:hover .cw::after, .tile.hov .cw::after { opacity: 1; }
+.tile .quick { position: absolute; right: 10px; top: 9px; z-index: 2; padding: 2px 0 4px; display: inline-flex; align-items: center; gap: 5px; color: oklch(0.98 0.008 300); font: 500 12px/15px var(--ui); letter-spacing: -0.005em; text-shadow: 0 1px 6px oklch(0 0 0 / 0.65); opacity: 0; transform: translateY(-2px); transition: opacity 120ms ease-out, transform 140ms cubic-bezier(.2,.8,.2,1), color 120ms ease-out; }
+.tile .quick::after { content: ""; position: absolute; right: 0; bottom: 0; width: 22px; height: 1.5px; border-radius: 1px; background: linear-gradient(270deg, var(--accent), transparent); opacity: 0.75; transition: width 160ms cubic-bezier(.2,.8,.2,1), opacity 120ms ease-out; }
+.tile:hover .quick, .tile.hov .quick { opacity: 1; transform: none; }
+.tile .quick svg { width: 10px; height: 10px; color: var(--accent); flex: none; filter: drop-shadow(0 1px 4px oklch(0 0 0 / 0.5)); }
+.tile .quick:hover { color: var(--accent); }
+.tile .quick:hover::after { width: 100%; opacity: 1; }
+.tip { position: absolute; z-index: 5; left: 50%; bottom: -30px; transform: translateX(-30%); white-space: nowrap; font-size: 12px; padding: 5px 9px; border-radius: 7px; background: var(--overlay); box-shadow: var(--overlay-shadow); color: var(--ink-2); }
+/* empty library: no hero, no tools. It fills the window: what the library is, the four ways in, and popular
+   works from your sources to start with. No boxes: columns and covers on the canvas. */
+.empty { min-height: 100%; display: flex; flex-direction: column; justify-content: space-between; padding-bottom: clamp(28px, 4.5vh, 56px); }
+.empty > * + * { margin-top: clamp(28px, 4.5vh, 56px); }
+.empty h1 { font: 600 30px/36px var(--ui); letter-spacing: -0.025em; }
+.empty .lede { color: var(--ink-2); font-size: 14px; line-height: 22px; margin-top: 10px; max-width: 64ch; }
+.ways { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: clamp(24px, 3cqw, 48px); }
+.way { display: flex; flex-direction: column; align-items: flex-start; }
+.way > svg { width: 22px; height: 22px; color: var(--ink-2); }
+.way .t { font-weight: 600; font-size: 14px; margin-top: 14px; }
+.way .m { font-size: 13px; line-height: 19px; color: var(--ink-3); margin-top: 5px; }
+.way .link { margin-top: auto; padding-top: 12px; font-size: 13px; }
+.way.acc > svg { color: var(--accent); }
+@container canvas (width < 900px) { .ways { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 28px; } }
+.pop .rh { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+.pop .rh .meta { color: var(--ink-3); }
+.pop .rh .link { margin-left: auto; font-size: 12.5px; }
+.pop .row { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(118px, 15vh, 168px), 1fr)); grid-auto-rows: 0; grid-template-rows: auto; column-gap: 22px; overflow: hidden; }
+.pop .row .cw { position: relative; }
+.pop .row .cover { width: 100%; aspect-ratio: 2 / 3; }
+.pop .row .t { margin-top: 9px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pop .row .m { margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 5px; }
+.pop .row .m img { width: 12px; height: 12px; border-radius: 50%; object-fit: cover; }
+.pop .add { position: absolute; right: 8px; top: 8px; height: 30px; padding: 0 10px 0 8px; border-radius: 8px; display: none; align-items: center; gap: 6px; background: oklch(0.15 0.02 290 / 0.72); backdrop-filter: blur(12px); color: white; font-size: 12px; font-weight: 500; }
+.pop .add svg { width: 14px; height: 14px; }
+.pop .hov .add { display: inline-flex; }
+.pop .hov .cover { box-shadow: 0 2px 4px oklch(0 0 0 / 0.3), 0 18px 36px -10px oklch(0 0 0 / 0.65); }
+.pop .in .add { display: inline-flex; color: var(--mint); }
+/* Updates and History swap the second caption line: new chapters and when, or the chapter you are on and when */
+.cap .who.wu, .cap .who.wr, .grid[data-mode=upd] .cap .who.wd, .grid[data-mode=his] .cap .who.wd { display: none; }
+.grid[data-mode=upd] .cap .who.wu, .grid[data-mode=his] .cap .who.wr { display: flex; }
+.grid.v-compact[data-mode] .cap .who.wu, .grid.v-compact[data-mode] .cap .who.wr { display: none; }
+.cap .who .nw { color: var(--accent); font-weight: 500; flex: none; }
+.grid[data-mode=upd] .cap .counts .un { display: none; } /* "N new" already says it */
+.grid > [hidden] { display: none !important; }
+/* a recent lays the wall out in time: a day divider spans the row above each day's works */
+.tip b { font-weight: 600; } .tip .un { color: var(--accent); } .tip .dl { color: var(--mint); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// work, read, total, downloaded, lang, source
+const S = [
+  [B.salt, 31, 31, 0, "br", "Local"], [B.orchard, 54, 96, 12, "jp", "MangaDex"], [B.tide, 12, 210, 4, "kr", "Asura"],
+  [B.moth, 0, 44, 0, "", ""], [B.kingdom, 160, 188, 0, "jp", "MangaDex"], [B.ash, 73, 73, 73, "jp", "Comick"],
+  [B.coyote, 9, 22, 0, "us", "Tapas"], [B.night, 120, 133, 8, "jp", "MangaDex"], [B.engine, 2, 18, 0, "fr", "Local"],
+  [B.sword, 44, 61, 0, "kr", "Asura"], [B.coral, 78, 80, 2, "jp", "MangaDex"], [B.starling, 29, 47, 0, "us", "Tapas"],
+  [B.heron, 0, 12, 0, "gb", "Royal Road"], [B.ember, 33, 33, 0, "kr", "Asura"], [B.veil, 5, 40, 5, "jp", "Comick"],
+  [B.map, 18, 26, 0, "es", "Local"], [B.lamp, 61, 64, 3, "br", "MangaDex"], [B.lantern, 87, 140, 12, "jp", "MangaDex"],
+];
+// folders: new chapters [index, count, when] newest first; history [index, when] last read first; shelf per index
+const NEW = [[4, 28, "1h ago"], [9, 17, "3h ago"], [7, 13, "Today"], [1, 6, "Yesterday"], [16, 3, "Yesterday"], [10, 2, "2 days ago"]];
+const HIS = [[17, "20 min ago"], [4, "2h ago"], [7, "Yesterday"], [9, "Yesterday"], [1, "2 days ago"], [2, "3 days ago"], [10, "Last week"], [11, "Last week"],
+  [5, "2 weeks ago"], [6, "2 weeks ago"], [16, "Last month"], [14, "Last month"], [15, "2 months ago"], [8, "3 months ago"], [0, "In March"], [13, "In January"]];
+const SH = ["Completed", "Reading", "Reading", "Plan to read", "Reading", "Favorites", "Reading", "Reading", "Plan to read", "Reading", "Reading", "Reading", "Dropped", "Favorites", "Reading", "On hold", "Reading", "Reading"];
+const cur = B.lantern;
+const also = [[B.kingdom, 161, 28], [B.night, 121, 13], [B.sword, 45, 17]];
+function tile([b, r, t, dl, lang, src], i) {
+  const un = t - r, nu = NEW.findIndex((x) => x[0] === i), hs = HIS.findIndex((x) => x[0] === i);
+  const data = `data-src="${src}" data-r="${r}" data-t="${t}" data-dl="${dl}" data-nw="${nu < 0 ? 0 : NEW[nu][1]}" data-up="${nu}" data-hs="${hs}" data-uw="${nu < 0 ? "" : NEW[nu][2]}" data-hw="${hs < 0 ? "" : HIS[hs][1]}" data-sh="${SH[i]}"`;
+  // Updates and History swap the second caption line for what that folder is about
+  const alt = `${nu < 0 ? "" : `<div class="who wu"><span class="nw">${NEW[nu][1]} new</span><span class="sep">·</span><span class="au">${NEW[nu][2]}</span></div>`}${hs < 0 ? "" : `<div class="who wr"><span class="au">Chapter ${Math.min(r + 1, t)}</span><span class="sep">·</span><span class="src">${HIS[hs][1]}</span></div>`}`;
+  const prog = r > 0 && r < t ? `<span class="pbar"><i style="width:${Math.round(r / t * 100)}%"></i></span>` : "";
+  const counts = `<span class="counts">${un ? `<span class="un">${un}</span>` : ""}${dl ? `<span class="dl">${dl}</span>` : ""}</span>`;
+  const tip = i === 1 ? `<span class="tip"><span class="un"><b>${un}</b> unread</span> · <span class="dl"><b>${dl}</b> downloaded</span></span>` : "";
+  return `<div class="tile ${i === 2 ? "hov" : ""}" ${data}><div class="cw">${cover(b)}${prog}<span class="quick" title="Resume">${ico("play")}Resume</span></div>
+    <div class="cap" style="position:relative"><div class="t">${esc(b[0])}</div>${counts}${tip}
+    <div class="who wd"><span class="au">${b[1]}</span>${src ? `<span class="sep">·</span><span class="src">${lang ? flag(lang) : ""}${src}</span>` : ""}</div>${alt}</div></div>`;
+}
+// READER_OPEN "empty": a library with no works yet
+if (window.READER_OPEN === "empty") {
+  // nothing in the library: shelves and Recents count zero (no new chapters on works you do not have)
+  Object.values(SHELVES).forEach((l) => l.forEach((x) => (x[1] = 0)));
+  Object.values(RECENTS).forEach((l) => l.forEach((x) => (x[2] = 0)));
+  const way = (icon, t, m, link, cls = "") => `<div class="way ${cls}">${ico(icon)}<div class="t">${t}</div><div class="m">${m}</div><span class="link ${cls}">${link}</span></div>`;
+  const POP = [[B.ember, "kr", "Asura Scans"], [B.veil, "jp", "Comick"], [B.kingdom, "jp", "MangaDex"], [B.tide, "kr", "Asura Scans"], [B.moth, "us", "Tapas"], [B.night, "jp", "MangaDex"], [B.lamp, "br", "MangaDex"], [B.heron, "gb", "Royal Road"], [B.engine, "fr", "Comick"]];
+  frame({ active: "library", work: { downloads: ["", ""] }, sync: { none: true }, body: `<div class="empty">
+  <div class="libhead" style="margin-top:4px">
+    <div class="kind sm" role="tablist" aria-label="Content type"><span class="on">Comics<b>0</b></span><span>Books<b>0</b></span></div>
+  </div>
+  <div>
+    <h1>Your library is empty</h1>
+    <p class="lede">Works you add live here with your progress, new chapters and downloads. Add them from your sources, import files you already have, or bring a library over from another app or your phone.</p>
+  </div>
+  <div class="ways">
+    ${way("browse", "Browse your sources", "6 sources installed: MangaDex, Comick, Asura Scans and more.", "Open Browse", "acc")}
+    ${way("import", "Import files", "EPUB, PDF, CBZ and images, or a whole folder. You can also drop them anywhere in this window.", "Choose files")}
+    ${way("drive", "Restore a backup", "An Epigraph, Mihon or Tachiyomi backup. Progress, shelves and tracking come with it.", "Choose a backup")}
+    ${way("phone", "Sync with your phone", "Pair Epigraph on Android and its library, progress and sources arrive here.", "Pair a phone")}
+  </div>
+  <section class="pop">
+    <div class="rh"><h3 class="h3">Popular on your sources</h3><span class="meta">Add one to start</span></div>
+    <div class="row">${POP.map(([b, lang, src], i) => `<div class="${i === 1 ? "hov" : i === 3 ? "in" : ""}"><div class="cw">${cover(b)}<span class="add">${i === 3 ? `${ico("check")}In library` : `${ico("plus")}Add`}</span></div><div class="t">${esc(b[0])}</div><div class="m">${flag(lang)}${src}</div></div>`).join("")}</div>
+  </section>
+</div>` });
+} else {
+// READER_OPEN "removed": a work was just removed; the grid closes the gap and the undo moves to the title bar
+const removed = window.READER_OPEN === "removed";
+const GRID = removed ? S.filter((x) => (x[0] || x)[0] !== B.sword[0]) : S;
+frame({ active: "library", dusk: true, glow: cur[2], over: window.READER_OPEN === "confirm" ? `<div class="scrim"></div>${dlgRemove("mid")}` : "", notice: removed ? { text: "Removed The Quiet Swordsman", act: "Undo", kbd: "Ctrl Z", cd: 60 } : undefined, body: `
+  <section class="hero lit" style="--hue:${cur[3]}">
+    ${cover(cur)}
+    <div class="info">
+      <h1 class="wt">${cur[0]}</h1>
+      <div class="by">${cur[1]}</div>
+      <div class="rib"><div class="ey">Where you stopped · 88 of 140</div><div class="at">Chapter 88 · Night Ledger</div><div class="ft"><span class="go">Continue reading${ico("arrow")}</span><span class="det">Details</span><span class="ib">${ico("more")}</span></div></div>
+    </div>
+    <div class="also">
+      <div class="eyebrow">Also reading</div>
+      ${also.map(([b, ch, n], i) => `<div class="mini ${i === 1 ? "hov" : ""}">${cover(b)}<div class="tx"><div class="t">${b[0]}</div><div class="m">Chapter ${ch}<span class="fresh">&ensp;${n} new</span></div></div></div>`).join("")}
+    </div>
+  </section>
+  <div class="libhead">
+    <div class="kind sm" role="tablist" aria-label="Content type"><span class="on">Comics<b>142</b></span><span>Books<b>59</b></span></div>
+    <div class="tools">${refreshBtn()}${sortBtn()}${filterBtn()}${viewBtn()}</div>
+  </div>
+  <div class="grid">${GRID.map(tile).join("")}</div>` });
+wireSort(window.READER_OPEN === "sort");
+wireView(window.READER_OPEN === "display");
+wireFilter("Comics", window.READER_OPEN === "filter");
+wireFolders("Comics");
+wireRefresh({ refresh: "dialog", refreshing: "run" }[window.READER_OPEN]);
+}
+</script>
+</body>
+</html>

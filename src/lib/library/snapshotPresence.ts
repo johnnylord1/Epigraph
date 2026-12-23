@@ -7,6 +7,9 @@ export interface LibrarySnapshotScope {
   serverUrl?: string | null;
 }
 
+/** Saves not written to storage yet, by scope; the newest answer for anyone reading a snapshot. */
+export const pendingLibrarySnapshots = new Map<string, { mangas: unknown[]; categories: unknown[] }>();
+
 interface StorageLike {
   getItem(key: string): string | null;
 }
@@ -39,12 +42,15 @@ export function hasLibrarySnapshot(scope: LibrarySnapshotScope = {}) {
   if (!storage) return false;
 
   try {
-    const raw = storage.getItem(LIBRARY_SNAPSHOT_KEY);
-    if (!raw) return false;
-    const snapshots = JSON.parse(raw) as Record<string, unknown>;
-    if (!snapshots || typeof snapshots !== "object") return false;
-
-    const snapshot = snapshots[librarySnapshotScopeKey(scope)];
+    const scopeKey = librarySnapshotScopeKey(scope);
+    let snapshot: unknown = pendingLibrarySnapshots.get(scopeKey);
+    if (!snapshot) {
+      const raw = storage.getItem(LIBRARY_SNAPSHOT_KEY);
+      if (!raw) return false;
+      const snapshots = JSON.parse(raw) as Record<string, unknown>;
+      if (!snapshots || typeof snapshots !== "object") return false;
+      snapshot = snapshots[scopeKey];
+    }
     if (!snapshot || typeof snapshot !== "object") return false;
     const record = snapshot as Record<string, unknown>;
     const mangas = Array.isArray(record.mangas) ? record.mangas : [];

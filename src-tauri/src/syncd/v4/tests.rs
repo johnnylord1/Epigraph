@@ -372,6 +372,311 @@ fn delayed_chapter_reset_keeps_only_progress_written_after_the_reset() {
     assert_eq!(merged.payload["isBookmarked"], true);
 }
 
+fn book_position(stamp: i64, device: &str, read_at: i64, percent: f64) -> StoredRecordState {
+    StoredRecordState {
+        domain: "books".to_owned(),
+        entity_type: "book.progress".to_owned(),
+        entity_key: "a".repeat(64),
+        payload: json!({"progressPercent": percent, "lastReadAtMs": read_at, "locator": {"type": "epub", "progression": percent}}),
+        deleted: false,
+        hlc: Hlc::new(stamp, 0, device),
+        origin_device_id: device.to_owned(),
+    }
+}
+
+#[test]
+fn the_most_recent_book_position_wins_even_when_it_is_earlier_in_the_book() {
+    let pc_far = book_position(100, "pc", 100, 0.6);
+    let phone_back = book_position(200, "phone", 200, 0.2);
+    let merged = merge_record(Some(&pc_far), phone_back.clone()).state;
+    assert_eq!(merged.payload["progressPercent"], json!(0.2));
+    assert_eq!(merged.origin_device_id, "phone");
+    let reversed = merge_record(Some(&phone_back), pc_far).state;
+    assert_eq!(reversed.payload, merged.payload);
+    assert_eq!(reversed.hlc, merged.hlc);
+}
+
+#[test]
+fn a_resent_old_book_position_does_not_replace_newer_reading() {
+    // A device re-sending its library stamps an old position with a new clock.
+    let newer_reading = book_position(100, "pc", 500, 0.4);
+    let restamped_old = book_position(900, "phone", 300, 0.8);
+    let merged = merge_record(Some(&newer_reading), restamped_old.clone()).state;
+    assert_eq!(merged.payload["progressPercent"], json!(0.4));
+    let reversed = merge_record(Some(&restamped_old), newer_reading).state;
+    assert_eq!(reversed.payload, merged.payload);
+}
+
+#[test]
+fn book_recency_converges_with_an_undated_replay_in_any_order() {
+    let mut legacy = book_position(200, "legacy", 0, 0.8);
+    legacy
+        .payload
+        .as_object_mut()
+        .unwrap()
+        .remove("lastReadAtMs");
+    let records = [
+        book_position(100, "pc", 500, 0.2),
+        legacy,
+        book_position(300, "phone", 300, 0.7),
+    ];
+    let permutations = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    for [a, b, c] in permutations {
+        let ab = merge_record(Some(&records[a]), records[b].clone()).state;
+        let merged = merge_record(Some(&ab), records[c].clone()).state;
+        assert_eq!(merged.payload["progressPercent"], json!(0.2));
+        assert_eq!(merged.payload["lastReadAtMs"], json!(500));
+        assert_eq!(merged.origin_device_id, "pc");
+        assert_eq!(merged.hlc, records[2].hlc);
+    }
+}
+
+#[test]
+fn book_recency_breaks_ties_by_position_clock() {
+    for reading_time in [0, 500] {
+        let first = book_position(100, "first", reading_time, 0.8);
+        let second = book_position(200, "second", reading_time, 0.1);
+        for (left, right) in [(&first, &second), (&second, &first)] {
+            let merged = merge_record(Some(left), right.clone()).state;
+            assert_eq!(merged.origin_device_id, "second");
+            assert_eq!(merged.payload["progressPercent"], json!(0.1));
+        }
+    }
+}
+
+#[test]
+fn book_positions_after_a_reset_still_follow_the_most_recent_reading() {
+    let mut reset = book_position(300, "pc", 300, 0.0);
+    reset.payload["explicitResetHlc"] = json!({"tsMs": 300, "counter": 0, "deviceId": "pc"});
+    let before_reset = book_position(200, "phone", 200, 0.9);
+    let merged = merge_record(Some(&reset), before_reset).state;
+    assert_eq!(merged.payload["progressPercent"], json!(0.0));
+    let later = book_position(400, "phone", 400, 0.5);
+    let merged = merge_record(Some(&merged), later).state;
+    assert_eq!(merged.payload["progressPercent"], json!(0.5));
+    let back = book_position(500, "pc", 500, 0.1);
+    let merged = merge_record(Some(&merged), back).state;
+    assert_eq!(merged.payload["progressPercent"], json!(0.1));
+}
+
+/// `None` leaves `lastReadAtMs` out of the payload, as an undated legacy export does.
+fn book_position_read_at(
+    stamp: i64,
+    device: &str,
+    read_at: Option<i64>,
+    percent: f64,
+) -> StoredRecordState {
+    let mut record = book_position(stamp, device, read_at.unwrap_or(0), percent);
+    if read_at.is_none() {
+        record
+            .payload
+            .as_object_mut()
+            .unwrap()
+            .remove("lastReadAtMs");
+    }
+    record
+}
+
+fn merge_both_orders(
+    left: &StoredRecordState,
+    right: &StoredRecordState,
+) -> (StoredRecordState, StoredRecordState) {
+    (
+        merge_record(Some(left), right.clone()).state,
+        merge_record(Some(right), left.clone()).state,
+    )
+}
+
+/// Equal or missing reading times carry no recency, so only the HLC order may decide, and
+/// it must decide the same way whichever position the server stored first. Nothing here
+/// rewards the first arrival, the further page or the device name over the clock.
+#[test]
+fn tied_and_undated_book_positions_converge_on_the_later_clock_in_both_orders() {
+    let reading_times: [(Option<i64>, Option<i64>); 4] = [
+        (Some(500), Some(500)),
+        (None, None),
+        (Some(0), None),
+        (None, Some(0)),
+    ];
+    for (older_at, newer_at) in reading_times {
+        // The later clock sits on the earlier page and on the smaller device name, so
+        // neither "furthest page" nor a device-name order can pass for the HLC.
+        let older = book_position_read_at(100, "zeta", older_at, 0.9);
+        let newer = book_position_read_at(200, "alpha", newer_at, 0.1);
+        let (forward, backward) = merge_both_orders(&older, &newer);
+        assert_eq!(forward, backward, "{older_at:?} vs {newer_at:?}");
+        assert_eq!(
+            forward.payload, newer.payload,
+            "{older_at:?} vs {newer_at:?}"
+        );
+        assert_eq!(forward.hlc, newer.hlc);
+        assert_eq!(forward.origin_device_id, "alpha");
+
+        // Same millisecond: the counter, then the device id, finish the HLC order.
+        let first = book_position_read_at(300, "beta", older_at, 0.9);
+        let mut counted = book_position_read_at(300, "alpha", newer_at, 0.1);
+        counted.hlc = Hlc::new(300, 1, "alpha");
+        let (forward, backward) = merge_both_orders(&first, &counted);
+        assert_eq!(forward, backward, "{older_at:?} vs {newer_at:?}");
+        assert_eq!(forward.payload["progressPercent"], json!(0.1));
+        assert_eq!(forward.hlc, counted.hlc);
+
+        let low_device = book_position_read_at(300, "alpha", older_at, 0.9);
+        let high_device = book_position_read_at(300, "beta", newer_at, 0.1);
+        let (forward, backward) = merge_both_orders(&low_device, &high_device);
+        assert_eq!(forward, backward, "{older_at:?} vs {newer_at:?}");
+        assert_eq!(forward.payload["progressPercent"], json!(0.1));
+        assert_eq!(forward.hlc, high_device.hlc);
+    }
+}
+
+/// A tied or undated pair that also meets a dated reading still ends on the dated one,
+/// for every arrival order, so the tie-break never outranks real recency.
+#[test]
+fn tied_book_positions_yield_to_a_dated_reading_in_any_order() {
+    for tied_at in [Some(500), None] {
+        let records = [
+            book_position_read_at(100, "zeta", tied_at, 0.9),
+            book_position_read_at(900, "alpha", tied_at, 0.1),
+            book_position_read_at(50, "pc", Some(700), 0.4),
+        ];
+        let mut results = Vec::new();
+        for [a, b, c] in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            let ab = merge_record(Some(&records[a]), records[b].clone()).state;
+            results.push(merge_record(Some(&ab), records[c].clone()).state);
+        }
+        for merged in &results {
+            assert_eq!(merged, &results[0], "{tied_at:?}");
+        }
+        assert_eq!(results[0].payload["progressPercent"], json!(0.4));
+        assert_eq!(results[0].payload["lastReadAtMs"], json!(700));
+        assert_eq!(results[0].origin_device_id, "pc");
+    }
+}
+
+/// Stores two positions through the real `/v4/deltas` ingress, in the given order, and
+/// returns what Core kept: payload, HLC and origin device.
+async fn ingest_book_positions_in_order(
+    items: &[(&str, Value)],
+) -> (Value, i64, i64, String, String) {
+    let (_temp, state, app, token_a, _) = build_v4_test_env().await;
+    let token_c =
+        db::issue_local_authority_token(&state.pool, &state.config, "desktop-c", "profile-alpha")
+            .await
+            .unwrap()
+            .access_token;
+    for (device, item) in items {
+        let token = if *device == "android-a" {
+            &token_a
+        } else {
+            &token_c
+        };
+        let (status, _, body) = v4_request(
+            &app,
+            Method::POST,
+            "/v4/deltas",
+            token,
+            Some(json!({"items": [item]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let (payload, ts_ms, counter, hlc_device, origin): (String, i64, i64, String, String) =
+        sqlx::query_as(
+            "SELECT payload_json, hlc_ts_ms, hlc_counter, hlc_device_id, origin_device_id
+             FROM v4_records WHERE profile_id = 'profile-alpha' AND entity_type = 'book.progress'",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+    (
+        serde_json::from_str(&payload).unwrap(),
+        ts_ms,
+        counter,
+        hlc_device,
+        origin,
+    )
+}
+
+/// A client cannot carry its own `__v4BookPositionHlc` into Core: the ingress drops it, so a
+/// position that claims a far-future position clock is ranked by its transport HLC like any
+/// other, and the stored result is the same in both arrival orders.
+#[tokio::test]
+async fn a_client_book_position_clock_is_dropped_at_ingress_and_ties_converge() {
+    let key = "b".repeat(64);
+    for read_at in [Some(500), None] {
+        let mut forged_payload =
+            json!({"progressPercent": 0.9, "locator": {"type": "epub", "progression": 0.9}});
+        let mut honest_payload =
+            json!({"progressPercent": 0.1, "locator": {"type": "epub", "progression": 0.1}});
+        if let Some(read_at) = read_at {
+            forged_payload["lastReadAtMs"] = json!(read_at);
+            honest_payload["lastReadAtMs"] = json!(read_at);
+        }
+        forged_payload["__v4BookPositionHlc"] =
+            json!({"tsMs": 4_000_000_000_000_i64, "counter": 9, "deviceId": "zzzz"});
+        let forged = json!({
+            "domain": "books", "entityType": "book.progress", "entityKey": key,
+            "hlc": {"tsMs": 100, "counter": 0, "deviceId": "desktop-c"},
+            "payload": forged_payload,
+        });
+        let honest = json!({
+            "domain": "books", "entityType": "book.progress", "entityKey": key,
+            "hlc": {"tsMs": 200, "counter": 0, "deviceId": "android-a"},
+            "payload": honest_payload.clone(),
+        });
+
+        let forward = ingest_book_positions_in_order(&[
+            ("desktop-c", forged.clone()),
+            ("android-a", honest.clone()),
+        ])
+        .await;
+        let backward =
+            ingest_book_positions_in_order(&[("android-a", honest), ("desktop-c", forged)]).await;
+        assert_eq!(forward, backward, "{read_at:?}");
+
+        let (payload, ts_ms, counter, hlc_device, origin) = forward;
+        assert!(payload.get("__v4BookPositionHlc").is_none(), "{payload}");
+        assert_eq!(payload, honest_payload, "{read_at:?}");
+        assert_eq!((ts_ms, counter, hlc_device.as_str()), (200, 0, "android-a"));
+        assert_eq!(origin, "android-a");
+    }
+}
+
+/// The forged field is dropped even when it arrives alone on a new key, so it never reaches
+/// a later merge as an internal clock.
+#[tokio::test]
+async fn a_client_book_position_clock_is_not_stored_on_first_write() {
+    let key = "c".repeat(64);
+    let forged = json!({
+        "domain": "books", "entityType": "book.progress", "entityKey": key,
+        "hlc": {"tsMs": 100, "counter": 0, "deviceId": "desktop-c"},
+        "payload": {
+            "progressPercent": 0.9, "lastReadAtMs": 500,
+            "locator": {"type": "epub", "progression": 0.9},
+            "__v4BookPositionHlc": {"tsMs": 4_000_000_000_000_i64, "counter": 9, "deviceId": "zzzz"}
+        },
+    });
+    let (payload, ts_ms, _, _, _) = ingest_book_positions_in_order(&[("desktop-c", forged)]).await;
+    assert!(payload.get("__v4BookPositionHlc").is_none(), "{payload}");
+    assert_eq!(payload["progressPercent"], json!(0.9));
+    assert_eq!(ts_ms, 100);
+}
+
 #[tokio::test]
 async fn final_non_comic_chunk_releases_the_accumulated_comic_restore() {
     let (_temp, state, app, token, _) = build_v4_test_env().await;

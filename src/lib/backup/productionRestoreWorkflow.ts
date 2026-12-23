@@ -1,6 +1,6 @@
 import { prepareProductionNovels, restoreProductionNovels, preserveNovelCategoriesForBooksRestore } from "./restoreAdapters";
 import { novelRestoreRuntimeState } from "./novelsRestoreProvisioning";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../bridge";
 import { gql } from "../client";
 import { cache, CACHE_GROUPS, CACHE_KEYS } from "../cache";
 import { buildRestoreReadiness } from "../reconciliation/readiness";
@@ -169,7 +169,7 @@ async function refreshMangaLibrary(assertTarget = () => {}) {
   cache.set(CACHE_KEYS.LIBRARY, mangas, CACHE_GROUPS.LIBRARY);
 }
 
-async function restoreManga(file: File, data: MangaRestoreData, choices: Record<string, NativeSourceRestoreChoice>, observationOnly = false, assertTarget = () => {}) {
+async function restoreManga(file: File, data: MangaRestoreData, choices: Record<string, NativeSourceRestoreChoice>, observationOnly = false, assertTarget = () => {}, onProgress?: (fraction: number) => void) {
   const { runtime, reconciled, restoreProductionManga, applyParity } = await (async () => {
     const runtime = await loadSettingsStorageRuntime();
     assertTarget();
@@ -184,7 +184,7 @@ async function restoreManga(file: File, data: MangaRestoreData, choices: Record<
     assertTarget();
     return { runtime, reconciled, restoreProductionManga, applyParity };
   })().catch(error => { throw mangaPreparationError(error, observationOnly); });
-  const result = await restoreProductionManga(reconciled, { observationOnly, assertTarget });
+  const result = await restoreProductionManga(reconciled, { observationOnly, assertTarget, onProgress });
   if (result.status !== "succeeded") throw Object.assign(new Error(result.code), { provenNotAccepted: result.provenNotAccepted, externalTerminal: ["BACKEND_RESTORE_FAILURE", "BACKEND_RESTORE_LOST"].includes(result.code) });
   const warnings = await Promise.resolve().then(() => { assertTarget(); return applyParity(); })
     .catch(() => ["MANGA_RESTORE_CATEGORIES_NOT_KEPT"]);
@@ -224,7 +224,7 @@ export function createProductionRestoreWorkflow(options: ProductionRestoreOption
       : entry.libraryKinds.some(kind => kind === payload.kind))).map(payload => payload.kind)
     : entry.libraryKinds;
   const warnings: Record<string, string[]> = {};
-  async function restoreDomain(entry: BackupWorkflowFile, kind: string, observationOnly = false) {
+  async function restoreDomain(entry: BackupWorkflowFile, kind: string, observationOnly = false, onProgress?: (fraction: number) => void) {
     const runtime = await loadSettingsStorageRuntime().then(runtime => { assertTarget(); return runtime; })
       .catch(error => { throw kind === "manga" ? mangaPreparationError(error, observationOnly) : error; });
     const bytes = entry.restoreData as ArrayBuffer;
@@ -236,7 +236,7 @@ export function createProductionRestoreWorkflow(options: ProductionRestoreOption
         assertTarget();
         return { file, inspected };
       })().catch(error => { throw mangaPreparationError(error, observationOnly); });
-      warnings[id] = await restoreManga(file, inspected.restoreData as MangaRestoreData, choicesFor(entry), observationOnly, assertTarget);
+      warnings[id] = await restoreManga(file, inspected.restoreData as MangaRestoreData, choicesFor(entry), observationOnly, assertTarget, onProgress);
     } else if (kind === "novels") {
       const restored = await restoreProductionNovels(bytes, entry.kind === "novels-lnreader" ? "lnreader" : "epigraph", assertTarget);
       warnings[id] = [...(restored.mergeWarnings ?? []).map(w => w.code),
@@ -280,9 +280,15 @@ export function createProductionRestoreWorkflow(options: ProductionRestoreOption
       }
     },
     ready: async files => {
+      // A retry needs the remaining domains to be ready, not those that already committed.
+      const units = workflow.snapshot().units;
       for (const entry of files) {
-        if (selectedKinds(entry).includes("novels")) await prepareProductionNovels(entry.restoreData as ArrayBuffer, entry.kind === "novels-lnreader" ? "lnreader" : "epigraph", assertTarget);
-        if (selectedKinds(entry).includes("manga")) {
+        const selected = selectedKinds(entry);
+        if (entry.plan && selected.length === 0) return false;
+        const kinds = selected.filter(kind => units[`${entry.key}:${kind}`] !== "succeeded");
+        if (kinds.length === 0) continue;
+        if (kinds.includes("novels")) await prepareProductionNovels(entry.restoreData as ArrayBuffer, entry.kind === "novels-lnreader" ? "lnreader" : "epigraph", assertTarget);
+        if (kinds.includes("manga")) {
           const runtime = await loadSettingsStorageRuntime();
           assertTarget();
           const file = entry.plan ? await runtime.extractEpigraphMangaPayloadFile(entry.restoreData as ArrayBuffer) : entry.file;
@@ -292,10 +298,9 @@ export function createProductionRestoreWorkflow(options: ProductionRestoreOption
           if (buildRestoreReadiness(data.analysis, choicesFor(entry), data.inventory, data.availableExtensions).blocksRestore) return false;
         }
         if (entry.plan) {
-          const kinds = selectedKinds(entry);
           const current = await inspectEpigraph(entry.file);
           assertTarget();
-          if (!kinds.length || !current.plan || kinds.some(kind => {
+          if (!current.plan || kinds.some(kind => {
             const payload = current.plan!.payloads.find(p => p.kind === kind);
             return !payload?.canRestoreNow || !payload.canExecuteRestore;
           })) return false;
@@ -313,9 +318,10 @@ export function createProductionRestoreWorkflow(options: ProductionRestoreOption
     invocations: (entry, onProgress) => {
       const kinds = selectedKinds(entry);
       const executeDomain = async (kind: string, observationOnly = false) => {
-        await restoreDomain(entry, kind, observationOnly);
-        const completed = Object.entries(workflow.snapshot().units).filter(([id, status]) => id.startsWith(`${entry.key}:`) && status === "succeeded").length;
-        onProgress((completed + 1) / kinds.length);
+        const completed = () => Object.entries(workflow.snapshot().units).filter(([id, status]) => id.startsWith(`${entry.key}:`) && status === "succeeded").length;
+        // Suwayomi counts the works it imports; the last stretch covers what follows the import.
+        await restoreDomain(entry, kind, observationOnly, fraction => onProgress((completed() + fraction * 0.95) / kinds.length));
+        onProgress((completed() + 1) / kinds.length);
       };
       return (["manga", "books", "novels", "app"] as const).filter(kind => kinds.includes(kind)).map(kind => ({
         id: `${entry.key}:${kind}`, domain: kind,

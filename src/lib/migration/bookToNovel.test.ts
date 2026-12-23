@@ -75,14 +75,18 @@ describe("book to novel copy", () => {
 
     expect(next.entries.map((entry) => entry.id)).toEqual([detail.id]);
     expect(getNovelLibraryChapters(next, detail.id).map((chapter) => chapter.unread)).toEqual([false, false, true, true, true]);
-    expect(getNovelProgressEntry(next, detail.id)).toMatchObject({ chapterId: detail.chapters[2].id, chapterTitle: "Chapter 2: Ashes", updatedAt: 1_000 });
+    const landing = getNovelLibraryChapters(next, detail.id).find((chapter) => chapter.path === detail.chapters[2].path);
+    expect(getNovelProgressEntry(next, detail.id)).toMatchObject({ chapterId: landing?.id, chapterTitle: "Chapter 2: Ashes", updatedAt: 1_000 });
   });
 
   it("never moves progress backwards when the novel is already further along", () => {
     const detail = target();
-    const existing = updateNovelReadingProgress(upsertNovelInLibrary(emptyState(), detail), {
+    const added = upsertNovelInLibrary(emptyState(), detail);
+    // The library keeps its own chapter ids, not the source's.
+    const saved = getNovelLibraryChapters(added, detail.id).find((chapter) => chapter.path === detail.chapters[3].path)!;
+    const existing = updateNovelReadingProgress(added, {
       novelId: detail.id,
-      chapterId: detail.chapters[3].id,
+      chapterId: saved.id,
       chapterTitle: detail.chapters[3].title,
       chapterProgress: 0.2,
       updatedAt: 500,
@@ -93,7 +97,8 @@ describe("book to novel copy", () => {
     expect(preview).toMatchObject({ alreadyInLibrary: true, keepsExistingProgress: true, readCount: 0, confidence: 1 });
 
     const next = buildBookToNovelLibraryState(existing, detail, match, 2_000);
-    expect(getNovelProgressEntry(next, detail.id)).toMatchObject({ chapterId: detail.chapters[3].id, updatedAt: 500 });
+    const kept = getNovelLibraryChapters(next, detail.id).find((chapter) => chapter.path === detail.chapters[3].path);
+    expect(getNovelProgressEntry(next, detail.id)).toMatchObject({ chapterId: kept?.id, updatedAt: 500 });
   });
 
   it("only adds the novel when the book has no position yet", () => {

@@ -5,6 +5,7 @@ import {
   computeFileSha256,
   copyImportedBook,
   readFileAsArrayBuffer,
+  removeBookAssets,
   writeBookCover,
 } from "./storage";
 import { resolveImportedBookFingerprint } from "./import";
@@ -65,7 +66,24 @@ export async function importLocalBookFile(
   const existing = findBookByFingerprint(input.existingBooks, assetFingerprint);
   const id = existing?.id ?? createImportedBookId(subtype, assetFingerprint);
   const assetPath = await copyImportedBook(sourcePath, id);
+  try {
+    return await readImportedBook({ sourcePath, assetPath, id, subtype, existing: existing ?? null, assetFingerprint, now });
+  } catch (error) {
+    // A file that is not a book leaves no copy behind; one already in the library keeps its own.
+    if (!existing) await removeBookAssets(assetPath, null).catch(() => {});
+    throw error;
+  }
+}
 
+async function readImportedBook({ sourcePath, assetPath, id, subtype, existing, assetFingerprint, now }: {
+  sourcePath: string;
+  assetPath: string;
+  id: string;
+  subtype: BookSubtype;
+  existing: BookEntry | null;
+  assetFingerprint: string;
+  now: number;
+}): Promise<ImportedBookResult> {
   if (subtype === "epub") {
     const buffer = await readFileAsArrayBuffer(assetPath);
     const parsed = await parseEpubArchive(buffer, fileStem(sourcePath));

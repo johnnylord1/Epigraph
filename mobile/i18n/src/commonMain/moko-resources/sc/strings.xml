@@ -556,7 +556,6 @@
     <string name="does_not_prevent_unofficial_nsfw">Custu no impedit a estensiones no ufitziales o potentzialmente non curretas de ammustrare cuntenutos NSFW (18+) in s\'aplicatzione.</string>
     <string name="no_chapters_error">Perunu capìtulu agatadu</string>
     <string name="badges">Distintivos</string>
-    <string name="unofficial_extension_message">Custa estensione non benit dae sa lista de estensiones ufitziales de Tachiyomi.</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">No ufitziale</string>
     <string name="may_contain_nsfw">Diat pòdere cuntènnere cuntenutos NSFW (18+)</string>
@@ -655,7 +654,7 @@
     <string name="label_global_search">Chirca globale</string>
     <string name="search_">Chirca %1$s</string>
     <string name="clear_filters">Isbòida sos filtros</string>
-    <string name="webview_is_required">Pro Tachiyomi b\'at bisòngiu de WebView</string>
+    <string name="webview_is_required">Pro Epigraph b\'at bisòngiu de WebView</string>
     <string name="couldnt_download_low_space">Iscarrigamentu de sos capìtulos fallidu pro neghe de su pagu ispàtziu lìberu in su discu</string>
     <string name="disabled">Disabilitadu</string>
     <string name="doh">DNS pro mèdiu de HTTPS</string>
@@ -782,7 +781,6 @@
     <string name="sapphire_dusk">Intrinada zafiru</string>
     <string name="teal_ocean">Otzèanu birde abba (teal - fògia de tè)</string>
     <string name="appearance">Aparèntzia</string>
-    <string name="helpful_translation_links">Ligàmenes ùtiles pro sa tradutzione</string>
     <string name="help_translate">Agiuda a bortare</string>
     <string name="filter_groups">Filtra sos grupos de iscansidores</string>
     <string name="cannot_remove_tracking_while_offline">S\'arrastadore non si podet bogare dae %1$s cando no est in lìnia</string>
@@ -796,12 +794,12 @@
     <string name="log_out_from_">Essire dae %1$s\?</string>
     <string name="keep_in_">Mantene in %1$s</string>
     <string name="remove_from_">Boga dae %1$s</string>
-    <string name="notification_size_warning">Sos agiornamentos mannos diant pòdere batire a un\'impreu de sa bateria prus mannu e a unu rallentamentu de sas fontes. Toca pro nde ischire de prus.</string>
+    <string name="notification_size_warning">Sos agiornamentos mannos diant pòdere batire a un\'impreu de sa bateria prus mannu e a unu rallentamentu de sas fontes.</string>
     <string name="show_in_sources_and_extensions">Ammustra in sa lista de sas mitzas e de sas estensiones</string>
     <string name="show_outline_around_covers">Ammustra sos oros de sas coberteddas</string>
     <string name="ext_installer_shizuku_stopped">Shizuku no est in esecutzione</string>
     <string name="ext_installer_shizuku_unavailable_dialog">Installa e avia Shizuku pro l\'impreare comente installadore de estensiones.</string>
-    <string name="download_queue_size_warning">Dae cara: sos iscarrigamentos de massa mannos diant pòdere rallentare sas fontes e/o blocare Tachiyomi. Toca pro nde ischire de prus.</string>
+    <string name="download_queue_size_warning">Dae cara: sos iscarrigamentos de massa mannos diant pòdere rallentare sas fontes e/o blocare Epigraph.</string>
     <string name="every_3_days">Cada 3 dies</string>
     <string name="classic_blue">Biaitu clàssicu</string>
     <string name="lime_time">Tempus de lime</string>
@@ -869,7 +867,6 @@
     <string name="view_all">Pòmpia totu</string>
     <string name="download_ahead">Iscàrriga sos imbenientes</string>
     <string name="download_ahead_info">Funtzionat petzi cun sos elementos in biblioteca e si su capìtulu atuale e cussu imbeniente sunt giai iscarrigados</string>
-    <string name="learn_why">Impara proite</string>
     <string name="use_staggered_grid">Imprea una grìllia iscansada</string>
     <string name="pref_update_only_completely_read_summary">Agiorna sos menga petzi si non bi sunt capìtulos non lèghidos (lèghidu de su totu)</string>
     <string name="most_entries">Sa parte manna de sos elementos</string>

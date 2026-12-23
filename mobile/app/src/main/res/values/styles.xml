@@ -99,6 +99,16 @@
         <item name="android:letterSpacing">0</item>
     </style>
 
+    <!-- The reader comments WebView reports the reader surface's scheme to sites through
+         prefers-color-scheme, whatever the app theme is. -->
+    <style name="ThemeOverlay.Epigraph.CommentsPage.Dark" parent="">
+        <item name="android:isLightTheme" tools:targetApi="29">false</item>
+    </style>
+
+    <style name="ThemeOverlay.Epigraph.CommentsPage.Light" parent="">
+        <item name="android:isLightTheme" tools:targetApi="29">true</item>
+    </style>
+
     <!-- DESIGN.md §5 radius scale for XML components. -->
     <style name="ShapeAppearance.Epigraph.XS" parent="">
         <item name="cornerFamily">rounded</item>

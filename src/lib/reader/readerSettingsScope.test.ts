@@ -49,7 +49,6 @@ describe("per-reader settings", () => {
 
   it("shares novel and book prose settings and brightness while keeping manga independent", () => {
     expect(new Set(Object.values(READER_BRIGHTNESS_SETTING_KEY))).toEqual(new Set(["readerBrightness", "novelReaderBrightness"]));
-    expect(Object.values(PROSE_READER_SETTING_KEYS.novel)).toEqual(Object.values(PROSE_READER_SETTING_KEYS.book));
 
     const fromBook = syncSharedProseReaderSettings({
       bookProseReaderFontSize: 24,
@@ -73,6 +72,16 @@ describe("per-reader settings", () => {
     }) as Record<string, unknown>;
     expect(fromNovel.bookProseReaderFontSize).toBe(20);
     expect(fromNovel.bookReaderBrightness).toBe(0.8);
+  });
+
+  it("leaves book text alone while books keep their own text settings", () => {
+    const own = { bookOwnTextSettings: true, proseReaderFontSize: 20, bookProseReaderFontSize: 26, novelReaderBrightness: 0.8 };
+    expect(syncSharedProseReaderSettings(own)).toMatchObject({
+      proseReaderFontSize: 20,
+      bookProseReaderFontSize: 26,
+      bookReaderBrightness: 0.8,
+    });
+    expect(syncSharedProseReaderSettings({ bookProseReaderFontSize: 26 }, true)).toEqual({ bookProseReaderFontSize: 26 });
   });
 
   it("keeps comics independent while both prose readers use the shared settings", () => {
@@ -103,7 +112,7 @@ describe("per-reader settings", () => {
       expect(state).toContain(`  "${key}",`);
     }
     expect(state).toContain("...seedSplitReaderSettings(saved?.settings ?? {})");
-    expect(state).toContain("patch = syncSharedProseReaderSettings(patch)");
+    expect(state).toContain("patch = syncSharedProseReaderSettings(patch, ownText)");
     expect(state).toContain("syncSharedProseReaderSettings(seedSplitReaderSettings(rawSettings as Record<string, unknown>))");
     expect(state).toContain("persist({ settings: sanitizeSettingsForPersistence(this.settings) }, { immediate: true })");
     expect(state).toContain("this.runtimeResolvedLocalProfileId ?? resolveSettingsProfileId(merged)");

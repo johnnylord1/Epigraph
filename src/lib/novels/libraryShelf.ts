@@ -1,3 +1,4 @@
+import { compareTitles } from "../library/titleOrder";
 import type { LibraryCardVM } from "../library/contracts";
 import type { BooksLibrarySortMode } from "../library/booksSection";
 import type { LibrarySortDir, BooksLibraryStatusFilter } from "../../store/state.svelte";
@@ -133,11 +134,11 @@ function sortEntries(
     let cmp = 0;
     switch (sortMode) {
       case "az":
-        cmp = left.title.localeCompare(right.title, undefined, { sensitivity: "base" });
+        cmp = compareTitles(left.title, right.title);
         break;
       case "author":
-        cmp = (left.author ?? "").localeCompare(right.author ?? "", undefined, { sensitivity: "base" });
-        if (cmp === 0) cmp = left.title.localeCompare(right.title, undefined, { sensitivity: "base" });
+        cmp = compareTitles(left.author ?? "", right.author ?? "");
+        if (cmp === 0) cmp = compareTitles(left.title, right.title);
         break;
       case "recentlyAdded":
         cmp = left.addedAt - right.addedAt;

@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@300&text=%E3%80%8C%E3%80%8D&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.canvas .glow { opacity: 0.3; height: 420px; }
+
+.head { display: flex; align-items: flex-end; }
+.head .date { font-size: 12px; line-height: 16px; color: var(--ink-3); font-weight: 500; }
+.head h1 { font: 400 34px/42px var(--display); letter-spacing: -0.015em; margin-top: 4px; color: var(--ink-2); }
+.head h1 b { font-weight: 500; color: var(--ink-1); }
+.head h1 em { font-style: italic; color: var(--accent); }
+.head .acts { margin-left: auto; padding-bottom: 9px; }
+
+.g12 { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 32px; }
+/* the page fills the window: sizes follow its height, and what is left spreads evenly between the four rows */
+.home { min-height: 100%; display: flex; flex-direction: column; justify-content: space-between; padding-bottom: clamp(28px, 4.5vh, 56px); }
+.home > * + * { margin-top: clamp(28px, 4vh, 48px); }
+.band { align-items: stretch; }
+.band .cont { grid-column: 1 / 8; display: flex; gap: 26px; align-items: flex-end; }
+.band .habit { grid-column: 8 / 13; display: flex; flex-direction: column; justify-content: space-between; }
+.cont .cover { height: clamp(192px, 28vh, 320px); width: auto; aspect-ratio: 2 / 3; }
+.cont h2 { font-size: 28px; line-height: 32px; }
+.cont .who { margin-top: 4px; }
+.cont .rib { margin-top: 22px; }
+
+.nums { display: flex; justify-content: space-between; }
+.num .l { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: -2px; }
+.num b { display: block; white-space: nowrap; font: 600 24px/30px var(--ui); letter-spacing: -0.025em; margin-top: 4px; }
+.num b small { font: 400 12px/16px var(--ui); color: var(--ink-2); letter-spacing: 0; margin-left: 4px; }
+.num b small.up { color: var(--mint); }
+.cal { display: grid; grid-template-columns: 14px repeat(22, 1fr); grid-template-rows: repeat(7, 1fr); row-gap: clamp(5px, 0.9vh, 10px); align-items: center; justify-items: center; }
+.cal i { width: clamp(9px, 1.1vh, 12px); height: clamp(9px, 1.1vh, 12px); border-radius: 50%; display: block; }
+.cal .dl { font-size: 10px; line-height: 10px; color: var(--ink-3); justify-self: start; }
+.cal i.today { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 3.5px var(--accent); }
+.calfoot { display: flex; justify-content: space-between; margin-top: 10px; padding-left: 14px; margin-bottom: -3px; font-size: 11px; line-height: 14px; color: var(--ink-3); }
+.calfoot .scale { display: inline-flex; align-items: center; gap: 4px; }
+.calfoot .scale i { width: 7px; height: 7px; border-radius: 50%; display: block; }
+
+.cols { }
+.cols > :nth-child(1) { grid-column: 1 / 5; }
+.cols > :nth-child(2) { grid-column: 5 / 8; }
+.cols > :nth-child(3) { grid-column: 8 / 13; }
+.h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.h a { margin-left: auto; font-size: 12px; color: var(--ink-3); font-weight: 500; }
+.items > div { position: relative; display: flex; align-items: center; gap: 14px; height: 52px; }
+.items .tx { flex: 1; min-width: 0; }
+.items .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.items .m { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 2px; }
+.items .plus { flex: none; font: 600 14px/20px var(--ui); color: var(--accent); }
+.items .left { flex: none; font: 600 14px/20px var(--ui); }
+.items .left small { font: 400 12px/16px var(--ui); color: var(--ink-3); margin-left: 4px; }
+.items .pct { flex: none; font-size: 12px; color: var(--ink-2); }
+.items.th > div { height: clamp(60px, 7.4vh, 78px); gap: 14px; }
+.items:not(.th) > div { height: clamp(52px, 6.6vh, 70px); }
+.items.th .cover { height: clamp(48px, 6vh, 62px); width: auto; aspect-ratio: 2 / 3; flex: none; }
+.items .line { position: absolute; left: 0; right: 0; bottom: 2px; }
+
+/* system status: one quiet row on the same columns as the lists above */
+.sys { }
+.sys > :nth-child(1) { grid-column: 1 / 5; }
+.sys > :nth-child(2) { grid-column: 5 / 8; }
+.sys > :nth-child(3) { grid-column: 8 / 13; }
+.sys .v { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-weight: 500; white-space: nowrap; }
+.sys .m { display: flex; align-items: center; gap: 8px; margin-top: 3px; padding-left: 14px; font-size: 12px; line-height: 16px; color: var(--ink-3); flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
+.sys .m span { white-space: nowrap; }
+.sys .m .link { font-size: 12px; margin-left: 2px; }
+
+/* feedback in place: the header action shows the library update while it runs, and its outcome after */
+.head .acts .link b { font-weight: 500; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.head .acts .link.run { position: relative; }
+.head .acts .link.run .hl { position: absolute; left: 22px; right: 0; bottom: -8px; height: 2px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.head .acts .link.run .hl i { display: block; height: 100%; background: var(--accent); }
+.head .acts .link.bad { color: var(--rose); }
+.head .acts .link .q { color: var(--ink-2); font-weight: 500; }
+
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const lantern = B.lantern;
+let seed = 7;
+const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+const weeks = Array.from({ length: 22 }, (_, w) => Array.from({ length: 7 }, (_, d) => {
+  if (w === 21 && d > 1) return null;
+  const r = rnd(); const base = w / 22;
+  return r < 0.22 - base * 0.12 ? 0 : Math.round(r * 6 + base * 6);
+}));
+const LV = ["oklch(1 0 0 / 0.07)", "oklch(0.80 0.105 293 / 0.3)", "oklch(0.80 0.105 293 / 0.6)", "var(--accent)"];
+const level = (n) => LV[n === 0 ? 0 : n < 4 ? 1 : n < 8 ? 2 : 3];
+let cal = "";
+for (let d = 0; d < 7; d++) {
+  cal += `<span class="dl">${["M", "", "W", "", "F", "", ""][d]}</span>`;
+  for (let w = 0; w < 22; w++) {
+    const n = weeks[w][d];
+    cal += n === null ? "<span></span>" : `<i class="${w === 21 && d === 1 ? "today" : ""}" style="background:${level(n)}"></i>`;
+  }
+}
+const fresh = [[B.kingdom, 188, 28, "12 min ago"], [B.sword, 61, 17, "1 h ago"], [B.night, 133, 13, "3 h ago"], [B.coral, 80, 2, "Yesterday"]];
+const reading = [[B.orchard, 54, 96], [B.starling, 30, 47], [B.ash, 71, 80], [B.coyote, 9, 22]];
+const dls = [[B.salt, 19, 0.64], [B.starling, 47, 0.2], [B.coral, 80, 0]];
+
+// feedback in place: READER_OPEN "working" (jobs running), "attention" (a failure and an app update), "sync" (Sync details open),
+// "syncmiss" (Sync details with changes waiting for a source), "syncold" (the phone went inactive: Sync details says so)
+const mode = window.READER_OPEN || "";
+const working = ["working", "sync", "syncmiss"].includes(mode), attn = mode === "attention", old = mode === "syncold";
+const act = working ? `<span class="link run">${ico("refresh")}Checking <b>96 of 142</b><span class="hl"><i style="width:68%"></i></span></span>`
+  : attn ? `<span class="link bad">${ico("alert")}3 didn't update<span class="q">&ensp;Review</span></span>`
+  : `<span class="link">${ico("refresh")}Check updates</span>`;
+// the sync in progress: 14 of 32 changes, by what it moves (the compact window; Settings › Sync › Details is the full one)
+const miss = mode === "syncmiss" ? SYNCMISS : [];
+const liveDlg = `${syncHd("phone", "Pixel 8", `${dotc("mint")}Connected over the local network · 12 ms`)}
+    <div class="now">Syncing&ensp;<b>14 of 32</b>&ensp;changes<span class="r">About 20 s left</span></div>
+    <div class="line"><i style="width:44%"></i></div>
+    ${syncCats(missCats(SYNCCATS, miss))}${syncMiss(miss)}
+    <div class="lb">Latest</div>
+    ${syncEvs(SYNCEVS)}
+    <div class="foot"><span class="note">Last full sync 2 h ago</span><span class="link" onclick="goTo('settings-sync-device')">All details</span><span class="btn ghost">Pause sync</span></div>`;
+// an inactive device: nothing moves until it pairs again; the categories only wait
+const oldDlg = `${syncHd("phone", "Galaxy Tab S7", `${dotc("rose")}Inactive · unused for 41 days`)}
+    <div class="now">Not syncing<span class="r">Stopped after 30 days without use</span></div>
+    <div class="line"></div>
+    ${syncCats(SYNCCATS.map(([st, l]) => st === "off" ? ["off", l, "Off in What syncs", "Off"] : ["wait", l, "Resumes when it pairs again", "Waiting"]))}
+    <div class="lb">Latest</div>
+    ${syncEvs([["book", "Hollow Orchard", "read to chapter 31", "from Galaxy Tab S7"]])}
+    <div class="foot"><span class="note">Last sync 41 days ago</span><span class="link" onclick="goTo('settings-sync-inactive')">All details</span><span class="btn" data-pairagain>Pair again</span></div>`;
+const syncDlg = `<div class="scrim"></div>
+  <div class="layer dlg m mid sdet" role="dialog" aria-label="Sync details">
+    ${old ? oldDlg : liveDlg}
+  </div>`;
+
+frame({ active: "home", dusk: true, glow: lantern[2],
+  work: working ? { library: ["busy", "68%", 68], browse: ["busy", "65%", 65], sources: ["fresh", "2"], downloads: ["busy mint", "2 of 5", 40] }
+    : attn ? { library: ["bad", `${ico("alert")}3`], sources: ["fresh", "2"] } : undefined,
+  sync: old ? { n: "Galaxy Tab S7", m: "Inactive · pair again", dot: "var(--rose)", hov: true }
+    : working ? { m: "Syncing · 14 of 32", p: 44, dot: "var(--accent)", hov: mode !== "working" } : undefined,
+  update: attn, pip: attn ? "var(--rose)" : undefined,
+  over: mode.startsWith("sync") ? syncDlg : "", body: `<div class="home">
+  <header class="head">
+    <div>
+      <div class="date">Tuesday, December 2</div>
+      <h1><b class="kkw"><span class="kk o">「</span>Good evening.<span class="kk">」</span></b> <em>41 new chapters</em> arrived across 12 series.</h1>
+    </div>
+    <div class="acts">${act}</div>
+  </header>
+
+  <section class="g12 band">
+    <div class="cont lit" style="--hue:${lantern[3]}">
+      ${cover(lantern)}
+      <div>
+        <h2 class="wt">${lantern[0]}</h2>
+        <div class="who serif-i">${lantern[1]}</div>
+        <div class="rib"><div class="ey">Where you stopped · 88 of 140</div><div class="at">Chapter 88 · Night Ledger</div><span class="go">Continue reading${ico("arrow")}</span></div>
+      </div>
+    </div>
+    <div class="habit">
+      <div class="nums">
+        <div class="num"><div class="l">This week</div><b>47<small>chapters</small></b></div>
+        <div class="num"><div class="l">Reading time</div><b>6h 40m<small class="up">+18%</small></b></div>
+        <div class="num"><div class="l">Streak</div><b>12<small>days</small></b></div>
+      </div>
+      <div><div class="cal">${cal}</div>
+      <div class="calfoot"><span>July</span><span>September</span><span>November</span><span class="scale">Less ${LV.map((c) => `<i style="background:${c}"></i>`).join("")} More</span></div></div>
+    </div>
+  </section>
+
+  <section class="g12 cols">
+    <div>
+      <div class="h"><h3 class="h3">New chapters</h3><a>See all</a></div>
+      <div class="items th">${fresh.map(([b, ch, n, when]) => `<div>${cover(b)}<div class="tx"><div class="t">${esc(b[0])}</div><div class="m">Chapter ${ch} · ${when}</div></div><span class="plus">+${n}</span></div>`).join("")}</div>
+    </div>
+    <div>
+      <div class="h"><h3 class="h3">In progress</h3><a>Library</a></div>
+      <div class="items th">${reading.map(([b, r, t]) => `<div>${cover(b)}<div class="tx"><div class="t">${esc(b[0])}</div><div class="m">Chapter ${r + 1}</div></div><span class="left">${t - r}<small>left</small></span></div>`).join("")}</div>
+    </div>
+    <div>
+      <div class="h"><h3 class="h3">Downloads</h3><a>Queue</a></div>
+      <div class="items">${dls.map(([b, ch, p]) => `<div><div class="tx"><div class="t">${esc(b[0])}</div><div class="m">Chapter ${ch}</div></div><span class="pct">${p ? Math.round(p * 100) + "%" : "Queued"}</span>${p ? `<div class="line mint"><i style="width:${p * 100}%"></i></div>` : ""}</div>`).join("")}</div>
+    </div>
+  </section>
+
+  <section class="g12 sys">
+    <div>
+      <div class="eyebrow">Sources</div>
+      <div class="v"><span class="dot" style="background:var(--mint)"></span>6 sources ready</div>
+      <div class="m">2 extensions can update<span class="link acc">Update</span></div>
+    </div>
+    <div>
+      <div class="eyebrow">Trackers</div>
+      <div class="v"><span class="dot" style="background:var(--mint)"></span>164 titles tracked</div>
+      <div class="m"><span>AniList · MyAnimeList</span><span>Synced 4 min ago</span></div>
+    </div>
+    <div>
+      <div class="eyebrow">Library</div>
+      <div class="v"><span class="dot" style="background:var(--mint)"></span>201 titles</div>
+      <div class="m">142 comics · 59 books · backed up yesterday</div>
+    </div>
+  </section></div>` });
+
+// waiting works install or move from here; Pair again closes the window and pairs the tablet in place
+const app = document.querySelector(".app");
+app.addEventListener("click", (e) => {
+  if (missAct(e.target)) return;
+  if (!e.target.closest("[data-pairagain]")) return;
+  app.querySelectorAll(".sdet, .sdet ~ .scrim, .scrim").forEach((x) => { if (!x.classList.contains("pscrim")) x.remove(); });
+  const row = document.createElement("div"); row.className = "dev inactive";
+  row.innerHTML = `<div class="n">Galaxy Tab S7</div><div class="m">Android 13 · unused for 41 days</div><span class="acts"></span>`;
+  row.onpaired = () => { const dv = app.querySelector(".tsync"); dv.classList.remove("hov");
+    dv.querySelector(".dot").style.background = "var(--mint)"; dv.querySelector(".m").textContent = "Paired again just now"; };
+  pairDlg(app, undefined, row);
+});
+</script>
+</body>
+</html>

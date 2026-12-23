@@ -50,7 +50,7 @@ export function isNsfwManga(
  *   4. Source isNsfw flag → hide unless source is allowed.
  *   5. Genre tag match → hide.
  *
- * Usage:  items.filter(m => !shouldHideNsfw(m, settings))
+ * For a list use `items.filter(visibleManga(settings))`, which reads the settings once.
  */
 export function shouldHideNsfw(
   manga: {
@@ -66,23 +66,71 @@ export function shouldHideNsfw(
     nsfwBlockedSourceIds: string[];
   },
 ): boolean {
-  const srcId = manga.source?.id;
+  return createNsfwFilter(settings)(manga);
+}
 
-  // Explicit source block always wins, even when showNsfw is on.
-  if (srcId && settings.nsfwBlockedSourceIds.includes(srcId)) return true;
+/**
+ * The same gate for a whole list. The settings are read once (they may be reactive proxies, which
+ * are slow to read per manga) and each genre is matched against the tags only the first time.
+ *
+ * Usage:  const hidden = createNsfwFilter(settings); if (hidden(manga)) …
+ */
+export function createNsfwFilter(
+  settings: Parameters<typeof shouldHideNsfw>[1],
+): (manga: Parameters<typeof shouldHideNsfw>[0]) => boolean {
+  const showNsfw = settings.showNsfw;
+  const blockedSourceIds = new Set(settings.nsfwBlockedSourceIds);
+  const allowedSourceIds = new Set(settings.nsfwAllowedSourceIds);
+  const matchesBlockedTag = settings.filterBlockedTags !== false
+    ? createGenreMatcher(settings.nsfwFilteredTags ?? [])
+    : null;
+  const matchesAdultTag = createGenreMatcher(settings.adultContentTags ?? DEFAULT_NSFW_TAGS);
 
-  // User blocked tags are a personal blacklist and stay independent from NSFW visibility.
-  if (settings.filterBlockedTags !== false && isNsfwManga(manga, settings.nsfwFilteredTags ?? [])) return true;
+  return (manga) => {
+    const srcId = manga.source?.id;
 
-  // If NSFW is globally allowed, only explicit blocks and user blocked tags apply.
-  if (settings.showNsfw) return false;
+    // Explicit source block always wins, even when showNsfw is on.
+    if (srcId && blockedSourceIds.has(srcId)) return true;
 
-  // Source is explicitly allowed — skip the isNsfw flag check, but still filter genres
-  const sourceAllowed = !!(srcId && settings.nsfwAllowedSourceIds.includes(srcId));
+    // User blocked tags are a personal blacklist and stay independent from NSFW visibility.
+    if (matchesBlockedTag?.(manga.genre)) return true;
 
-  if (!sourceAllowed && manga.source?.isNsfw) return true;
+    // If NSFW is globally allowed, only explicit blocks and user blocked tags apply.
+    if (showNsfw) return false;
 
-  return isNsfwManga(manga, settings.adultContentTags ?? DEFAULT_NSFW_TAGS);
+    // Source is explicitly allowed — skip the isNsfw flag check, but still filter genres
+    const sourceAllowed = !!(srcId && allowedSourceIds.has(srcId));
+
+    if (!sourceAllowed && manga.source?.isNsfw) return true;
+
+    return matchesAdultTag(manga.genre);
+  };
+}
+
+/** The opposite of `createNsfwFilter`, ready for `items.filter(visibleManga(settings))`. */
+export function visibleManga(
+  settings: Parameters<typeof shouldHideNsfw>[1],
+): (manga: Parameters<typeof shouldHideNsfw>[0]) => boolean {
+  const hidden = createNsfwFilter(settings);
+  return (manga) => !hidden(manga);
+}
+
+function createGenreMatcher(tags: readonly string[]): (genres: string[] | null | undefined) => boolean {
+  const plainTags = [...tags];
+  const verdicts = new Map<string, boolean>();
+  return (genres) => {
+    if (!genres || plainTags.length === 0) return false;
+    for (const genre of genres) {
+      let verdict = verdicts.get(genre);
+      if (verdict === undefined) {
+        const normalized = genre.toLowerCase().trim();
+        verdict = plainTags.some((tag) => normalized.includes(tag));
+        verdicts.set(genre, verdict);
+      }
+      if (verdict) return true;
+    }
+    return false;
+  };
 }
 
 /**
@@ -109,6 +157,13 @@ export function shouldHideSource(
 }
 
 // ── Source deduplication ──────────────────────────────────────────────────────
+
+/** A profile with no language preference keeps its full installed catalog. */
+export function filterBrowseLanguages(sources: Source[], languages?: readonly string[]): Source[] {
+  if (!languages) return sources;
+  const enabled = new Set(languages.map(code => code.toLowerCase()));
+  return sources.filter(source => enabled.has(source.lang.toLowerCase()));
+}
 
 export function dedupeSources(sources: Source[], preferredLang: string): Source[] {
   const byName = new Map<string, Source[]>();

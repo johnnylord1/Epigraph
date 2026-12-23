@@ -1,11 +1,12 @@
-import { invoke } from "@tauri-apps/api/core";
+import { isTauri } from "./bridge";
+import { invoke } from "./bridge";
 
 import { store } from "../store/state.svelte";
 
 export type BackgroundNotificationKind = "library" | "extensions";
 
 function hasDesktopRuntime(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  return isTauri();
 }
 
 function allowed(kind: BackgroundNotificationKind): boolean {

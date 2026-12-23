@@ -79,6 +79,9 @@ describe("shared flat restore coordinator", () => {
     coordinator.cancel();
     await expect(coordinator.run(units)).rejects.toThrow("RESTORE_EXTERNAL_UNRESOLVED");
     expect(coordinator.snapshot().units.m).toBe("unknown");
+    coordinator.resumeCancelled();
+    await expect(coordinator.run(units)).rejects.toThrow("RESTORE_EXTERNAL_UNRESOLVED");
+    expect(coordinator.snapshot().units.m).toBe("unknown");
   });
   it("refuses readiness and target drift before any mutation", async () => {
     let target = "a";
@@ -105,6 +108,42 @@ describe("shared flat restore coordinator", () => {
     await expect(coordinator.run([{ id: "a", domain: "novels", execute: async () => { coordinator.cancel(); } }, { id: "b", domain: "app", execute: second }])).rejects.toThrow("RESTORE_CANCELLED");
     expect(coordinator.snapshot().units).toEqual({ a: "succeeded", b: "cancelled" });
     expect(second).not.toHaveBeenCalled();
+  });
+  it.each([false, true])("reports cancellation when pending readiness fails (throws: %s)", async throws => {
+    const checked = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const execute = vi.fn();
+    const release = vi.fn(async () => {});
+    const ready = vi.fn(async () => {
+      checked.resolve();
+      await finish.promise;
+      if (throws) throw Error("inventory unavailable");
+      return false;
+    });
+    const target = crypto.randomUUID();
+    const coordinator = createSharedRestoreCoordinator({ target: () => target, ready, admit: async () => release });
+    const units = [{ id: "app", domain: "app" as const, execute }];
+    const outcome = expect(coordinator.run(units)).rejects.toThrow("RESTORE_CANCELLED");
+    await checked.promise;
+    coordinator.cancel();
+    expect(() => coordinator.resumeCancelled()).toThrow("RESTORE_CONFLICT");
+    finish.resolve();
+    await outcome;
+    expect(coordinator.snapshot()).toMatchObject({ running: false, cancelled: true, units: { app: "cancelled" } });
+    expect(execute).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+
+    await expect(coordinator.run(units)).rejects.toThrow("RESTORE_CANCELLED");
+    expect(ready).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(2);
+  });
+  it("refuses to resume a cancelled operation on another target", async () => {
+    let target = "cancel-original";
+    const coordinator = createSharedRestoreCoordinator({ target: () => target, ready: async () => true });
+    coordinator.cancel();
+    target = "cancel-other";
+    expect(() => coordinator.resumeCancelled()).toThrow("RESTORE_TARGET_CHANGED");
+    expect(coordinator.snapshot().cancelled).toBe(true);
   });
   it("does not report success when cancellation preserves an earlier failed unit", async () => {
     const coordinator = createSharedRestoreCoordinator({ target: () => "cancel-failed", ready: async () => true });

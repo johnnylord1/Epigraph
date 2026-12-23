@@ -1,4 +1,5 @@
 import { gql } from "../client";
+import { cache, CACHE_GROUPS } from "../cache";
 import { GET_SOURCES, UPDATE_MANGA } from "../queries";
 import { searchSourceManga } from "../manga/runtime";
 import {
@@ -10,23 +11,25 @@ import {
 } from "../novels/sources";
 import {
   loadNovelLibraryState,
+  removeNovelFromLibraryState,
   saveNovelLibraryState,
   upsertNovelInLibrary,
 } from "../novels/libraryState";
 import {
   bumpContentSetupVersion,
+  setLibraryMangaSnapshot,
   setSearchNovelLibrarySnapshot,
   store,
 } from "../../store/state.svelte";
 import type { Source } from "../types";
-import { shouldHideNsfw, shouldHideSource } from "../util";
+import { visibleManga, shouldHideSource } from "../util";
 import { appliedAppLanguage, translate } from "../i18n/runtime";
 import { extensionLanguageMatchesLocale, isMultiLanguageExtension } from "./firstRunSourcesWorkflow";
 
 type DiscoveryScope = { profileId: string | null; serverUrl: string | null };
 
 export type FirstRunDiscoveryKind = "manga" | "novel";
-export type FirstRunDiscoveryStatus = "idle" | "adding" | "added";
+export type FirstRunDiscoveryStatus = "idle" | "adding" | "removing" | "added";
 
 export interface FirstRunDiscoverySource {
   id: string;
@@ -53,6 +56,8 @@ export interface FirstRunWorkCard {
   coverUrl: string | null;
   inLibrary: boolean;
   status: FirstRunDiscoveryStatus;
+  /** Added during this step, so a second click may take it back off the shelf. Titles that were in the library before are never removed here. */
+  pickedHere: boolean;
 }
 
 export interface FirstRunDiscoveryDependencies {
@@ -62,19 +67,27 @@ export interface FirstRunDiscoveryDependencies {
   findNovels(source: FirstRunDiscoverySource, query: string | null): Promise<FirstRunDiscoveryResult[]>;
   addManga(source: FirstRunDiscoverySource, result: FirstRunDiscoveryResult): Promise<void>;
   addNovel(source: FirstRunDiscoverySource, result: FirstRunDiscoveryResult): Promise<void>;
+  removeManga?(source: FirstRunDiscoverySource, result: FirstRunDiscoveryResult): Promise<void>;
+  removeNovel?(source: FirstRunDiscoverySource, result: FirstRunDiscoveryResult): Promise<void>;
   dispose?(): Promise<void>;
 }
 
 export interface FirstRunDiscoveryWorkflow {
   readonly items: readonly FirstRunWorkCard[];
+  /** Every title of the step that is in the library, kept when a search replaces the grid. */
+  readonly shelf: readonly FirstRunWorkCard[];
   readonly loading: boolean;
   readonly saving: boolean;
   readonly error: string | null;
   /** Names of the sources that failed during the last load, so the step can say which one is down. */
   readonly failedSources: readonly string[];
+  /** Number of installed sources discovered per media kind during the last load. */
+  readonly sourceCounts: Readonly<Record<FirstRunDiscoveryKind, number>>;
   loadPopular(): Promise<void>;
   search(query: string): Promise<void>;
   addToLibrary(id: string): Promise<boolean>;
+  /** Takes back a title added during this step; resolves false when it was not picked here. */
+  removeFromLibrary(id: string): Promise<boolean>;
   subscribe(listener: () => void): () => void;
   dispose(): Promise<void>;
 }
@@ -85,7 +98,8 @@ type WorkPayload = {
   kind: FirstRunDiscoveryKind;
 };
 
-const MAX_RESULTS = 8;
+/* Fills whole rows of the 8, 6 and 4 column grids. */
+const MAX_RESULTS_PER_KIND = 24;
 const MAX_SOURCES_PER_KIND = 4;
 const SOURCE_CONCURRENCY = 2;
 
@@ -147,6 +161,7 @@ export function createFirstRunDiscoveryWorkflow(
   let loading = false;
   let error: string | null = null;
   let failedSources: string[] = [];
+  let sourceCounts: Record<FirstRunDiscoveryKind, number> = { manga: 0, novel: 0 };
   let generation = 0;
   let disposed = false;
   let disposal: Promise<void> | null = null;
@@ -154,13 +169,23 @@ export function createFirstRunDiscoveryWorkflow(
   let writeQueue = Promise.resolve();
   const pendingAdds = new Map<string, Promise<boolean>>();
   const payloads = new Map<string, WorkPayload>();
+  const pickedHere = new Set<string>();
+  const shelf = new Map<string, FirstRunWorkCard>();
   const listeners = new Set<() => void>();
 
   const notify = () => listeners.forEach((listener) => listener());
 
   function replaceItem(id: string, patch: Partial<FirstRunWorkCard>) {
     items = items.map((item) => item.id === id ? { ...item, ...patch } : item);
+    trackShelf();
     notify();
+  }
+
+  function trackShelf() {
+    for (const item of items) {
+      if (item.inLibrary) shelf.set(item.id, item);
+      else shelf.delete(item.id);
+    }
   }
 
   async function load(query: string | null) {
@@ -182,6 +207,7 @@ export function createFirstRunDiscoveryWorkflow(
       const novelSources = novelSourcesResult.status === "fulfilled"
         ? novelSourcesResult.value.slice(0, MAX_SOURCES_PER_KIND)
         : [];
+      sourceCounts = { manga: mangaSources.length, novel: novelSources.length };
       const taskSources = [...mangaSources, ...novelSources];
       const tasks: Array<() => Promise<{ source: FirstRunDiscoverySource; kind: FirstRunDiscoveryKind; results: FirstRunDiscoveryResult[] }>> = [
         ...mangaSources.map((source) => async () => ({ source, kind: "manga" as const, results: await dependencies.findManga(source, query) })),
@@ -194,10 +220,11 @@ export function createFirstRunDiscoveryWorkflow(
       const nextPayloads = new Map<string, WorkPayload>();
       const groups = settled.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
       const maxDepth = Math.max(0, ...groups.map((group) => group.results.length));
-      for (let depth = 0; depth < maxDepth && nextItems.length < MAX_RESULTS; depth += 1) {
+      const counts: Record<FirstRunDiscoveryKind, number> = { manga: 0, novel: 0 };
+      for (let depth = 0; depth < maxDepth; depth += 1) {
         for (const { source, kind, results } of groups) {
           const result = results[depth];
-          if (!result) continue;
+          if (!result || counts[kind] >= MAX_RESULTS_PER_KIND) continue;
           const identity = kind === "manga"
             ? `manga:${source.id}:${result.id}`
             : `novel:${source.id}:${encodeURIComponent(result.path ?? String(result.id))}`;
@@ -211,14 +238,15 @@ export function createFirstRunDiscoveryWorkflow(
             coverUrl: result.coverUrl,
             inLibrary: result.inLibrary,
             status: result.inLibrary ? "added" : "idle",
+            pickedHere: result.inLibrary && pickedHere.has(identity),
           });
-          if (nextItems.length >= MAX_RESULTS) break;
+          counts[kind] += 1;
         }
-        if (nextItems.length >= MAX_RESULTS) break;
       }
       payloads.clear();
       nextPayloads.forEach((value, key) => payloads.set(key, value));
       items = nextItems;
+      trackShelf();
 
       const failures = settled.filter((result): result is PromiseRejectedResult => result.status === "rejected");
       failedSources = [...new Set(settled.flatMap((result, index) => result.status === "rejected" ? [taskSources[index].name] : []))];
@@ -246,10 +274,12 @@ export function createFirstRunDiscoveryWorkflow(
 
   return {
     get items() { return items; },
+    get shelf() { return [...shelf.values()]; },
     get loading() { return loading; },
     get saving() { return pendingAdds.size > 0; },
     get error() { return error; },
     get failedSources() { return failedSources; },
+    get sourceCounts() { return sourceCounts; },
     loadPopular: () => trackedLoad(null),
     search: (query) => trackedLoad(query.trim() || null),
     addToLibrary(id) {
@@ -265,7 +295,8 @@ export function createFirstRunDiscoveryWorkflow(
         try {
           if (payload.kind === "manga") await dependencies.addManga(payload.source, payload.result);
           else await dependencies.addNovel(payload.source, payload.result);
-          replaceItem(id, { status: "added", inLibrary: true });
+          pickedHere.add(id);
+          replaceItem(id, { status: "added", inLibrary: true, pickedHere: true });
           return true;
         } catch (cause) {
           error = errorMessage(cause);
@@ -279,6 +310,33 @@ export function createFirstRunDiscoveryWorkflow(
       pendingAdds.set(id, operation);
       writeQueue = operation.then(() => {}, () => {});
       replaceItem(id, { status: "adding" });
+      return operation;
+    },
+    removeFromLibrary(id) {
+      if (disposed || loading || pendingAdds.has(id)) return Promise.resolve(false);
+      const payload = payloads.get(id);
+      const item = items.find((entry) => entry.id === id);
+      const remove = payload?.kind === "manga" ? dependencies.removeManga : dependencies.removeNovel;
+      if (!payload || !item || !item.inLibrary || !pickedHere.has(id) || !remove) return Promise.resolve(false);
+      error = null;
+      const operation = writeQueue.then(async () => {
+        try {
+          await remove(payload.source, payload.result);
+          pickedHere.delete(id);
+          replaceItem(id, { status: "idle", inLibrary: false, pickedHere: false });
+          return true;
+        } catch (cause) {
+          error = errorMessage(cause);
+          replaceItem(id, { status: "added", inLibrary: true });
+          throw cause;
+        } finally {
+          pendingAdds.delete(id);
+          notify();
+        }
+      });
+      pendingAdds.set(id, operation);
+      writeQueue = operation.then(() => {}, () => {});
+      replaceItem(id, { status: "removing" });
       return operation;
     },
     subscribe(listener) {
@@ -301,7 +359,7 @@ export function createFirstRunDiscoveryWorkflow(
 }
 
 export function createProductionFirstRunDiscoveryWorkflow(): FirstRunDiscoveryWorkflow {
-  const releaseRuntime = acquireInstalledNovelSourcesRuntime();
+  let releaseRuntime: (() => Promise<void>) | undefined;
   const scope = () => ({
     profileId: store.runtimeResolvedLocalProfileId,
     serverUrl: store.runtimeServerUrl,
@@ -341,7 +399,8 @@ export function createProductionFirstRunDiscoveryWorkflow(): FirstRunDiscoveryWo
         query,
       });
       checkedScope(source);
-      return response.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw({ ...manga, source: { ...manga.source, id: source.id } }, store.settings)).map((manga) => ({
+      const visible = visibleManga(store.settings);
+      return response.fetchSourceManga.mangas.filter((manga) => visible({ ...manga, source: { ...manga.source, id: source.id } })).map((manga) => ({
         id: manga.id,
         title: manga.title,
         coverUrl: manga.thumbnailUrl || null,
@@ -350,6 +409,7 @@ export function createProductionFirstRunDiscoveryWorkflow(): FirstRunDiscoveryWo
     },
     async findNovels(source, query) {
       const original = checkedScope(source);
+      releaseRuntime ??= acquireInstalledNovelSourcesRuntime();
       const results = query
         ? await searchInstalledNovelSource(original, source.id, query, 1)
         : await browseInstalledNovelSource(original, source.id, 1);
@@ -385,6 +445,7 @@ export function createProductionFirstRunDiscoveryWorkflow(): FirstRunDiscoveryWo
     async addNovel(source, result) {
       const original = checkedScope(source);
       if (!result.path) throw new Error("Invalid novel path.");
+      releaseRuntime ??= acquireInstalledNovelSourcesRuntime();
       const detail = await readInstalledNovelDetails(original, source.id, result.path, {
         title: result.title,
         coverUrl: result.coverUrl,
@@ -397,6 +458,26 @@ export function createProductionFirstRunDiscoveryWorkflow(): FirstRunDiscoveryWo
       setSearchNovelLibrarySnapshot(saved.entries, saved.chapters);
       bumpContentSetupVersion();
     },
-    dispose: releaseRuntime,
+    async removeManga(source, result) {
+      checkedScope(source);
+      const id = Number(result.id);
+      if (!Number.isFinite(id)) throw new Error("Invalid manga identifier.");
+      await gql(UPDATE_MANGA, { id, inLibrary: false });
+      checkedScope(source);
+      setLibraryMangaSnapshot(store.libraryMangaSnapshot.filter((entry) => entry.id !== id));
+      cache.clearGroup(CACHE_GROUPS.LIBRARY);
+    },
+    async removeNovel(source, result) {
+      const original = checkedScope(source);
+      const state = await loadNovelLibraryState(original);
+      const entry = state.entries.find((candidate) => candidate.source.sourceId === source.id && candidate.path === result.path);
+      if (!entry) return;
+      checkedScope(source);
+      const saved = await saveNovelLibraryState(removeNovelFromLibraryState(state, entry.id), original);
+      checkedScope(source);
+      setSearchNovelLibrarySnapshot(saved.entries, saved.chapters);
+      bumpContentSetupVersion();
+    },
+    async dispose() { await releaseRuntime?.(); },
   });
 }

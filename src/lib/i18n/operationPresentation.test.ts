@@ -30,10 +30,10 @@ describe("localized operation presentation", () => {
   });
   it("retains causes while rendering UI error descriptors and counts in the current locale", () => {
     const cause = new Error("private native message");
-    const failure = operationFailure(cause, "outcomes.repositoryChecks", { count: 2 });
+    const failure = operationFailure(cause, "outcomes.restoreHandoff", { profile: "Work" });
     const english = presentOperationFailure(failure);
     applyAppLanguage("pt-BR");
-    expect(presentOperationFailure(failure)).toBe(translate("outcomes.repositoryChecks", { count: 2 }));
+    expect(presentOperationFailure(failure)).toBe(translate("outcomes.restoreHandoff", { profile: "Work" }));
     expect(presentOperationFailure(failure)).not.toBe(english);
     expect(failure.cause).toBe(cause);
     expect(presentOperationFailure(null)).toBe("");

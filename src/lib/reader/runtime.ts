@@ -1,3 +1,4 @@
+import { isTauri } from "../bridge";
 import { isDetachedReaderWindow } from "./detachedChannel";
 
 export interface VisibleReaderPage {
@@ -42,10 +43,10 @@ export async function attachReaderCloseGuard(
 
 export function registerReaderCloseGuard(flush: () => Promise<void>, onError: (error: unknown) => void): () => void {
   // Detached reader windows have their own bounded close handler in DetachedReaderApp.
-  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window) || isDetachedReaderWindow()) return () => {};
+  if (typeof window === "undefined" || !isTauri() || isDetachedReaderWindow()) return () => {};
   let disposed = false;
   let cleanup: (() => void) | undefined;
-  void import("@tauri-apps/api/window")
+  void import("../bridge")
     .then(({ getCurrentWindow }) => attachReaderCloseGuard(getCurrentWindow(), flush, onError))
     .then((unlisten) => { if (disposed) unlisten(); else cleanup = unlisten; })
     .catch(onError);

@@ -42,14 +42,12 @@ novels:
 The shared desktop Search Palette adds a second layer without replacing those
 page-specific contracts:
 
-- Home searches local comics, imported books, hydrated source novels,
-  collections, settings, downloads, and navigation actions.
-- Library searches only the active Comics or Books collection, including
-  matching categories and source novels where applicable.
+- Ctrl+K searches the whole app from every page: local comics, imported books,
+  hydrated source novels, shelves, settings, downloads, and navigation actions.
+- A page's own search field still covers only that page: the open Comics or
+  Books tab in Library, settings in Settings, downloads in Downloads.
 - Browse searches remote installed sources only after the explicit
   **Search in Browse** action. Discover and Sources keep their own filters.
-- Settings and Downloads expose their current local actions and controls as
-  searchable results.
 - Queries are normalized for case, accents, punctuation, and spacing. Results
   use deterministic exact/prefix/partial/keyword/description/context ranking,
   typed actions, deduplication, bounded caching, cancellation of stale remote
@@ -123,10 +121,13 @@ The desktop presents five explainable recommendation sections:
 - **Fresh in your sources**
 - **Outside your usual reads**
 
-Taste Insights exposes the active tag affinities, preferred formats, average
-recommendation factor values, tracker/source evidence, and extension signals
-that can unlock additional catalog candidates. The engine keeps empty sections
-empty when external data is unavailable; it does not fabricate recommendations.
+Taste Insights is a dialog about your own reading: chapters per month, the scores
+you give, the genres and authors you return to, and a few plain sentences drawn
+from them (the genre you finish most, the hours you read, your formats, what is
+shown less). Its footer gives the average recommendation factor values and
+analyzes the library again. A part with no data behind it is left out. The engine
+keeps empty sections empty when external data is unavailable; it does not
+fabricate recommendations.
 
 Implementation: [recommendation types](../src/lib/recommendations/types.ts),
 [engine](../src/lib/recommendations/engine.ts),
@@ -168,10 +169,10 @@ Syncd provides durable, profile-scoped replication with:
 
 - an authenticated mutation route and idempotent mutation receipts;
 - a durable Core outbox for Suwayomi projections, plus pause, resume, retry,
-  and reconnect for desktop replication (desktop edits are submitted when the
-  local file changes; a desktop paired with a remote Core does not yet queue
-  edits made while that Core is unreachable, see the
-  [2026-09-26 audit](audit-2026-09-26.md#remaining-issues));
+  and reconnect for desktop replication. Novel and book edits wait in a
+  per-profile Desktop outbox until the Core accepts them, so edits made while
+  sync is paused or the other computer is unreachable go out on reconnect (see
+  [Sync V4](sync-v4.md)); comic edits are recaptured from their baseline;
 - ordered event streams and replayable change history; a client switching from
   `/v1/changes` to `/v1/events` resumes with `Last-Event-ID`;
 - authoritative snapshots for recovery and cold-start hydration;
@@ -258,7 +259,8 @@ the user one operational workspace:
   chapters, and plugin/source metadata.
 - Local EPUB and PDF files with import, metadata identity, cover handling,
   categories, progress, bookmarks, local assets, and restart-safe persistence.
-- Search, genre/status filters, sort direction, density/layout controls,
+- Search, genre/status filters, a comics source filter and a "Has new
+  chapters" switch, sort direction, density/layout controls,
   categories/folders, bulk selection, bulk actions, and virtualized grids.
 - Background library hydration, cover caching, update state, download queue
   state, and activity history without mixing the state domains.
@@ -267,7 +269,25 @@ the user one operational workspace:
 
 - Comic reader modes include single-page, double-page, and long-strip layouts.
   The HUD provides page/chapter navigation, keyboard commands, zoom, fullscreen,
-  progress, bookmarks, and reader preferences.
+  progress, bookmarks, and reader preferences. The Options panel also splits
+  wide pages and crops borders; style, direction and fit can be kept for one
+  title or applied to all of them (**This title / All titles**).
+- Comic pages turn by clicking zones (Left and right, Edges, L shape, or Off,
+  with inversion); a click first pans a page bigger than the window, double-click
+  magnifies around the pointer, turns can slide in, Double can swap the two
+  pages, and long strip can scroll by click. Next and previous chapter can skip
+  read chapters and duplicate releases from other groups. Right-clicking a page
+  saves it to a file or copies it to the clipboard.
+- Novel chapters can be cleaned as they open: long text-only paragraphs split at
+  sentence ends past 100–500 words, stylized letters (math alphabets, fullwidth,
+  circled) turn back into plain ones without touching other scripts, and images
+  and media can be blocked. The share of a chapter that counts as read (80–100%)
+  is a setting, a chapter that fits on screen counts as read when it opens, and
+  next and previous chapter can skip read chapters and duplicate releases.
+- Books have their own color filter (gray, invert, sepia) and tint, apart from
+  novels, and the page number in the corner can be turned off. Reaching an
+  EPUB's last page marks the book finished even when that page starts before
+  98%.
 - Downloaded comic chapters have a native offline fallback that reads local CBZ
   assets, preserves source-page order, and keeps offline progress separate from
   display segmentation.
@@ -279,7 +299,8 @@ the user one operational workspace:
 - The novel details page refreshes **Continue** after sync and can recover the
   chapter and reading position from synced partial progress.
 - The PDF reader supports local page navigation, zoom, page progress,
-  bookmarks, and the desktop book asset boundary.
+  bookmarks, and the desktop book asset boundary. Pages can be shown one or two
+  at a time or sideways, fitted to the width or the height.
 - Novel reading runs through an isolated hidden runtime host with an explicit
   capability allowlist for trusted source plugins. Chapter HTML is adapted to
   the common reader shell rather than granting plugins unrestricted desktop
@@ -293,8 +314,25 @@ the user one operational workspace:
   application commands and persistence, and closing it closes every reader
   window. Design and limits:
   [detached reader windows](audit-2026-09-26.md#detached-reader-windows-2026-09-27).
+- Comic and novel chapters read from a source can show the source site's
+  discussion for the chapter in view (**Comments** in the reader's bottom bar,
+  after the page count). For MangaDex, WEBTOON, Asura, and Weeb Central
+  chapters the button also shows the chapter's comment count, read from each
+  site's public API once the chapter settles and cached for five minutes;
+  MangaDex chapters open their forum thread.
+  The public chapter page opens in a native child WebView inside a panel docked
+  to the right, left, or bottom of the reader; the page, bars, and other reader
+  panels make room for it, the panel follows the chapter in view, and its dock
+  and size are remembered. Only public `https` pages load (no local, private,
+  or credential-bearing addresses), in a private session without devtools,
+  popups, or navigation off public `https`. Books and chapters without a
+  public page have no comments. Detached reader windows show their own panel,
+  resolved through the main window.
 - Downloads expose queued, active, finished, failed, pause, resume, cancel,
-  retry, and local/offline states.
+  retry, and local/offline states. Optionally, the next chapters of a library
+  comic download while you read, and read chapters are deleted from disk. The
+  last two read chapters and bookmarked ones are kept; both options are off by
+  default.
 
 Implementation: [library components](../src/components/library/),
 [book modules](../src/lib/books/),
@@ -318,6 +356,9 @@ The desktop owns the complete data-movement workflow:
 - Unified backup containers with checksums, format detection, audit-only mode,
   restore planning, sandboxed writes, corruption rejection, and explicit
   reconciliation of library identity/progress/category state.
+- Restoring a book whose file or cover is already in Epigraph's folder, byte for
+  byte, uses that file instead of writing another copy. Removing a book keeps a
+  file another book still uses.
 - Unified exports record configured manga extension stores. The restore review
   shows every discovered dependency first; only after explicit approval does
   Epigraph add missing stores without removing current ones, refresh catalogs,
@@ -361,7 +402,9 @@ Implementation: [migration modules](../src/lib/migration/),
 
 - Suwayomi tracker providers are discovered dynamically and expose OAuth,
   search, status, score, progress, private/public state, and tracker-bound
-  detail actions.
+  detail actions. Reading a comic chapter, or marking it read, sends the new
+  progress to the linked trackers; this can be turned off in the Tracking window
+  and never lowers the progress a tracker already has.
 - Hardcover is a native scoped integration for book/novel records, ratings,
   status, search, cover enrichment, and recommendation signals. Rate-limit
   cooldowns and cached records keep background enrichment bounded.

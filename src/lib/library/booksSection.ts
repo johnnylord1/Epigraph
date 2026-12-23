@@ -1,3 +1,4 @@
+import { compareTitles } from "./titleOrder";
 import { createBookLibraryCardId } from "./cardIdentity";
 import { translate } from "../i18n/runtime";
 import type {
@@ -6,6 +7,7 @@ import type {
   BooksStatusFilterId,
   BooksTypeFilterId,
   BooksTypeOptionVM,
+  LibraryCardVM,
   LibraryFilterOptionVM,
   LibrarySectionKind,
   LibrarySortOptionVM,
@@ -39,6 +41,8 @@ export interface BuildBooksSectionInput {
   categories: BooksCategory[];
   categoryAssignments: Record<string, string[]>;
   activeCategoryId: string | null;
+  defaultCategoryId?: string | null;
+  hiddenCategoryIds?: readonly string[];
   typeFilter: BooksLibraryTypeFilter;
   search: string;
   sortMode: BooksLibrarySortMode;
@@ -62,7 +66,7 @@ export const BOOKS_SORT_OPTIONS: LibrarySortOptionVM[] = [
   { id: "author", label: "Author" },
   { id: "recentlyAdded", label: "Recently added" },
   { id: "recentlyRead", label: "Recently read" },
-  { id: "sectionCount", label: "Book contents" },
+  { id: "sectionCount", label: "Chapter count" },
 ];
 
 export const BOOKS_FILTER_OPTIONS: LibraryFilterOptionVM[] = [
@@ -191,12 +195,12 @@ function sortBooks(
 
     switch (sortMode) {
       case "az":
-        cmp = left.title.localeCompare(right.title, undefined, { sensitivity: "base" });
+        cmp = compareTitles(left.title, right.title);
         break;
       case "author":
-        cmp = (left.author ?? "").localeCompare(right.author ?? "", undefined, { sensitivity: "base" });
+        cmp = compareTitles(left.author ?? "", right.author ?? "");
         if (cmp === 0) {
-          cmp = left.title.localeCompare(right.title, undefined, { sensitivity: "base" });
+          cmp = compareTitles(left.title, right.title);
         }
         break;
       case "recentlyAdded":
@@ -212,6 +216,13 @@ function sortBooks(
 
     return sortDir === "asc" ? cmp : -cmp;
   });
+}
+
+/** What a file book's caption says about reading: how far, done, or nothing before it is opened. */
+export function buildBookReadingMark(progress: BookProgress | null | undefined): LibraryCardVM["readingMark"] {
+  if (isBookFinished(progress)) return { label: translate("library.filter.read"), done: true };
+  if (!isBookInProgress(progress)) return null;
+  return { label: `${Math.max(1, Math.round((progress?.progressPercent ?? 0) * 100))}%`, done: false };
 }
 
 function buildBooksEmptyMessage(
@@ -262,6 +273,8 @@ export function buildBooksSectionState(input: BuildBooksSectionInput): BooksSect
       input.categoryAssignments,
       input.activeCategoryId,
       input.books.length,
+      input.defaultCategoryId ?? null,
+      input.hiddenCategoryIds ?? [],
     ),
     typeOptions: buildTypeOptions(input.typeFilter, typeCounts),
     activeCategoryId: input.activeCategoryId,
@@ -297,8 +310,10 @@ export function buildBooksSectionState(input: BuildBooksSectionInput): BooksSect
 
           return {
             id: createBookLibraryCardId(book.id),
+            readingMark: buildBookReadingMark(progress),
             title: presented.title,
-            subtitle: formatBookFileSource(book),
+            // Caption "Mirela Duarte · EPUB": the author, then the file type as the quiet source part.
+            subtitle: book.author?.trim() || formatBookFileSource(book),
             coverSrc: presented.coverSrc,
             coverFit: "cover" as const,
             badges,
@@ -317,7 +332,7 @@ export function buildBooksSectionState(input: BuildBooksSectionInput): BooksSect
               flagLabel: "",
               downloadedCount: 0,
               newCount: unreadCount,
-              sourceName: null,
+              sourceName: book.author?.trim() ? formatBookFileSource(book) : null,
             },
           };
         }),

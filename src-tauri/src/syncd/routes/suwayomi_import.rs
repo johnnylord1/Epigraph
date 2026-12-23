@@ -439,13 +439,13 @@ fn encode_backup(works: &[ImportWork], categories: &[ImportCategory]) -> Vec<u8>
     let mut encoded = Vec::with_capacity(64);
     for work in works {
         manga.clear();
-        put_varint_field(
+        put_required_varint_field(
             &mut manga,
             1,
             work.source_id.parse::<i64>().unwrap_or_default() as u64,
         );
-        put_text_field(&mut manga, 2, &work.url);
-        put_text_field(&mut manga, 3, work.title.trim());
+        put_bytes_field(&mut manga, 2, work.url.as_bytes());
+        put_bytes_field(&mut manga, 3, work.title.trim().as_bytes());
         put_text_field(&mut manga, 4, work.artist.as_deref().unwrap_or_default());
         put_text_field(&mut manga, 5, work.author.as_deref().unwrap_or_default());
         // No description: without one Suwayomi fetches the details and cover when first shown.
@@ -461,8 +461,8 @@ fn encode_backup(works: &[ImportWork], categories: &[ImportCategory]) -> Vec<u8>
         put_varint_field(&mut manga, 13, work.date_added.max(0) as u64);
         for chapter in &work.chapters {
             encoded.clear();
-            put_text_field(&mut encoded, 1, &chapter.url);
-            put_text_field(&mut encoded, 2, &chapter.name);
+            put_bytes_field(&mut encoded, 1, chapter.url.as_bytes());
+            put_bytes_field(&mut encoded, 2, chapter.name.as_bytes());
             put_text_field(
                 &mut encoded,
                 3,
@@ -484,8 +484,8 @@ fn encode_backup(works: &[ImportWork], categories: &[ImportCategory]) -> Vec<u8>
         }
         for track in &work.tracking {
             let mut encoded = Vec::new();
-            put_varint_field(&mut encoded, 1, track.tracker_id);
-            put_varint_field(&mut encoded, 2, track.library_id);
+            put_required_varint_field(&mut encoded, 1, track.tracker_id);
+            put_required_varint_field(&mut encoded, 2, track.library_id);
             if track.remote_id <= i32::MAX as u64 {
                 put_varint_field(&mut encoded, 3, track.remote_id);
             }
@@ -505,8 +505,8 @@ fn encode_backup(works: &[ImportWork], categories: &[ImportCategory]) -> Vec<u8>
         put_varint(&mut manga, u64::from(work.in_library != Some(false)));
         if let Some((chapter_url, when)) = &work.history {
             let mut encoded = Vec::new();
-            put_text_field(&mut encoded, 1, chapter_url);
-            put_varint_field(&mut encoded, 2, (*when).max(0) as u64);
+            put_bytes_field(&mut encoded, 1, chapter_url.as_bytes());
+            put_required_varint_field(&mut encoded, 2, (*when).max(0) as u64);
             put_bytes_field(&mut manga, 104, &encoded);
         }
         let strategy = work.update_strategy.as_deref().unwrap_or_default();
@@ -519,7 +519,7 @@ fn encode_backup(works: &[ImportWork], categories: &[ImportCategory]) -> Vec<u8>
     }
     for category in categories {
         let mut encoded = Vec::new();
-        put_text_field(&mut encoded, 1, &category.name);
+        put_bytes_field(&mut encoded, 1, category.name.as_bytes());
         put_varint_field(&mut encoded, 2, category.order);
         put_bytes_field(&mut backup, 2, &encoded);
     }
@@ -537,9 +537,15 @@ fn put_varint(out: &mut Vec<u8>, mut value: u64) {
 /// Zero is the field's default, so it is left out like protobuf encoders do.
 fn put_varint_field(out: &mut Vec<u8>, field: u64, value: u64) {
     if value != 0 {
-        put_varint(out, field << 3);
-        put_varint(out, value);
+        put_required_varint_field(out, field, value);
     }
+}
+
+/// Some of Suwayomi's backup fields have no default: leaving one out makes it reject the whole
+/// backup, so these are written even when zero (the Local source's id is 0).
+fn put_required_varint_field(out: &mut Vec<u8>, field: u64, value: u64) {
+    put_varint(out, field << 3);
+    put_varint(out, value);
 }
 
 fn put_float_field(out: &mut Vec<u8>, field: u64, value: f32) {
@@ -686,6 +692,25 @@ mod tests {
         let mut varint = Vec::new();
         put_varint(&mut varint, u64::MAX);
         assert_eq!(varint.len(), 10);
+    }
+
+    #[test]
+    fn required_fields_are_written_even_when_empty() {
+        let parsed: ImportWorksVariables = serde_json::from_value(json!({ "works": [{
+            "sourceId": "0", "url": "a", "title": "A",
+            "chapters": [{ "url": "c", "name": "" }],
+        }] }))
+        .expect("variables");
+        let mut works = parsed.works;
+        works[0].history = Some(("c".to_string(), 0));
+        let backup = encode_backup(&works, &[]);
+        // The work starts with its source (field 1) although the Local source's id is 0.
+        assert_eq!(&backup[2..7], &[1 << 3, 0, 2 << 3 | 2, 1, b'a']);
+        // The chapter keeps its empty name (field 2), the history its zero date (field 2).
+        let chapter = [1 << 3 | 2, 1, b'c', 2 << 3 | 2, 0];
+        let history = [1 << 3 | 2, 1, b'c', 2 << 3, 0];
+        assert!(backup.windows(chapter.len()).any(|part| part == chapter));
+        assert!(backup.windows(history.len()).any(|part| part == history));
     }
 
     #[test]
