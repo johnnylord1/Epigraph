@@ -38,6 +38,7 @@ import {
   normalizeBookBookmark,
   normalizeBookProgress,
 } from "../lib/books/progress";
+import { comicSourceName } from "../lib/library/comicFilters";
 import { isCompletedCategory } from "../lib/library/categories";
 import type { TrackerCompletionTracker } from "../lib/library/completion";
 import type { LibraryPreferredGridColumns, LibraryViewMode } from "../lib/libraryDisplay";
@@ -1737,7 +1738,7 @@ function buildLibraryUpdateNotifications(
       const nextChapterCount = Math.max(0, Number(manga.chapterCount ?? 0));
       const chapterDelta = nextChapterCount - previousChapterCount;
       if (chapterDelta <= 0) return null;
-      const sourceName = manga.source?.displayName || manga.source?.name || "Library";
+      const sourceName = comicSourceName(manga.source) || "Library";
       return {
         id: `library-update:${manga.id}:${createdAt}:${previousChapterCount}:${nextChapterCount}`,
         kind: "comics" as const,

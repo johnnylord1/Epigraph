@@ -2,6 +2,7 @@ import type { BookEntry } from "../books/types";
 import type { BookProgress } from "../books/types";
 import { hasBookLocalAsset } from "../books/availability";
 import { formatWorkStatus } from "../i18n/format";
+import { comicSourceName } from "../library/comicFilters";
 import { chapterLabel } from "../library/chapterLabel";
 import { translate } from "../i18n/runtime";
 import type { Manga } from "../types";
@@ -10,7 +11,7 @@ import { normalizeSearchText } from "./normalize";
 import type { BrowseNovelSearchEntry, BrowseNovelSearchLoader, BrowseSearchLoader, SearchCatalog, SearchContext, SearchDownloadEntry, SearchPageEntry, SearchProvider, SearchResult } from "./types";
 
 function mangaResult(manga: Manga): SearchResult {
-  const source = manga.source?.displayName?.trim() || translate("ui_source");
+  const source = comicSourceName(manga.source).trim() || translate("ui_source");
   const libraryLabel = translate("library.eyebrow");
   return {
     id: `manga:${manga.id}`,
@@ -20,7 +21,7 @@ function mangaResult(manga: Manga): SearchResult {
     group: "library",
     groupLabel: libraryLabel,
     breadcrumb: `${libraryLabel} > ${translate("common.comics")}`,
-    keywords: [...(manga.genre ?? []), manga.source?.displayName ?? ""],
+    keywords: [...(manga.genre ?? []), comicSourceName(manga.source)],
     image: manga.thumbnailUrl,
     metadata: {
       source,

@@ -1,3 +1,4 @@
+import { comicSourceName } from "./comicFilters";
 import { compareTitles } from "./titleOrder";
 import { createComicLibraryCardId } from "./cardIdentity";
 import { translate } from "../i18n/runtime";
@@ -447,7 +448,7 @@ function buildComicsLibraryCardSignature(
     chapterCount,
     manga.status ?? "",
     source?.id ?? "",
-    source?.displayName ?? "",
+    comicSourceName(source),
     source?.name ?? "",
     source?.lang ?? "",
     options.trackedCompletedIds?.has(manga.id) ? "finished" : "",
@@ -502,16 +503,17 @@ export function buildComicsLibraryCardVm(
       label: "Local",
     }] : []),
   ];
-  const sourceName = resolvedSource?.displayName ?? resolvedSource?.name ?? null;
-  const countryCode = getLibrarySourceCountryCode(resolvedSource?.lang, sourceName);
-  const flagText = getLibrarySourceFlagText(resolvedSource?.lang, sourceName);
+  const sourceName = comicSourceName(resolvedSource) || null;
+  const rawSourceName = resolvedSource?.displayName ?? resolvedSource?.name ?? null;
+  const countryCode = getLibrarySourceCountryCode(resolvedSource?.lang, rawSourceName);
+  const flagText = getLibrarySourceFlagText(resolvedSource?.lang, rawSourceName);
   const hasFlag = Boolean(countryCode) || flagText !== "🌐";
   const hasSourceMetricBanner = true;
 
   return {
     id: createComicLibraryCardId(manga.id),
     title: manga.title,
-    subtitle: manga.author ?? resolvedSource?.displayName ?? resolvedSource?.name ?? "",
+    subtitle: manga.author ?? sourceName ?? "",
     coverSrc: hasCoverOverride ? options.coverSrcOverride ?? null : manga.thumbnailUrl ?? null,
     coverFit: options.cropCovers ? "cover" as const : "contain" as const,
     badges,

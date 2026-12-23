@@ -11,7 +11,7 @@
   import { addToast, openBookReader, removeBook, setActiveBookId, setLibraryScrollTop, store, updateSettings, upsertBook } from "../../store/state.svelte";
   import { hasBookLocalAsset } from "../../lib/books/availability";
   import { BookAssetResolver } from "../../lib/books/assets";
-  import { removeBookAssets } from "../../lib/books/storage";
+  import { removeUnusedBookAssets } from "../../lib/books/storage";
   import { BOOK_IMPORT_EXTENSIONS, importLocalBookFile, isSupportedBookImportPath } from "../../lib/books/importFile";
   import type { BookEntry, BookProgress } from "../../lib/books/types";
   import { isBookFinished } from "../../lib/books/progress";
@@ -561,7 +561,7 @@
   async function removeSingleLocalBook(book: BookEntry) {
     removeBook(book.id);
     try {
-      await removeBookAssets(book.assetPath, book.coverPath);
+      await removeUnusedBookAssets(book, store.books);
     } catch {
       // Asset cleanup is best-effort.
     }

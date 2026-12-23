@@ -85,6 +85,14 @@ struct TrackerOAuthCallbackPayload {
     session_id: Option<String>,
 }
 
+/// Names the login window, so closing a replaced one never ends the login that replaced it.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrackerOAuthWindowStatePayload {
+    open: bool,
+    session_id: Option<String>,
+}
+
 fn tracker_oauth_window_label(session_id: Option<&str>) -> Result<String, String> {
     let id = match session_id {
         Some(value) => uuid::Uuid::parse_str(value)
@@ -1677,6 +1685,11 @@ async fn open_tracker_oauth_window(
 
             let nav_handle = handle.clone();
             let nav_label = label.clone();
+            let window_state = |open| TrackerOAuthWindowStatePayload {
+                open,
+                session_id: session_id.clone(),
+            };
+            let (opened, closed) = (window_state(true), window_state(false));
             let window = tauri::WebviewWindowBuilder::new(
                 &handle,
                 &label,
@@ -1719,12 +1732,12 @@ async fn open_tracker_oauth_window(
             let app_handle = handle.clone();
             window.on_window_event(move |event| {
                 if matches!(event, WindowEvent::Destroyed) {
-                    let _ = app_handle.emit("tracker-oauth-window-state", false);
+                    let _ = app_handle.emit("tracker-oauth-window-state", closed.clone());
                 }
             });
 
             handle
-                .emit("tracker-oauth-window-state", true)
+                .emit("tracker-oauth-window-state", opened)
                 .map_err(|e| e.to_string())
         })();
 
@@ -3903,21 +3916,98 @@ pub(crate) fn write_book_bytes_atomic(dest_path: &Path, bytes: &[u8]) -> Result<
     result
 }
 
+/// Writes a book file or cover. A restored one (`restore-<sha256>`) whose exact bytes are already in
+/// the folder keeps that file, so restoring on the same computer does not double the books on disk.
+fn write_managed_book_file(
+    dir: &Path,
+    book_id: &str,
+    ext: &str,
+    bytes: &[u8],
+) -> Result<PathBuf, String> {
+    let dest_path = dir.join(validated_book_filename(book_id, ext)?);
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    if book_id.trim().starts_with("restore-") {
+        if let Some(existing) = identical_book_file(dir, &dest_path, ext, bytes) {
+            return Ok(existing);
+        }
+    }
+    write_book_bytes_atomic(&dest_path, bytes)?;
+    Ok(dest_path)
+}
+
+/// The file in `dir` with this extension and these exact bytes, `preferred` first. Files that cannot
+/// be read are passed over: the caller then writes its own copy.
+fn identical_book_file(dir: &Path, preferred: &Path, ext: &str, bytes: &[u8]) -> Option<PathBuf> {
+    let same = |path: &Path| {
+        fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() == bytes.len() as u64)
+            && fs::read(path).is_ok_and(|existing| existing == bytes)
+    };
+    if same(preferred) {
+        return Some(preferred.to_path_buf());
+    }
+    fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.extension()
+                .and_then(|value| value.to_str())
+                .is_some_and(|value| value.eq_ignore_ascii_case(ext))
+                && same(path)
+        })
+}
+
+#[cfg(test)]
+mod managed_book_file_tests {
+    use super::*;
+
+    #[test]
+    fn a_restored_file_reuses_the_identical_one_already_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("epubs");
+        let imported = write_managed_book_file(&folder, "epub-abc", "epub", b"same book").unwrap();
+        let restored = write_managed_book_file(&folder, "restore-abc", "epub", b"same book").unwrap();
+        assert_eq!(restored, imported);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+
+        // Same length, other bytes; and the same bytes under another format are another file.
+        let other = write_managed_book_file(&folder, "restore-def", "epub", b"else book").unwrap();
+        assert_ne!(other, imported);
+        let pdf = write_managed_book_file(&folder, "restore-abc", "pdf", b"same book").unwrap();
+        assert_ne!(pdf, imported);
+        assert_eq!(
+            write_managed_book_file(&folder, "restore-def", "epub", b"else book").unwrap(),
+            other
+        );
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn a_damaged_restored_file_is_written_again_and_imports_keep_their_own_name() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("restore-abc.epub"), b"torn").unwrap();
+        let restored =
+            write_managed_book_file(dir.path(), "restore-abc", "epub", b"whole book").unwrap();
+        assert_eq!(fs::read(&restored).unwrap(), b"whole book");
+        let imported =
+            write_managed_book_file(dir.path(), "epub-abc", "epub", b"whole book").unwrap();
+        assert!(imported.ends_with("epub-abc.epub"));
+        assert!(write_managed_book_file(dir.path(), "restore-../x", "epub", b"x").is_err());
+    }
+}
+
 #[tauri::command]
 fn write_book_cover(book_id: String, bytes_base64: String, ext: String) -> Result<String, String> {
     let ext = ext.trim().trim_matches('.').to_ascii_lowercase();
     if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif") {
         return Err("Unsupported book cover format.".to_string());
     }
-    let filename = validated_book_filename(&book_id, &ext)?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(bytes_base64)
         .map_err(|e| e.to_string())?;
     validate_book_cover_bytes(&bytes, &ext)?;
-    let dest_dir = books_data_dir().join("covers");
-    std::fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
-    let dest_path = dest_dir.join(filename);
-    write_book_bytes_atomic(&dest_path, &bytes)?;
+    let dest_path =
+        write_managed_book_file(&books_data_dir().join("covers"), &book_id, &ext, &bytes)?;
     Ok(dest_path.to_string_lossy().to_string())
 }
 
@@ -3948,14 +4038,11 @@ fn write_book_asset(book_id: String, bytes_base64: String, ext: String) -> Resul
         _ => return Err("Only EPUB and PDF book assets are supported.".to_string()),
     };
 
-    let filename = validated_book_filename(&book_id, &ext)?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(bytes_base64)
         .map_err(|e| e.to_string())?;
-    let dest_dir = books_data_dir().join(folder);
-    std::fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
-    let dest_path = dest_dir.join(filename);
-    write_book_bytes_atomic(&dest_path, &bytes)?;
+    let dest_path =
+        write_managed_book_file(&books_data_dir().join(folder), &book_id, &ext, &bytes)?;
     Ok(dest_path.to_string_lossy().to_string())
 }
 

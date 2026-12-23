@@ -356,6 +356,9 @@ The desktop owns the complete data-movement workflow:
 - Unified backup containers with checksums, format detection, audit-only mode,
   restore planning, sandboxed writes, corruption rejection, and explicit
   reconciliation of library identity/progress/category state.
+- Restoring a book whose file or cover is already in Epigraph's folder, byte for
+  byte, uses that file instead of writing another copy. Removing a book keeps a
+  file another book still uses.
 - Unified exports record configured manga extension stores. The restore review
   shows every discovered dependency first; only after explicit approval does
   Epigraph add missing stores without removing current ones, refresh catalogs,

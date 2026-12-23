@@ -1044,7 +1044,7 @@
   "ui_couldnTOpenTheAppLogs": "No se pudieron abrir los registros de la aplicación.",
   "ui_profileDataReset": "Datos del perfil restablecidos",
   "ui_downloadsDefault": "Descargas (predeterminado)",
-  "ui_localSource": "fuente local",
+  "ui_localSource": "Fuente local",
   "ui_backupSaved": "Copia de seguridad guardada",
   "ui_backupRestored": "Copia de seguridad restaurada",
   "ui_lastUsed": "Último uso",

@@ -36,7 +36,7 @@
   import { listenSyncdComicLibraryChanged } from "../../lib/syncdDesktop";
   import { normalizeLocalProfileId } from "../../lib/localProfiles";
   import { afterChaptersRead } from "../../lib/reader/afterChaptersRead";
-  import { LOCAL_COMIC_SOURCE_ID } from "../../lib/library/comicFilters";
+  import { comicSourceName, LOCAL_COMIC_SOURCE_ID } from "../../lib/library/comicFilters";
   import { chapterLabel, chapterLabelParts } from "../../lib/library/chapterLabel";
   import { latestHistoryEntry, resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
 
@@ -929,7 +929,7 @@
   // "Same series" fact: the linked works the app already knows by name (library snapshot or the picker list).
   const linkedWorks = $derived(linkedIds.map((id) => {
     const work = allMangaForLink.find((m) => m.id === id) ?? store.libraryMangaSnapshot.find((m) => m.id === id);
-    return { id, title: work?.title ?? null, source: work?.source?.displayName ?? work?.source?.name ?? null };
+    return { id, title: work?.title ?? null, source: comicSourceName(work?.source) || null };
   }));
 
   // About column: the trackers you are signed in to, with this work's status and score where it is linked.
@@ -975,7 +975,8 @@
   // until it is added (no tracking, no read counts; Back returns to the dialog).
   const migrationPeek = $derived(migrationPeekFor("manga", store.activeManga?.id));
   const peekNotInLibrary = $derived.by(() => Boolean(migrationPeek) && !(manga?.inLibrary ?? store.activeManga?.inLibrary));
-  const peekSourceName = $derived.by(() => migrationPeek?.trail.source || manga?.source?.displayName || store.activeManga?.source?.displayName || "");
+  const shownSourceName = $derived.by(() => comicSourceName(manga?.source) || comicSourceName(store.activeManga?.source));
+  const peekSourceName = $derived.by(() => migrationPeek?.trail.source || shownSourceName);
 
   function openMigration() {
     if (!manga) return;
@@ -1001,7 +1002,7 @@
       title: work.title,
       author: work.author ?? null,
       coverUrl: resolveMangaCoverUrl(work, { context: "detail", persistence: "persistent", cacheGeneration: store.libraryCoverCacheGeneration }),
-      source: work.source?.displayName ?? work.source?.name ?? null,
+      source: comicSourceName(work.source) || null,
       chapterCount: linkChapterCounts.get(work.id) ?? null,
     })));
 
@@ -1055,8 +1056,8 @@
     })}
     fallbackLabel={$_("detail.fallbackManga")}
     statusLabel={statusLabel}
-    sourceLabel={manga?.source?.displayName ?? null}
-    sourceLine={(manga?.source?.displayName ?? store.activeManga.source?.displayName) ? $_("detail.sourceLine", { source: manga?.source?.displayName ?? store.activeManga.source?.displayName }) : null}
+    sourceLabel={comicSourceName(manga?.source) || null}
+    sourceLine={shownSourceName ? $_("detail.sourceLine", { source: shownSourceName }) : null}
     description={manga?.description ?? null}
     tags={manga?.genre ?? []}
     tagLabel={(tag) => genreDisplayLabel(tag, currentAppLocale())}

@@ -187,6 +187,16 @@ export async function revealBookFile(assetPath: string): Promise<void> {
   return invoke("reveal_book_file", { assetPath });
 }
 
+/** Deletes a removed book's file and cover, keeping either one another book in the library still uses. */
+export async function removeUnusedBookAssets(
+  removed: { assetPath?: string | null; coverPath?: string | null },
+  remaining: readonly { assetPath?: string | null; coverPath?: string | null }[],
+): Promise<void> {
+  const unused = (path: string | null | undefined) =>
+    path && remaining.some((book) => book.assetPath === path || book.coverPath === path) ? null : path;
+  return removeBookAssets(unused(removed.assetPath), unused(removed.coverPath));
+}
+
 export async function removeBookAssets(assetPath: string | null | undefined, coverPath: string | null | undefined): Promise<void> {
   revokeCachedFileObjectUrl(assetPath);
   revokeCachedFileObjectUrl(coverPath);

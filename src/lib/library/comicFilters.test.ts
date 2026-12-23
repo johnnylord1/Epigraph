@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { comicHasNewChapters, comicSourceOptions } from "./comicFilters";
+import { translate } from "../i18n/runtime";
+import { comicHasNewChapters, comicSourceName, comicSourceOptions } from "./comicFilters";
 
 describe("comic library filters", () => {
   it("lists sources by size and names the local source", () => {
@@ -13,6 +14,13 @@ describe("comic library filters", () => {
       { id: "7", name: "MangaDex (EN)", count: 2 },
       { id: "0", name: "Local", count: 1 },
     ]);
+  });
+
+  it("names the local source in the app's language and other sources as they name themselves", () => {
+    expect(comicSourceName({ id: "0", displayName: "Local source" })).toBe(translate("ui_localSource"));
+    expect(comicSourceName({ id: "7", name: "mangadex", displayName: "MangaDex (EN)" })).toBe("MangaDex (EN)");
+    expect(comicSourceName({ id: "7", name: "mangadex" })).toBe("mangadex");
+    expect(comicSourceName(null)).toBe("");
   });
 
   it("counts chapters fetched after the last read as new", () => {

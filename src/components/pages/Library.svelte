@@ -149,7 +149,7 @@
   import BooksLibraryBody from "../library/BooksLibraryBody.svelte";
   import ComicsLibraryBody from "../library/ComicsLibraryBody.svelte";
   import LibraryToolbar from "../library/LibraryToolbar.svelte";
-  import { comicHasNewChapters, comicSourceId, comicSourceOptions, lastReadByManga } from "../../lib/library/comicFilters";
+  import { comicHasNewChapters, comicSourceId, comicSourceName, comicSourceOptions, lastReadByManga } from "../../lib/library/comicFilters";
   import LibraryShell from "../library/LibraryShell.svelte";
   import { fadeOutView } from "../../lib/motion/motion";
   import LibraryRefreshModal from "../library/LibraryRefreshModal.svelte";
@@ -2296,7 +2296,7 @@
     const entries = recordComicsUpdateNotifications(comicsReconcile.notifications, updatedAt);
     const reconcileIssues = comicsReconcile.failedIds.map((mangaId) => {
       const manga = store.libraryMangaSnapshot.find((entry) => entry.id === mangaId) ?? beforeUpdate.find((entry) => entry.id === mangaId);
-      const sourceName = manga?.source?.displayName || manga?.source?.name || manga?.sourceId || translate("libraryUpdate.unknownSource");
+      const sourceName = comicSourceName(manga?.source) || manga?.sourceId || translate("libraryUpdate.unknownSource");
       return {
         runId: `comics-reconcile:${updatedAt}`,
         contentKind: "manga" as const,

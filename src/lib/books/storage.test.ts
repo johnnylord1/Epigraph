@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  readFile: vi.fn(async (_command: string, args: { path: string }) => args.path.startsWith("large-") ? "a".repeat(2 * 1024 * 1024) : "AQID"),
+  readFile: vi.fn(async (_command: string, args: { path: string }) => args.path?.startsWith("large-") ? "a".repeat(2 * 1024 * 1024) : "AQID"),
   convertFileSrc: vi.fn((path: string, protocol: string) => `${protocol}://${path}`),
   revoked: vi.fn(),
   created: 0,
@@ -14,6 +14,7 @@ import {
   filePathAsStableUrl,
   readFileAsDataUrl,
   readFileAsObjectUrl,
+  removeUnusedBookAssets,
   revokeCachedFileObjectUrl,
 } from "./storage";
 
@@ -52,4 +53,9 @@ it("returns large data URLs without caching them", async () => {
   const second = await readFileAsDataUrl(path);
   expect(first).toBe(second);
   expect(mocks.readFile).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a removed book's file while another book still uses it", async () => {
+  await removeUnusedBookAssets({ assetPath: "a.epub", coverPath: "a.jpg" }, [{ assetPath: "a.epub", coverPath: "b.jpg" }]);
+  expect(mocks.readFile).toHaveBeenCalledWith("remove_book_assets", { assetPath: null, coverPath: "a.jpg" });
 });

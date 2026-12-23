@@ -6,7 +6,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 vi.mock("../../store/state.svelte", () => ({ store: {}, bumpContentSetupVersion: vi.fn() }));
 
-const { applyChapters, COMIC_LIBRARY_RECONCILED_EVENT, fillChapters, importBatches, libraryMembershipChanges, showLocalComicChanges } = await import(
+const { applyChapters, applyLibrary, COMIC_LIBRARY_RECONCILED_EVENT, fillChapters, importBatches, libraryMembershipChanges, showLocalComicChanges } = await import(
   "./desktopComicBridge"
 );
 const { MAX_WORKS_PER_READ } = await import("./syncLandingWatch");
@@ -127,6 +127,30 @@ describe("applyChapters", () => {
     mine.side.query.mockClear();
     await run();
     expect(mine.side.query).not.toHaveBeenCalled();
+  });
+});
+
+describe("applyLibrary", () => {
+  test("a work made of files joins only where its folder is found, and is never restored there", async () => {
+    const comic = (id: number, folder: string) => ({ id, sourceId: "0", url: folder, title: `Title ${id}`, categories: [], digest: "" });
+    const holding = (...works: ReturnType<typeof comic>[]) => ({ works: new Map(works.map((item) => [comicKey("0", item.url), item])), ids: new Map() }) as any;
+    const side = (name: "local" | "remote") => ({
+      name,
+      query: vi.fn(),
+      importWorks: vi.fn(async () => true),
+      resolve: vi.fn(async (item: { title: string }) => (item.title === "Shared folder" ? 42 : null)),
+      setInLibrary: vi.fn(async () => {}),
+      fetchChapters: vi.fn(async () => {}),
+    }) as any;
+    const local = side("local");
+    const remote = side("remote");
+
+    const changed = await applyLibrary(local, remote, holding(comic(1, "Shared folder"), comic(2, "Only here")), holding(), null);
+
+    expect(changed).toBe(1);
+    expect(remote.setInLibrary.mock.calls).toEqual([[42, true]]);
+    expect(remote.importWorks).not.toHaveBeenCalled();
+    expect(local.setInLibrary).not.toHaveBeenCalled();
   });
 });
 

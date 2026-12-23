@@ -22,6 +22,7 @@
     collectTrackedMangaIds,
     type TrackerCompletionTracker,
   } from "../../lib/library/completion";
+  import { comicSourceName } from "../../lib/library/comicFilters";
   import { chapterLabel } from "../../lib/library/chapterLabel";
   import { resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
   import { isCompletedCategory, keepKnownCategoryMembers, normalizeCategories } from "../../lib/library/categories";
@@ -747,7 +748,7 @@
         key: `m:${manga.id}`,
         title: manga.title,
         subtitle: total > 0
-          ? $_("home.chapterAtSource", { chapter: total, source: manga.source?.displayName || manga.source?.name || $_("shell.navigation.library") })
+          ? $_("home.chapterAtSource", { chapter: total, source: comicSourceName(manga.source) || $_("shell.navigation.library") })
           : manga.unreadCount === 1 ? $_("commandPalette.unreadOne") : $_("commandPalette.unreadMany", { count: manga.unreadCount }),
         delta: manga.unreadCount ?? 0,
         arrived: false,

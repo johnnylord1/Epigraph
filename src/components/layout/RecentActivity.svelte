@@ -10,6 +10,7 @@
   import { getServerUrl } from "../../lib/client";
   import { startLocalFlareSolverrAndEnable } from "../../lib/flaresolverr";
   import { finishLibraryUpdateToast, retryComicsLibrarySourceUpdate } from "../../lib/library/updateRuntime";
+  import { comicSourceName } from "../../lib/library/comicFilters";
   import { chapterLabel } from "../../lib/library/chapterLabel";
   import { presentLibraryUpdateIssueMessage } from "../../lib/library/updateIssuePresentation";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
@@ -279,7 +280,7 @@
           title: notification.mangaTitle || manga?.title || translate("downloads_unknownTitle"),
           subtitle,
           count,
-          source: notification.sourceName || manga?.source?.displayName || manga?.source?.name || translate("shell.navigation.library"),
+          source: notification.sourceName || comicSourceName(manga?.source) || translate("shell.navigation.library"),
           readAt: notification.createdAt,
         };
       })

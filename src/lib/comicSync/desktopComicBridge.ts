@@ -694,7 +694,7 @@ async function reconcileExtensions(profileId: string, assertTarget: () => void, 
   return installed || addedLocalStore;
 }
 
-async function applyLibrary(local: ComicSide, remote: ComicSide, localLibrary: SideLibrary, remoteLibrary: SideLibrary, baseline: ComicSyncBaseline | null) {
+export async function applyLibrary(local: ComicSide, remote: ComicSide, localLibrary: SideLibrary, remoteLibrary: SideLibrary, baseline: ComicSyncBaseline | null) {
   const plan = planLibrary(localLibrary.works, remoteLibrary.works, baseline);
   const now = Date.now();
   let changed = 0;
@@ -734,8 +734,10 @@ async function applyLibrary(local: ComicSide, remote: ComicSide, localLibrary: S
       console.warn(`Could not add ${work.title} on the ${side.name} computer:`, error);
     }
   };
-  await bySource(searchLocal, (work) => add(local, work));
-  await bySource(searchRemote, (work) => (remoteCanResolve ? add(remote, work) : Promise.resolve()));
+  // The local source finds a work by its folder's name, which is the work's url.
+  const byFolder = (work: ComicWork): ComicWork => ({ ...work, title: work.url });
+  await bySource([...searchLocal, ...plan.findLocal.map(byFolder)], (work) => add(local, work));
+  await bySource([...searchRemote, ...plan.findRemote.map(byFolder)], (work) => (remoteCanResolve ? add(remote, work) : Promise.resolve()));
   for (const work of plan.removeLocal) {
     await local.setInLibrary(work.id, false);
     changed += 1;

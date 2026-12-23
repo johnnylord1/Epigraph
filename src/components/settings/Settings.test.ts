@@ -895,6 +895,19 @@ describe("Settings", () => {
 
     await callback({ payload: { url: "https://suwayomi.org/tracker-oauth#access_token=real", sessionId } });
     await waitFor(() => expect(logins).toEqual([{ trackerId: 2, callbackUrl: "access_token=real" }]));
+
+    // Cancel closes the login window; a window that was replaced closing does not end the new wait.
+    invokeMock.mockClear();
+    // The list is drawn again after a login, so the row is looked up again.
+    const row = () => screen.getByAltText("AniList").closest<HTMLElement>(".settings-row")!;
+    await waitFor(() => expect(within(row()).getByRole("button", { name: "Connect" })).toBeTruthy());
+    await fireEvent.click(within(row()).getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("open_tracker_oauth_window", expect.anything()));
+    const second = invokeMock.mock.calls.find(([command]) => command === "open_tracker_oauth_window")![1]!.sessionId;
+    listeners.get("tracker-oauth-window-state")!({ payload: { open: false, sessionId } });
+    expect(invokeMock).not.toHaveBeenCalledWith("close_tracker_oauth_window", expect.anything());
+    await fireEvent.click(within(row()).getByRole("button", { name: "Cancel" }));
+    expect(invokeMock).toHaveBeenCalledWith("close_tracker_oauth_window", { sessionId: second });
     listenMock.mockImplementation(async () => () => {});
     gqlMock.mockImplementation(originalImplementation!);
   });

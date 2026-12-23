@@ -1,4 +1,5 @@
 import type { Manga } from "../types";
+import { translate } from "../i18n/runtime";
 import { mangaLibraryTimes } from "./sortTimes";
 
 /** Suwayomi's local source; its works are files on this computer. */
@@ -12,6 +13,13 @@ export interface ComicSourceOption {
 
 export function comicSourceId(manga: Pick<Manga, "sourceId" | "source">): string {
   return String(manga.sourceId ?? manga.source?.id ?? "");
+}
+
+/** The source's name as shown to the user; Suwayomi names its own local source only in English. */
+export function comicSourceName(source: { id?: string | number | null; displayName?: string | null; name?: string | null } | null | undefined): string {
+  if (!source) return "";
+  if (String(source.id ?? "") === LOCAL_COMIC_SOURCE_ID) return translate("ui_localSource");
+  return source.displayName || source.name || "";
 }
 
 /** The sources the works come from, the largest first; works with no known source are left out. */

@@ -192,48 +192,64 @@ pub async fn post_local_progress_mirror(
         )));
     }
     if let Some(Extension(v4_runtime)) = v4_runtime {
-        if request.catalog || !request.chapter_ids.is_empty() || !request.manga_ids.is_empty() {
-            let profile = request
-                .profile_id
-                .as_deref()
-                .filter(|value| !value.trim().is_empty())
-                .unwrap_or("main")
-                .to_owned();
-            // Coalesce rapid page turns per profile so a slow Suwayomi never accumulates
-            // overlapping capture tasks against the 6-connection H2 pool.
-            if enqueue_progress_mirror(
-                &profile,
-                request.manga_ids,
-                request.chapter_ids,
-                request.catalog,
-            ) {
-                tokio::spawn(async move {
-                    let mut guard = ProgressMirrorWorkerGuard {
-                        profile: profile.clone(),
-                        disarmed: false,
-                    };
-                    while let Some((manga_ids, chapter_ids, catalog)) =
-                        take_next_progress_mirror(&profile)
-                    {
-                        if let Err(error) = crate::syncd::v4::suwayomi::capture_local_edits(
-                            &state,
-                            &v4_runtime,
-                            &profile,
-                            manga_ids,
-                            chapter_ids,
-                            catalog,
-                        )
-                        .await
-                        {
-                            tracing::debug!(error = %error, "V4 desktop comic edit capture deferred");
-                        }
-                    }
-                    guard.disarmed = true;
-                });
-            }
-        }
+        let profile = request
+            .profile_id
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or("main")
+            .to_owned();
+        mirror_comic_edits(
+            &state,
+            &v4_runtime,
+            profile,
+            request.manga_ids,
+            request.chapter_ids,
+            request.catalog,
+        );
     }
     Ok(StatusCode::ACCEPTED)
+}
+
+/// Records edits just made to this computer's Suwayomi library in Core, for every paired device.
+pub(crate) fn mirror_comic_edits(
+    state: &SharedAppState,
+    v4_runtime: &std::sync::Arc<crate::syncd::v4::V4Runtime>,
+    profile: String,
+    manga_ids: Vec<i64>,
+    chapter_ids: Vec<i64>,
+    catalog: bool,
+) {
+    if !catalog && chapter_ids.is_empty() && manga_ids.is_empty() {
+        return;
+    }
+    // Coalesce rapid page turns per profile so a slow Suwayomi never accumulates
+    // overlapping capture tasks against the 6-connection H2 pool.
+    if !enqueue_progress_mirror(&profile, manga_ids, chapter_ids, catalog) {
+        return;
+    }
+    let state = state.clone();
+    let v4_runtime = v4_runtime.clone();
+    tokio::spawn(async move {
+        let mut guard = ProgressMirrorWorkerGuard {
+            profile: profile.clone(),
+            disarmed: false,
+        };
+        while let Some((manga_ids, chapter_ids, catalog)) = take_next_progress_mirror(&profile) {
+            if let Err(error) = crate::syncd::v4::suwayomi::capture_local_edits(
+                &state,
+                &v4_runtime,
+                &profile,
+                manga_ids,
+                chapter_ids,
+                catalog,
+            )
+            .await
+            {
+                tracing::debug!(error = %error, "V4 desktop comic edit capture deferred");
+            }
+        }
+        guard.disarmed = true;
+    });
 }
 
 #[derive(Deserialize)]

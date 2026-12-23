@@ -5,6 +5,7 @@
   import { untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { gql } from "../../lib/client";
+  import { comicSourceName } from "../../lib/library/comicFilters";
   import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { GET_SOURCES } from "../../lib/queries";
@@ -128,7 +129,7 @@
 
   const totalCount   = $derived(currentChapters.length);
   const readCount    = $derived(currentChapters.filter((chapter) => chapter.isRead).length);
-  const currentSourceName = $derived(manga.source?.displayName ?? $_("libraryUpdate.unknownSource"));
+  const currentSourceName = $derived(comicSourceName(manga.source) || $_("libraryUpdate.unknownSource"));
   const currentCover = $derived(resolveMangaCoverUrl(manga, { context: "migration", persistence: "persistent", cacheGeneration: store.libraryCoverCacheGeneration }));
 
   function normalizeTitle(title: string): string {

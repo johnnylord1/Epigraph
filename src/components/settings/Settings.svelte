@@ -3981,6 +3981,7 @@
   let oauthSubmitting: boolean      = $state(false);
   let oauthAutoCapturing: boolean   = $state(false);
   let oauthAutoUnlisten: (() => void) | null = null;
+  let oauthSessionId: string | null = null;
   let oauthWindowStateUnlisten: (() => void) | null = null;
   let credsTrackerId:  number|null  = $state(null);
   let credsUsername:   string       = $state("");
@@ -4069,6 +4070,14 @@
     hardcoverError = null;
     hardcoverAuthOpen = false;
   }
+  /** Ends the wait for the login window's answer and closes that window if it is still open. */
+  function closeOAuthWindow() {
+    oauthAutoUnlisten?.();
+    oauthAutoUnlisten = null;
+    const sessionId = oauthSessionId;
+    oauthSessionId = null;
+    if (sessionId) void invoke("close_tracker_oauth_window", { sessionId }).catch(() => {});
+  }
   async function startOAuth(tracker: Tracker) {
     if (!tracker.authUrl) return;
     const authUrl = (await epigraphMyAnimeListAuthUrl(tracker)) ?? tracker.authUrl;
@@ -4080,24 +4089,25 @@
     oauthTrackerId     = tracker.id;
     oauthCallbackInput = "";
     oauthAutoCapturing = true;
-    oauthAutoUnlisten?.();
+    closeOAuthWindow();
     // Only the login window opened here may complete it; other webviews can emit this event too.
     const sessionId = crypto.randomUUID();
+    oauthSessionId = sessionId;
     oauthAutoUnlisten = await listen<{ url: string; sessionId?: string }>("tracker-oauth-callback", async (event) => {
       if (oauthTrackerId !== tracker.id || event.payload?.sessionId !== sessionId) return;
       oauthCallbackInput = event.payload.url;
       await submitOAuth();
-      oauthAutoUnlisten?.();
-      oauthAutoUnlisten = null;
+      closeOAuthWindow();
       oauthAutoCapturing = false;
     });
 
     try {
       await invoke("open_tracker_oauth_window", { url: authUrl, sessionId });
+      // Cancelled while the window was still opening.
+      if (oauthSessionId !== sessionId) await invoke("close_tracker_oauth_window", { sessionId }).catch(() => {});
     } catch (error) {
       oauthAutoCapturing = false;
-      oauthAutoUnlisten?.();
-      oauthAutoUnlisten = null;
+      closeOAuthWindow();
       await openUrl(authUrl);
       trackerFailure = { trackerId: tracker.id, failure: operationFailure(null, "firstRun.trackers.automaticUnavailable") };
     }
@@ -4120,8 +4130,7 @@
         oauthTrackerId     = null;
         oauthCallbackInput = "";
         oauthAutoCapturing = false;
-        oauthAutoUnlisten?.();
-        oauthAutoUnlisten = null;
+        closeOAuthWindow();
         return;
       }
       const callbackUrl = normalizeTrackerOAuthInput(tracker, oauthCallbackInput);
@@ -4138,8 +4147,7 @@
       oauthTrackerId     = null;
       oauthCallbackInput = "";
       oauthAutoCapturing = false;
-      oauthAutoUnlisten?.();
-      oauthAutoUnlisten = null;
+      closeOAuthWindow();
     } catch (e: any) {
       if (oauthTrackerId) trackerFailure = { trackerId: oauthTrackerId, failure: operationFailure(e, "firstRun.trackers.connectionError") };
     } finally {
@@ -4151,8 +4159,7 @@
     oauthTrackerId = null;
     oauthCallbackInput = "";
     oauthAutoCapturing = false;
-    oauthAutoUnlisten?.();
-    oauthAutoUnlisten = null;
+    closeOAuthWindow();
   }
   function startCredentials(tracker: Tracker) {
     trackerFailure = null;
@@ -4160,8 +4167,7 @@
     oauthTrackerId = null;
     oauthCallbackInput = "";
     oauthAutoCapturing = false;
-    oauthAutoUnlisten?.();
-    oauthAutoUnlisten = null;
+    closeOAuthWindow();
     credsTrackerId = tracker.id;
     credsUsername  = "";
     credsPassword  = "";
@@ -4205,8 +4211,7 @@
     oauthTrackerId = null;
     oauthCallbackInput = "";
     oauthAutoCapturing = false;
-    oauthAutoUnlisten?.();
-    oauthAutoUnlisten = null;
+    closeOAuthWindow();
     credsTrackerId = null;
     credsUsername = "";
     credsPassword = "";
@@ -4254,12 +4259,12 @@
   }
   onMount(() => {
     let disposed = false;
-    void listen<boolean>("tracker-oauth-window-state", (event) => {
-      if (event.payload !== false) return;
+    void listen<{ open: boolean; sessionId?: string }>("tracker-oauth-window-state", (event) => {
+      // A login window replaced by another one also closes; only the current one ends the wait.
+      if (event.payload.open || event.payload.sessionId !== oauthSessionId) return;
       if (oauthAutoCapturing) {
         oauthAutoCapturing = false;
-        oauthAutoUnlisten?.();
-        oauthAutoUnlisten = null;
+        closeOAuthWindow();
       }
     }).then((unlisten) => {
       if (disposed) {
@@ -4271,8 +4276,7 @@
 
     return () => {
       disposed = true;
-      oauthAutoUnlisten?.();
-      oauthAutoUnlisten = null;
+      closeOAuthWindow();
       oauthWindowStateUnlisten?.();
       oauthWindowStateUnlisten = null;
     };

@@ -11,6 +11,7 @@
     setMangaFolders,
   } from "../../lib/library/workFolders";
   import { cache, CACHE_GROUPS } from "../../lib/cache";
+  import { comicSourceName } from "../../lib/library/comicFilters";
   import { getCategoryDisplayName, normalizeCategories } from "../../lib/library/categories";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { fetchSourceMangaChapters, fetchSourceMangaDetails } from "../../lib/manga/runtime";
@@ -399,7 +400,7 @@
         <div class="previewHead">
           <p class="previewSource">
             <LangFlag lang={work.source?.lang} />
-            <span>{work.source?.displayName ?? $_("common_browse")}</span>
+            <span>{comicSourceName(work.source) || $_("common_browse")}</span>
             {#if status}
               <span aria-hidden="true">·</span>
               <span class={["previewStatus", statusOngoing && "is-ongoing"]}>{formatWorkStatus(status)}</span>

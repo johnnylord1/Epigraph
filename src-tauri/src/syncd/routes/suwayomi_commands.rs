@@ -324,6 +324,7 @@ struct UpdateCategoryOrderVariables {
 pub async fn post_command(
     State(state): State<SharedAppState>,
     Extension(session): Extension<AuthenticatedSession>,
+    v4_runtime: Option<Extension<std::sync::Arc<crate::syncd::v4::V4Runtime>>>,
     Query(query): Query<CommandQuery>,
     Json(request): Json<CommandRequest>,
 ) -> Result<Json<CommandResponse>, AppError> {
@@ -372,6 +373,25 @@ pub async fn post_command(
     // The command came from another device, so this computer's window has not seen the change.
     if let Some(operation) = library_change(request.operation) {
         landed_works::record_projection(&session.profile_id, operation, &landed_variables);
+    }
+    // Nor has Core: without this a phone paired here keeps the state from before a joined computer
+    // changed it.
+    if let Some(Extension(v4_runtime)) = v4_runtime {
+        if request.operation == CommandOperation::ImportWorks {
+            // The import does not name what it created; the baseline finds what Core lacks.
+            v4_runtime.rearm_comic_baseline(&session.profile_id);
+        } else {
+            let (manga_ids, chapter_ids, catalog) =
+                mirrored_edit(request.operation, &landed_variables);
+            super::local::mirror_comic_edits(
+                &state,
+                &v4_runtime,
+                session.profile_id.clone(),
+                manga_ids,
+                chapter_ids,
+                catalog,
+            );
+        }
     }
 
     Ok(Json(CommandResponse {
@@ -529,6 +549,33 @@ fn library_change(operation: CommandOperation) -> Option<&'static str> {
         | CommandOperation::RemoveExtensionRepos
         | CommandOperation::InstallExtension
         | CommandOperation::UninstallExtension => None,
+    }
+}
+
+/// The works, chapters and catalog a command changed, for Core to read back from Suwayomi.
+fn mirrored_edit(operation: CommandOperation, variables: &Value) -> (Vec<i64>, Vec<i64>, bool) {
+    match operation {
+        CommandOperation::UpdateManga => (
+            variables["id"].as_i64().into_iter().collect(),
+            Vec::new(),
+            false,
+        ),
+        CommandOperation::UpdateChaptersProgress => (
+            Vec::new(),
+            variables["ids"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_i64)
+                .collect(),
+            false,
+        ),
+        CommandOperation::UpdateMangaCategories
+        | CommandOperation::CreateCategory
+        | CommandOperation::UpdateCategory
+        | CommandOperation::DeleteCategory
+        | CommandOperation::UpdateCategoryOrder => (Vec::new(), Vec::new(), true),
+        _ => (Vec::new(), Vec::new(), false),
     }
 }
 
@@ -1482,6 +1529,29 @@ fn ensure_int(value: i64, name: &str) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_joined_computers_edit_names_what_core_reads_back() {
+        assert_eq!(
+            mirrored_edit(
+                CommandOperation::UpdateChaptersProgress,
+                &json!({"ids":[4, 9],"isRead":false})
+            ),
+            (vec![], vec![4, 9], false)
+        );
+        assert_eq!(
+            mirrored_edit(CommandOperation::UpdateManga, &json!({"id":7,"inLibrary":false})),
+            (vec![7], vec![], false)
+        );
+        assert_eq!(
+            mirrored_edit(CommandOperation::DeleteCategory, &json!({"id":2})),
+            (vec![], vec![], true)
+        );
+        assert_eq!(
+            mirrored_edit(CommandOperation::FetchChapters, &json!({"mangaId":7})),
+            (vec![], vec![], false)
+        );
+    }
 
     #[test]
     fn normalizes_only_allowlisted_manga_commands() {

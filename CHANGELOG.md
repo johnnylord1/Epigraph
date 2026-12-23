@@ -19,7 +19,11 @@ All notable user-facing changes to Epigraph are documented here.
 ### Fixed
 
 - Two computers keep their comics in step: marking chapters unread right after a sync reaches the other one, the other computer's open window shows what arrived without changing pages, and coming back to the window checks for new progress.
-- Joining another computer no longer stalls on works from local files, which stay on the computer that has them, and nearby computers are found in about 3 seconds instead of 10.
+- Joining another computer no longer stalls on comics from local files. Their files are never sent; when both computers have the same comic folder, the comic joins both libraries. Nearby computers are found in about 3 seconds instead of 10.
+- Restoring a backup on the same computer reuses the book files and covers already there instead of saving a second copy of each.
+- Comics from local files show "Local source" in your language.
+- A phone paired with a computer now also receives the comic changes that another joined computer makes there, such as a chapter marked unread or a removed comic.
+- Canceling a tracker sign-in in Settings closes its login window.
 - A computer that joined another one now shows it in the title bar and in Sync details, instead of "No device paired".
 - A tracker sign-in that is refused says so under that tracker, instead of "Could not load trackers".
 - Importing something that is not a book, or opening one whose file is missing, says what happened in plain words.

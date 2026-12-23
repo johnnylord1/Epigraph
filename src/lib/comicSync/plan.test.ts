@@ -40,10 +40,12 @@ describe("planLibrary", () => {
     expect(plan.removeRemote).toEqual([]);
   });
 
-  test("works from the Local source stay on the computer that has their files", () => {
+  test("works from the Local source are looked for on the other computer, never sent", () => {
     const plan = planLibrary(library({ ...work(1), sourceId: "0" }, work(2)), library({ ...work(3), sourceId: "0" }), null);
     expect(plan.addRemote.map((item) => item.url)).toEqual(["/w/2"]);
     expect(plan.addLocal).toEqual([]);
+    expect(plan.findRemote.map((item) => item.url)).toEqual(["/w/1"]);
+    expect(plan.findLocal.map((item) => item.url)).toEqual(["/w/3"]);
   });
 
   test("a work both held that one side removed is removed on the other", () => {

@@ -134,8 +134,8 @@
         });
         if (!isCurrent()) { unlistenCallback(); return; }
         oauthListeners.push(unlistenCallback);
-        const unlistenWindow = await listen<boolean>("tracker-oauth-window-state", (event) => {
-          if (isCurrent()) autoCapturing = event.payload === true;
+        const unlistenWindow = await listen<{ open: boolean; sessionId?: string }>("tracker-oauth-window-state", (event) => {
+          if (isCurrent() && event.payload.sessionId === sessionId) autoCapturing = event.payload.open;
         });
         if (!isCurrent()) { unlistenWindow(); return; }
         oauthListeners.push(unlistenWindow);

@@ -9,6 +9,7 @@ import { finishProgressToast, isProgressToastActive, LIBRARY_UPDATE_TOAST_ID, se
 import type { Category, Chapter, Manga } from "../types";
 import type { LibraryUpdateIssueErrorType, LibraryUpdateIssueKind } from "../../store/state.svelte";
 import { classifySourceAccessError, isConfirmedAntibotChallengeMessage, sourceAccessErrorMessage, type SourceAccessClassification } from "../sourceAccess";
+import { comicSourceName } from "./comicFilters";
 import { mergeMangaCountsFromChapters } from "./chapterCounts";
 import { hasUnrecordedChapters, loadComicsChapterSnapshot } from "./comicsChapterSnapshot";
 import { translate } from "../i18n/runtime";
@@ -219,7 +220,7 @@ function sourceKeyForManga(manga: Manga) {
 }
 
 function sourceNameForManga(manga: Manga) {
-  return manga.source?.displayName || manga.source?.name || sourceKeyForManga(manga);
+  return comicSourceName(manga.source) || sourceKeyForManga(manga);
 }
 
 function actionUrlForMangas(mangas: Manga[]) {

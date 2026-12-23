@@ -51,7 +51,7 @@
   import { presentBook } from "../../lib/books/presentation";
   import { mediaAuditEnabled, traceMediaAudit } from "../../lib/mediaAudit";
   import { peekPersistedBookEntry, peekPersistedBookProgress } from "../../lib/books/libraryState";
-  import { removeBookAssets, revealBookFile } from "../../lib/books/storage";
+  import { removeUnusedBookAssets, revealBookFile } from "../../lib/books/storage";
   import { createBooksCategory, sortBooksCategories, toggleBookCategoryAssignment } from "../../lib/library/domainCategories";
   import NocturneState from "../shared/NocturneState.svelte";
   import NovelTrackingPanel from "../shared/NovelTrackingPanel.svelte";
@@ -678,7 +678,7 @@
     removeBook(removed.id);
 
     try {
-      await removeBookAssets(removed.assetPath, removed.coverPath);
+      await removeUnusedBookAssets(removed, store.books);
       addToast({
         kind: "info",
         title: t("ui_removedFromLibrary"),

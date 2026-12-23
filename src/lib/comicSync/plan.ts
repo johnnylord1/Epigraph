@@ -11,7 +11,7 @@ export function comicKey(sourceId: string, url: string): ComicKey {
   return JSON.stringify([String(sourceId), url]);
 }
 
-/** Suwayomi's Local source: folders on that computer's disk, which the other one cannot open. */
+/** Suwayomi's Local source: folders on that computer's disk, which the other one opens only if it has them too. */
 export const LOCAL_COMIC_SOURCE_ID = "0";
 
 export interface ComicWork {
@@ -111,6 +111,9 @@ export interface LibraryPlan {
   addLocal: ComicWork[];
   /** Works this desktop has that the other one gets. */
   addRemote: ComicWork[];
+  /** Works made of files, which join only where the same folder is found (a shared or copied one). */
+  findLocal: ComicWork[];
+  findRemote: ComicWork[];
   removeLocal: ComicWork[];
   removeRemote: ComicWork[];
 }
@@ -128,11 +131,15 @@ export function planLibrary(
   const removedLocally = onlyRemote.filter(([key]) => known.has(key));
   const honorRemote = removalsLookIntentional(removedRemotely.length, remote.size, known.size);
   const honorLocal = removalsLookIntentional(removedLocally.length, local.size, known.size);
-  // Files on one computer's disk stay there: on the other the work would open to nothing.
-  const canMove = (work: ComicWork) => work.sourceId !== LOCAL_COMIC_SOURCE_ID;
+  // Files are not sent: the work joins the other library only where its folder is found too.
+  const hasFiles = (work: ComicWork) => work.sourceId === LOCAL_COMIC_SOURCE_ID;
+  const forRemote = onlyLocal.filter(([key]) => !known.has(key) || !honorRemote).map(([, work]) => work);
+  const forLocal = onlyRemote.filter(([key]) => !known.has(key) || !honorLocal).map(([, work]) => work);
   return {
-    addRemote: onlyLocal.filter(([key, work]) => canMove(work) && (!known.has(key) || !honorRemote)).map(([, work]) => work),
-    addLocal: onlyRemote.filter(([key, work]) => canMove(work) && (!known.has(key) || !honorLocal)).map(([, work]) => work),
+    addRemote: forRemote.filter((work) => !hasFiles(work)),
+    addLocal: forLocal.filter((work) => !hasFiles(work)),
+    findRemote: forRemote.filter(hasFiles),
+    findLocal: forLocal.filter(hasFiles),
     removeLocal: honorRemote ? removedRemotely.map(([, work]) => work) : [],
     removeRemote: honorLocal ? removedLocally.map(([, work]) => work) : [],
   };
