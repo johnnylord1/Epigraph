@@ -23,6 +23,11 @@ pub const LEGACY_ASSET_SHA256_HEADER: HeaderName = HeaderName::from_static("x-ae
 /// This Core's wall clock when it answered. A phone whose clock runs off stamps its edits with
 /// this offset applied, so a later edit on either device still wins.
 pub const SERVER_TIME_HEADER: HeaderName = HeaderName::from_static("x-epigraph-server-time-ms");
+/// Sync V4 features each side understands beyond the protocol version, comma separated. Clients send
+/// it on every V4 request and this Core answers with it. A peer that sends none is an older version.
+pub const SYNC_FEATURES_HEADER: HeaderName = HeaderName::from_static("x-epigraph-sync-features");
+/// Work and chapter keys keep a URL fragment that is the only thing telling the address apart.
+pub const FRAGMENT_IDENTITY_FEATURE: &str = "fragment-identity";
 pub const CURRENT_CLIENT_VERSION: &str = "0.1.0";
 /// A request extends a token's inactivity window only once the extension is at least this long.
 /// Every request used to write, so a sync reading a few pages in parallel queued its requests

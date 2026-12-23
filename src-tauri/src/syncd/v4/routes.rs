@@ -27,12 +27,14 @@ use super::db::{
     self as v4_db, V4ChangesResult, V4ExtensionPackageMeta, V4IncomingItem, V4WireRecord,
     V4_DEFAULT_CHANGES_LIMIT, V4_MAX_BULK_ITEMS, V4_MAX_DELTA_ITEMS,
 };
+use super::hlc::{key_identity, KeyIdentity};
 use super::{V4LiveEvent, V4LiveEventKind, V4Runtime};
 use crate::syncd::db::now_ms;
 use crate::syncd::lifecycle::{wait_for_shutdown_request, ShutdownCoordinator};
 use crate::syncd::middleware::{
     authenticate_token_public, bearer_token_public, validate_scope, CLIENT_PROTOCOL_HEADER,
-    CLIENT_VERSION_HEADER, LEGACY_CLIENT_PROTOCOL_HEADER, LEGACY_CLIENT_VERSION_HEADER,
+    CLIENT_VERSION_HEADER, FRAGMENT_IDENTITY_FEATURE, LEGACY_CLIENT_PROTOCOL_HEADER,
+    LEGACY_CLIENT_VERSION_HEADER, SYNC_FEATURES_HEADER,
 };
 use crate::syncd::models::{AppError, AuthenticatedSession, ErrorDetail, SharedAppState};
 use crate::syncd::suwayomi_tracking_mirror;
@@ -54,7 +56,23 @@ pub async fn require_v4_session(
     let token = bearer_token_public(request.headers())?;
     let session = authenticate_token_public(&state, &token).await?;
     request.extensions_mut().insert(session);
-    Ok(next.run(request).await)
+    let mut response = next.run(request).await;
+    response.headers_mut().insert(
+        SYNC_FEATURES_HEADER,
+        HeaderValue::from_static(FRAGMENT_IDENTITY_FEATURE),
+    );
+    Ok(response)
+}
+
+fn keeps_fragment_identity(headers: &HeaderMap) -> bool {
+    headers
+        .get(SYNC_FEATURES_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(',')
+                .any(|feature| feature.trim() == FRAGMENT_IDENTITY_FEATURE)
+        })
 }
 
 fn validate_v4_client_headers(headers: &HeaderMap, state: &SharedAppState) -> Result<(), AppError> {
@@ -104,16 +122,27 @@ struct GrantedDomains {
     comics: bool,
     novels: bool,
     books: bool,
+    fragment_keys: bool,
 }
 
 impl GrantedDomains {
     fn for_session(session: &AuthenticatedSession) -> Self {
         Self {
+            fragment_keys: true,
             comics: validate_scope(session, &format!("comics:profile:{}", session.profile_id))
                 .is_ok(),
             novels: validate_scope(session, &format!("novels:profile:{}", session.profile_id))
                 .is_ok(),
             books: validate_scope(session, "books:global").is_ok(),
+        }
+    }
+
+    /// An older client recomputes each key from the record's URL and stops syncing on a mismatch,
+    /// so records whose key keeps a fragment are left out of what it reads.
+    fn for_reader(session: &AuthenticatedSession, headers: &HeaderMap) -> Self {
+        Self {
+            fragment_keys: keeps_fragment_identity(headers),
+            ..Self::for_session(session)
         }
     }
 
@@ -147,10 +176,16 @@ impl GrantedDomains {
 
     fn allows<T>(self, record: &V4WireRecord<T>) -> bool {
         self.record_allowed(&record.domain, &record.entity_type, &record.entity_key)
+            && (self.fragment_keys
+                || key_identity(&record.domain, &record.entity_type, &record.entity_key)
+                    != KeyIdentity::Fragment)
     }
 
     fn tag(self) -> u8 {
-        u8::from(self.comics) | (u8::from(self.novels) << 1) | (u8::from(self.books) << 2)
+        u8::from(self.comics)
+            | (u8::from(self.novels) << 1)
+            | (u8::from(self.books) << 2)
+            | (u8::from(self.fragment_keys) << 3)
     }
 }
 
@@ -173,6 +208,56 @@ fn validate_write_grants<P>(
         !v4_db::ALLOWED_DOMAINS.contains(&item.domain.as_str())
             || grants.record_allowed(&item.domain, &item.entity_type, &item.entity_key)
     }))
+}
+
+/// Items a write must not apply, taken out before the batch reaches the database.
+///
+/// - A collapsed key stands for every work of its source at once: a removal sent for one of them
+///   would take another one out of the library.
+/// - An older phone also deletes the chapters of a comic the reader took out of the library. That
+///   says nothing about what was read, so it must not erase the reading state kept here.
+struct ScreenedWrite<P> {
+    items: Vec<V4IncomingItem<P>>,
+    /// Request index of each kept item, so a rejection still names the client's own item.
+    request_index: Vec<usize>,
+    ignored: usize,
+}
+
+impl<P> ScreenedWrite<P> {
+    fn new(headers: &HeaderMap, items: Vec<V4IncomingItem<P>>) -> Self {
+        let older_client = !keeps_fragment_identity(headers);
+        let total = items.len();
+        let mut kept = Vec::with_capacity(total);
+        let mut request_index = Vec::with_capacity(total);
+        for (index, item) in items.into_iter().enumerate() {
+            let collapsed = key_identity(&item.domain, &item.entity_type, &item.entity_key)
+                == KeyIdentity::Collapsed;
+            let chapter_removal = older_client
+                && item.deleted
+                && item.entity_type == "comic.chapter";
+            if !collapsed && !chapter_removal {
+                kept.push(item);
+                request_index.push(index);
+            }
+        }
+        Self {
+            ignored: total - kept.len(),
+            items: kept,
+            request_index,
+        }
+    }
+}
+
+/// Reports the ignored items as no-ops, so the client drops them from its queue.
+fn settle_screened_write(
+    summary: &mut v4_db::V4WriteSummary,
+    request_index: &[usize],
+    ignored: usize,
+) {
+    summary.noop_count += ignored;
+    for rejected in &mut summary.rejected {
+        rejected.index = request_index[rejected.index];
+    }
 }
 
 // --- GET /v4/capabilities ---
@@ -314,7 +399,7 @@ pub async fn get_snapshot(
     headers: HeaderMap,
     Query(query): Query<SnapshotQuery>,
 ) -> Result<Response, AppError> {
-    let grants = GrantedDomains::for_session(&session);
+    let grants = GrantedDomains::for_reader(&session, &headers);
     let domains_filter =
         parse_domains_filter(query.domain.as_deref(), query.domains.as_deref(), grants)?;
     if query.as_of_seq.is_some_and(|seq| seq < 0) {
@@ -414,6 +499,7 @@ pub async fn post_sync_bulk(
     State(state): State<SharedAppState>,
     Extension(session): Extension<AuthenticatedSession>,
     Extension(v4_runtime): Extension<Arc<V4Runtime>>,
+    headers: HeaderMap,
     Json(request): Json<BulkSyncRequest>,
 ) -> Result<Json<v4_db::V4WriteSummary>, AppError> {
     let started = Instant::now();
@@ -424,6 +510,7 @@ pub async fn post_sync_bulk(
         )));
     }
     validate_write_grants(&session, &request.items)?;
+    let write = ScreenedWrite::new(&headers, request.items);
 
     let _guard = v4_runtime.write_gate.lock().await;
     if let Some(expected) = request.expected_server_seq {
@@ -444,16 +531,17 @@ pub async fn post_sync_bulk(
             }));
         }
     }
-    let summary = v4_db::apply_v4_batch_with_bulk_state(
+    let mut summary = v4_db::apply_v4_batch_with_bulk_state(
         &state.pool,
         &session.profile_id,
         &session.device_id,
-        request.items,
+        write.items,
         false,
         request.final_batch,
     )
     .await
     .map_err(|err| AppError::Internal(format!("Failed to apply V4 bulk sync: {err}")))?;
+    settle_screened_write(&mut summary, &write.request_index, write.ignored);
 
     tracing::info!(
         record_count,
@@ -497,6 +585,7 @@ pub async fn post_deltas(
     State(state): State<SharedAppState>,
     Extension(session): Extension<AuthenticatedSession>,
     Extension(v4_runtime): Extension<Arc<V4Runtime>>,
+    headers: HeaderMap,
     Json(request): Json<DeltasRequest>,
 ) -> Result<Json<v4_db::V4WriteSummary>, AppError> {
     if request.items.len() > V4_MAX_DELTA_ITEMS {
@@ -505,17 +594,19 @@ pub async fn post_deltas(
         )));
     }
     validate_write_grants(&session, &request.items)?;
+    let write = ScreenedWrite::new(&headers, request.items);
 
     let _guard = v4_runtime.write_gate.lock().await;
-    let summary = v4_db::apply_v4_batch(
+    let mut summary = v4_db::apply_v4_batch(
         &state.pool,
         &session.profile_id,
         &session.device_id,
-        request.items,
+        write.items,
         true,
     )
     .await
     .map_err(|err| AppError::Internal(format!("Failed to apply V4 deltas: {err}")))?;
+    settle_screened_write(&mut summary, &write.request_index, write.ignored);
 
     for record in &summary.committed_records {
         let _ = v4_runtime.live_sender.send(V4LiveEvent {
@@ -555,6 +646,7 @@ fn default_changes_limit() -> i64 {
 pub async fn get_changes(
     State(state): State<SharedAppState>,
     Extension(session): Extension<AuthenticatedSession>,
+    headers: HeaderMap,
     Query(query): Query<ChangesQuery>,
 ) -> Result<Json<v4_db::V4ChangesResponse<Box<serde_json::value::RawValue>>>, AppError> {
     if query.since_seq < 0 {
@@ -562,7 +654,7 @@ pub async fn get_changes(
             "sinceSeq must be non-negative.".to_string(),
         ));
     }
-    let grants = GrantedDomains::for_session(&session);
+    let grants = GrantedDomains::for_reader(&session, &headers);
     let domains_filter = parse_domains_filter(None, query.domains.as_deref(), grants)?;
 
     match v4_db::load_changes_paged_with_domains(
@@ -691,7 +783,7 @@ pub async fn get_events(
 
     let profile_id = session.profile_id.clone();
     let device_id = session.device_id.clone();
-    let grants = GrantedDomains::for_session(&session);
+    let grants = GrantedDomains::for_reader(&session, &headers);
     let include_own = query.include_own;
     let mut shutdown = shutdown.subscribe();
     let presence = state

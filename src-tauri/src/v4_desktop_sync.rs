@@ -27,6 +27,7 @@ use crate::library_sqlite;
 use crate::syncd::db::now_ms;
 use crate::syncd::middleware::{
     CLIENT_PROTOCOL_HEADER, CLIENT_VERSION_HEADER, CURRENT_CLIENT_VERSION,
+    FRAGMENT_IDENTITY_FEATURE, SYNC_FEATURES_HEADER,
 };
 use crate::syncd::v4::db::{V4ChangesResponse, V4IncomingItem, V4SnapshotResponse, V4WireRecord};
 use crate::syncd::v4::desktop_extensions::{
@@ -1549,6 +1550,7 @@ fn apply_v4_headers(req: reqwest::RequestBuilder, access_token: &str) -> reqwest
     req.header("Authorization", format!("Bearer {access_token}"))
         .header(CLIENT_VERSION_HEADER.as_str(), CURRENT_CLIENT_VERSION)
         .header(CLIENT_PROTOCOL_HEADER.as_str(), "4")
+        .header(SYNC_FEATURES_HEADER.as_str(), FRAGMENT_IDENTITY_FEATURE)
 }
 
 const DESKTOP_V4_DOMAINS: &str = "novels,books,extensions,preferences";

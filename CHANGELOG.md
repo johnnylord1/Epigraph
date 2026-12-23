@@ -18,6 +18,8 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
+- Comics from sources such as MANGA Plus, whose addresses differ only after the `#`, sync as separate works. Before, they shared one record: only one reached the phone, and removing one could remove another. Works already mixed up are separated on the first sync. Update the phone too; until then its older version leaves these works out of sync.
+- Removing a comic on the phone no longer marks its chapters unread on the computer.
 - Two computers keep their comics in step: marking chapters unread right after a sync reaches the other one, the other computer's open window shows what arrived without changing pages, and coming back to the window checks for new progress.
 - Joining another computer no longer stalls on comics from local files. Their files are never sent; when both computers have the same comic folder, the comic joins both libraries. Nearby computers are found in about 3 seconds instead of 10.
 - Restoring a backup on the same computer reuses the book files and covers already there instead of saving a second copy of each.

@@ -15,6 +15,7 @@ Registro dos problemas observados, lacunas conhecidas e validações ainda pende
 - **Testes de capas do Discord acoplados ao DNS externo de `uguu.se` (`src-tauri/src/discord_cover.rs`):** `uses_uguu_when_no_custom_upload_endpoint_is_configured` e `accepts_uguu_https_response_with_3h_expiration` falham sempre que `uguu.se` não responde ao DNS; o envio real de capas do Discord Rich Presence também depende desse host quando nenhum endpoint alternativo está configurado.
 - **Fechamento silencioso intermitente na abertura (não reproduzido):** em uma abertura com duas instâncias compiladas isoladas, ambas fecharam logo em seguida sem erro registrado no Windows. Não se repetiu em 3 reaberturas consecutivas; manter sob observação.
 - **Login dos comentários não persiste no Android:** o painel do leitor Android usa um perfil de navegação temporário, apagado ao fechar, enquanto o Desktop mantém a sessão. Há um rascunho não integrado e não testado com login salvo e opção de sair.
+- **Obra removida continua na Biblioteca do desktop (`src/components/pages/SeriesDetail.svelte`):** ao remover um quadrinho pela página dele e voltar à Biblioteca, o cartão continua na lista até a próxima leitura completa. A remoção em si acontece e sincroniza; `setInLibrary` limpa o cache, mas não tira a obra da lista em memória (`store.libraryMangaSnapshot`). Reproduzido em 23/12/2026; remoções vindas do celular atualizam a lista.
 - **Higiene técnica pendente (sem impacto funcional direto):**
   - Aviso Svelte `binding_property_non_reactive` em `src/components/pages/Library.svelte` (`bind:this={sectionPanels.books}` e `bind:this={sectionPanels.comics}`).
   - Os dados simulados do modo navegador (`src/lib/bridge/mocks/`) ainda usam títulos/capas reais em alguns pontos, em desacordo com `AGENTS.md`.
@@ -24,15 +25,25 @@ Registro dos problemas observados, lacunas conhecidas e validações ainda pende
 - **Empate de posição de leitura com mesma data (`read_at`):** quando duas edições de livro têm o mesmo timestamp de leitura, uma reexportação passiva sem o relógio original ainda pode alterar o vencedor; resolver isso definitivamente requer evolução de protocolo.
 - **Retomada de restauração após reiniciar o app:** cancelar e tentar novamente na mesma tela já retoma de onde parou (`bd20dcfa5`), mas não há retomada durável após fechar e reabrir o aplicativo (precisaria distinguir uma restauração interrompida de uma nova restauração intencional).
 
+- **Âncoras fora da raiz do site:** o sync distingue endereços pelo `#` apenas quando o resto é a raiz (`/#/titles/…`, caso do MANGA Plus). Dois capítulos em `/pagina#a` e `/pagina#b` ainda dividem o mesmo registro.
+
+### Validado no emulador em 23/12/2026
+
+Emulador Android com uma instância isolada do Desktop, pareados por deep link:
+
+- Remover e readicionar quadrinhos nos dois sentidos (0,2–1,7 s), com os capítulos lidos preservados dos dois lados.
+- Duas obras do MANGA Plus sincronizando como registros separados; atualização de um celular que já tinha as duas misturadas; celular antigo com Desktop novo sem perder obra no computador.
+- Marcar capítulos como não lidos no celular chega ao computador.
+- Livro importado no celular chega com o `byteSize` do arquivo; progresso de 0% é enviado e o PDF reabre na página 1.
+- PDF aberto pelo sumário na página certa.
+- Rotação no PDF contínuo: o teste encontrou o progresso avançando uma página ao girar. Corrigido em `PdfContinuousView.kt` e conferido com quatro rotações seguidas.
+
 ### Validações ainda pendentes em ambiente real
 
-- **Celular Android real + Desktop atual:**
-  - Confirmar a propagação para celulares quando uma obra é removida e readicionada no computador principal (após os ajustes de latência `170bfa209` e `e0ddb9f3a`).
-  - Revalidar no aparelho real os itens levantados na abertura da PR #2 antes da integração Android: envio de progresso de leitura (0%), reabertura do leitor na página 1, preservação de `byteSize` ao republicar livros pelo celular e pareamento via QR/PIN (até agora validado apenas por deep link via `adb`).
+- **Celular Android real + Desktop atual:** repetir no aparelho os itens validados no emulador e o pareamento por QR e por PIN (até agora só por deep link via `adb`; o emulador não encontra o computador na rede).
 - **Dois PCs reais na rede (Wi-Fi):** as medições de sincronização de quadrinhos em 0,7–1,6 s nos dois sentidos foram feitas com duas instâncias isoladas no mesmo computador.
 - **Android (emulador / aparelho):**
-  - Conferir no emulador a correção da rotação no modo PDF contínuo (`b1e58890a`), até agora coberta apenas por teste Robolectric (`PdfContinuousViewTest`), que exige Java 21 e por isso só roda localmente; o CI usa Java 17 e o pula.
-  - Validar abertura por sumário de PDF (o arquivo de teste não possuía sumário).
+  - `PdfContinuousViewTest` exige Java 21 e só roda localmente; o CI usa Java 17 e o pula.
   - Cobrir testes de ciclo de vida de onboarding, acesso a arquivos, religação e pausa de EPUB.
 - **Desktop (app compilado):**
   - Validar troca de pasta de downloads com a fila ativa no Suwayomi real.

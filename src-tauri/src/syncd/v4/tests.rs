@@ -19,13 +19,16 @@ use crate::syncd::discovery::{
     SyncdDiscoveryDescriptorProvider, SyncdDiscoveryProviderManager,
 };
 use crate::syncd::lifecycle::{ShutdownCoordinator, ShutdownReason, ShutdownRequest};
-use crate::syncd::middleware::{CLIENT_PROTOCOL_HEADER, CLIENT_VERSION_HEADER};
+use crate::syncd::middleware::{
+    CLIENT_PROTOCOL_HEADER, CLIENT_VERSION_HEADER, FRAGMENT_IDENTITY_FEATURE, SYNC_FEATURES_HEADER,
+};
 use crate::syncd::models::{AppState, SharedAppState};
 use crate::syncd::v4::{
     build_v4_router, V4LiveEvent, V4LiveEventKind, V4Runtime, V4_LIVE_CHANNEL_CAPACITY,
 };
 use crate::syncd::v4::hlc::{
-    canonical_chapter_key, canonical_work_key, normalize_portable_url, Hlc,
+    canonical_chapter_key, canonical_work_key, key_identity, normalize_portable_url, Hlc,
+    KeyIdentity,
 };
 use crate::syncd::v4::merge::{merge_record, StoredRecordState};
 use tokio::sync::{broadcast, Mutex, RwLock};
@@ -80,6 +83,7 @@ async fn build_v4_test_env() -> (TempDir, SharedAppState, axum::Router, String, 
     (temp, state, router, token_a, token_b)
 }
 
+/// A request from a current client. `v4_request_from_older_client` sends no feature header.
 async fn v4_request(
     app: &axum::Router,
     method: Method,
@@ -87,7 +91,29 @@ async fn v4_request(
     token: &str,
     body: Option<Value>,
 ) -> (StatusCode, axum::http::HeaderMap, Value) {
-    let mut builder = Request::builder()
+    let builder = Request::builder().header(SYNC_FEATURES_HEADER, FRAGMENT_IDENTITY_FEATURE);
+    send_v4_request(app, builder, method, uri, token, body).await
+}
+
+async fn v4_request_from_older_client(
+    app: &axum::Router,
+    method: Method,
+    uri: &str,
+    token: &str,
+    body: Option<Value>,
+) -> (StatusCode, axum::http::HeaderMap, Value) {
+    send_v4_request(app, Request::builder(), method, uri, token, body).await
+}
+
+async fn send_v4_request(
+    app: &axum::Router,
+    builder: axum::http::request::Builder,
+    method: Method,
+    uri: &str,
+    token: &str,
+    body: Option<Value>,
+) -> (StatusCode, axum::http::HeaderMap, Value) {
+    let mut builder = builder
         .method(method)
         .uri(uri)
         .header(CLIENT_VERSION_HEADER, "0.1.0")
@@ -224,6 +250,211 @@ fn portable_url_normalization_strips_host_and_style_list_query() {
     );
     assert_eq!(wk, "12345:/webtoon/perfect-half");
     assert_eq!(ck, "12345:/webtoon/perfect-half|/webtoon/perfect-half/ch-1");
+}
+
+/// The phone's `V4PortableUrlCompatibilityTest` holds the same vectors. A change here needs one there.
+#[test]
+fn a_fragment_is_the_key_only_when_nothing_else_identifies_the_address() {
+    for (raw, expected) in [
+        ("#/titles/100151", "/#/titles/100151"),
+        ("/#/viewer/1009", "/#/viewer/1009"),
+        ("https://mangaplus.shueisha.co.jp/#/titles/100151", "/#/titles/100151"),
+        ("https://mirror.example#/titles/1", "/#/titles/1"),
+        ("  #/titles/1  ", "/#/titles/1"),
+        ("#/a|b", "/#/a%7Cb"),
+        ("#/ação/1 2", "/#/ação/1 2"),
+        ("#/open?u=https://a.example/b#c", "/#/open?u=https://a.example/b#c"),
+        ("/#", "/"),
+        ("/", "/"),
+        ("/manga/one#top", "/manga/one"),
+        ("/?id=5#top", "/?id=5"),
+    ] {
+        assert_eq!(normalize_portable_url(raw), expected, "{raw}");
+    }
+}
+
+#[test]
+fn key_identity_tells_collapsed_and_fragment_keys_apart() {
+    use KeyIdentity::{Collapsed, Fragment, Path};
+    for (domain, entity_type, key, expected) in [
+        ("comics", "comic.work", "344:/", Collapsed),
+        ("comics", "comic.history", "344:/", Collapsed),
+        ("comics", "comic.tracking", "344:/|2", Collapsed),
+        ("comics", "comic.category_assignment", "344:/|reading", Collapsed),
+        ("comics", "comic.chapter", "344:/|/", Collapsed),
+        ("comics", "comic.chapter", "344:/manga/a|/", Collapsed),
+        ("novels", "novel.bookmark", "plugin:/novel/a|/|0", Collapsed),
+        ("comics", "comic.work", "344:/#/titles/1", Fragment),
+        ("comics", "comic.chapter", "344:/#/titles/1|/#/viewer/9", Fragment),
+        ("comics", "comic.chapter", "344:/manga/a|/#/viewer/9", Fragment),
+        ("novels", "novel.work", "plugin:/#/n/1", Fragment),
+        ("comics", "comic.work", "344:/manga/a", Path),
+        ("comics", "comic.chapter", "344:/manga/a|/manga/a/1", Path),
+        // A folder is named by the reader, and other domains hold no comic address.
+        ("comics", "comic.category", "a:/", Path),
+        ("comics", "comic.category_assignment", "344:/manga/a|/", Path),
+        ("extensions", "extension.repo", "comic:https://example.org/", Path),
+    ] {
+        assert_eq!(key_identity(domain, entity_type, key), expected, "{entity_type} {key}");
+    }
+}
+
+fn comic_item(entity_type: &str, key: &str, ts: i64, payload: Value) -> Value {
+    json!({
+        "domain": "comics", "entityType": entity_type, "entityKey": key,
+        "deleted": payload.is_null(), "hlc": {"tsMs": ts, "counter": 0, "deviceId": "android-a"},
+        "payload": payload,
+    })
+}
+
+#[tokio::test]
+async fn an_older_phone_never_reads_keys_it_cannot_recompute_but_keeps_its_cursor_moving() {
+    let (_temp, _state, app, token, _) = build_v4_test_env().await;
+    let items = json!({"items": [
+        comic_item("comic.work", "344:/#/titles/1", 10, json!({"sourceId": "344", "url": "#/titles/1"})),
+        comic_item("comic.work", "100:/alpha", 11, json!({"sourceId": "100", "url": "/alpha"})),
+        comic_item("comic.chapter", "344:/#/titles/1|/#/viewer/9", 12, json!({"url": "#/viewer/9"})),
+    ]});
+    let (status, headers, summary) =
+        v4_request(&app, Method::POST, "/v4/deltas", &token, Some(items)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[SYNC_FEATURES_HEADER], FRAGMENT_IDENTITY_FEATURE);
+    assert_eq!(summary["acceptedCount"], 3);
+
+    for (uri, field) in [("/v4/snapshot", "records"), ("/v4/changes?sinceSeq=0", "changes")] {
+        let (_, current_headers, current) = v4_request(&app, Method::GET, uri, &token, None).await;
+        let (_, older_headers, older) =
+            v4_request_from_older_client(&app, Method::GET, uri, &token, None).await;
+        assert_eq!(current[field].as_array().unwrap().len(), 3, "{uri}");
+        assert_eq!(entity_keys(older[field].as_array().unwrap()), ["100:/alpha"], "{uri}");
+        assert_eq!(older["serverSeq"], current["serverSeq"], "{uri}");
+        if field == "records" {
+            // After the phone updates, its old ETag must not answer 304 and hide the works.
+            assert_ne!(older_headers[ETAG], current_headers[ETAG]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_key_shared_by_a_whole_source_is_never_written() {
+    let (_temp, _state, app, token, _) = build_v4_test_env().await;
+    let work = json!({"sourceId": "344", "url": "#/titles/1"});
+    v4_request(&app, Method::POST, "/v4/deltas", &token, Some(json!({"items": [
+        comic_item("comic.work", "344:/#/titles/1", 10, work.clone()),
+    ]})))
+    .await;
+
+    let mut malformed = comic_item("comic.work", "", 20, work.clone());
+    malformed["clientMutationId"] = json!("bad");
+    for uri in ["/v4/deltas", "/v4/sync/bulk"] {
+        let items = json!({"items": [
+            comic_item("comic.work", "344:/", 20, Value::Null),
+            comic_item("comic.chapter", "344:/|/", 20, work.clone()),
+            malformed.clone(),
+        ]});
+        let (status, _, summary) =
+            v4_request_from_older_client(&app, Method::POST, uri, &token, Some(items)).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert_eq!(summary["acceptedCount"], 0, "{uri}");
+        assert_eq!(summary["noopCount"], 2, "{uri}");
+        assert_eq!(summary["rejected"][0]["index"], 2, "{uri}: the client's own index");
+    }
+
+    let (_, _, snapshot) = v4_request(&app, Method::GET, "/v4/snapshot", &token, None).await;
+    assert_eq!(entity_keys(snapshot["records"].as_array().unwrap()), ["344:/#/titles/1"]);
+    assert_eq!(snapshot["records"][0]["deleted"], false);
+}
+
+#[tokio::test]
+async fn an_older_phone_removing_a_work_leaves_its_reading_state() {
+    let (_temp, _state, app, token, _) = build_v4_test_env().await;
+    let work = json!({"sourceId": "100", "url": "/alpha"});
+    v4_request(&app, Method::POST, "/v4/deltas", &token, Some(json!({"items": [
+        comic_item("comic.work", "100:/alpha", 10, work),
+        comic_item("comic.chapter", "100:/alpha|/alpha/1", 10, json!({"url": "/alpha/1", "isRead": true})),
+    ]})))
+    .await;
+    let removal = json!({"items": [
+        comic_item("comic.chapter", "100:/alpha|/alpha/1", 20, Value::Null),
+        comic_item("comic.work", "100:/alpha", 21, Value::Null),
+    ]});
+    v4_request_from_older_client(&app, Method::POST, "/v4/deltas", &token, Some(removal)).await;
+
+    let (_, _, snapshot) = v4_request(&app, Method::GET, "/v4/snapshot", &token, None).await;
+    let state = |entity_type: &str| {
+        snapshot["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|record| record["entityType"] == entity_type)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(state("comic.work")["deleted"], true);
+    assert_eq!(state("comic.chapter")["deleted"], false);
+    assert_eq!(state("comic.chapter")["payload"]["isRead"], true);
+}
+
+#[tokio::test]
+async fn the_migration_drops_only_collapsed_rows_and_announces_no_removal() {
+    let (_temp, state, _app, _token, _) = build_v4_test_env().await;
+    let rows = [
+        ("comics", "comic.work", "344:/"),
+        ("comics", "comic.history", "344:/"),
+        ("comics", "comic.category_assignment", "344:/|reading"),
+        ("comics", "comic.chapter", "344:/|/"),
+        ("comics", "comic.chapter", "100:/alpha|/"),
+        ("novels", "novel.bookmark", "plugin:/novel|/|0"),
+        ("comics", "comic.work", "100:/alpha"),
+        ("comics", "comic.chapter", "100:/alpha|/alpha/1"),
+        ("comics", "comic.category", "a:/"),
+        ("comics", "comic.category_assignment", "100:/alpha|/"),
+        ("extensions", "extension.repo", "comic:https://example.org/"),
+    ];
+    for (index, (domain, entity_type, key)) in rows.into_iter().enumerate() {
+        for table in ["v4_records", "v4_change_log"] {
+            let updated = if table == "v4_records" { "updated_at_ms" } else { "created_at_ms" };
+            sqlx::query(&format!(
+                "INSERT INTO {table} (profile_id, domain, entity_type, entity_key, payload_json,
+                    hlc_ts_ms, hlc_counter, hlc_device_id, origin_device_id, server_seq, {updated})
+                 VALUES ('profile-alpha', ?, ?, ?, '{{}}', 1, 0, 'phone', 'phone', ?, 1)"
+            ))
+            .bind(domain)
+            .bind(entity_type)
+            .bind(key)
+            .bind(index as i64 + 1)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        }
+    }
+    sqlx::raw_sql(include_str!(
+        "../../../migrations-syncd/0037_v4_drop_collapsed_fragment_keys.sql"
+    ))
+    .execute(&state.pool)
+    .await
+    .unwrap();
+
+    for table in ["v4_records", "v4_change_log"] {
+        let left: Vec<(String, String, String, i64)> = sqlx::query_as(&format!(
+            "SELECT domain, entity_type, entity_key, deleted FROM {table} ORDER BY server_seq"
+        ))
+        .fetch_all(&state.pool)
+        .await
+        .unwrap();
+        // The SQL and the Rust rule must agree on what a collapsed key is.
+        let expected: Vec<_> = rows
+            .into_iter()
+            .filter(|(domain, entity_type, key)| {
+                key_identity(domain, entity_type, key) != KeyIdentity::Collapsed
+            })
+            .map(|(domain, entity_type, key)| {
+                (domain.to_owned(), entity_type.to_owned(), key.to_owned(), 0)
+            })
+            .collect();
+        assert_eq!(expected.len(), 5);
+        assert_eq!(left, expected, "{table}");
+    }
 }
 
 #[test]
@@ -957,6 +1188,7 @@ async fn v4_bulk_sync_snapshot_etag_304_pagination_and_profile_isolation() {
         .header(CLIENT_VERSION_HEADER, "0.1.0")
         .header(CLIENT_PROTOCOL_HEADER, "4")
         .header("authorization", format!("Bearer {token_alpha}"))
+        .header(SYNC_FEATURES_HEADER, FRAGMENT_IDENTITY_FEATURE)
         .header(IF_NONE_MATCH, etag)
         .body(Body::empty())
         .unwrap();
@@ -1240,6 +1472,7 @@ async fn v4_snapshot_first_page_honors_if_none_match_and_later_pages_do_not() {
             .header(CLIENT_VERSION_HEADER, "0.1.0")
             .header(CLIENT_PROTOCOL_HEADER, "4")
             .header("authorization", format!("Bearer {token}"))
+            .header(SYNC_FEATURES_HEADER, FRAGMENT_IDENTITY_FEATURE)
             .header(IF_NONE_MATCH, etag.clone())
             .body(Body::empty())
             .unwrap()
@@ -2099,6 +2332,7 @@ async fn marco4_thirty_consecutive_empty_reconnects_under_500ms_p95() {
             .header(CLIENT_VERSION_HEADER, "0.1.0")
             .header(CLIENT_PROTOCOL_HEADER, "4")
             .header("authorization", format!("Bearer {token_a}"))
+            .header(SYNC_FEATURES_HEADER, FRAGMENT_IDENTITY_FEATURE)
             .header("if-none-match", etag.as_str())
             .body(Body::empty())
             .unwrap();
@@ -3101,7 +3335,10 @@ async fn fake_suwayomi_chapter_progress(
     ignore_is_read: bool,
 ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<Value>>>) {
     fn chapters() -> Vec<Value> {
+        let mut read = progress_chapter(302, "https://s/alpha/4", 20);
+        read["isRead"] = json!(true);
         vec![
+            read,
             progress_chapter(216874, "https://s/alpha/78", -1),
             progress_chapter(300, "https://s/alpha/2", 20),
             progress_chapter(301, "https://s/alpha/3", 20),
@@ -3187,6 +3424,21 @@ async fn a_page_on_a_chapter_with_unknown_pages_settles_at_the_page_suwayomi_sto
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!(sent[0]["isRead"], json!(true));
     assert!(sent[0]["lastPageRead"].is_null(), "{sent:?}");
+}
+
+#[tokio::test]
+async fn a_chapter_tombstone_never_marks_the_chapter_unread() {
+    let (_temp, state, _app, _token, _) = build_v4_test_env().await;
+    let (upstream, requests) = fake_suwayomi_chapter_progress(false).await;
+    state.config.set_suwayomi_proxy_test_upstream("profile-alpha", &upstream);
+
+    // This Suwayomi holds chapter 4 as read.
+    let mut tombstone = progress_record("https://s/alpha/4", Value::Null);
+    tombstone.deleted = true;
+    super::suwayomi::apply_direct_updates(&state, &progress_session(), &[&tombstone])
+        .await
+        .unwrap();
+    assert!(requests.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

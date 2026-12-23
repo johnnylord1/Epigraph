@@ -89,11 +89,25 @@ impl PartialOrd for Hlc {
 /// - Drops transient query parameters (`style`, `utm_*`, `fbclid`, `gclid`, `ref`)
 /// - Sorts remaining significant query parameters deterministically
 /// - Collapses repeated slashes and trims trailing `/` (except root `/`)
+/// - Drops the fragment, unless it is all that tells the address apart: when the rest is just `/`,
+///   the key is `/#` plus the fragment as written (`#/titles/100151` -> `/#/titles/100151`).
+///   `|` separates key parts, so a fragment carries it as `%7C`.
+///
+/// The phone computes the same keys in `V4PortableUrl`; both sides test the same vectors.
 pub fn normalize_portable_url(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return String::new();
     }
+    let (address, fragment) = trimmed.split_once('#').unwrap_or((trimmed, ""));
+    let normalized = normalize_address(address);
+    if normalized == "/" && !fragment.is_empty() {
+        return format!("/#{}", fragment.replace('|', "%7C"));
+    }
+    normalized
+}
+
+fn normalize_address(trimmed: &str) -> String {
 
     // Parse full URLs or relative paths via a synthetic base.
     let parsed = Url::parse(trimmed)
@@ -135,10 +149,9 @@ pub fn normalize_portable_url(raw: &str) -> String {
 }
 
 fn normalize_path_segments(raw_path: &str) -> String {
-    let without_fragment = raw_path.split('#').next().unwrap_or(raw_path);
-    let mut out = String::with_capacity(without_fragment.len() + 1);
+    let mut out = String::with_capacity(raw_path.len() + 1);
     let mut prev_slash = false;
-    for ch in without_fragment.chars() {
+    for ch in raw_path.chars() {
         if ch == '/' {
             if !prev_slash {
                 out.push('/');
@@ -156,6 +169,36 @@ fn normalize_path_segments(raw_path: &str) -> String {
         out.pop();
     }
     out
+}
+
+/// How the comic and novel addresses inside a record key tell works and chapters apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyIdentity {
+    /// Identified by path and query, as every client understands. Also any key without an address.
+    Path,
+    /// Identified by the fragment. Only clients that declare `fragment-identity` compute these keys.
+    Fragment,
+    /// A bare `/`: older versions dropped the fragment, so every work of such a source shared this
+    /// key. It names no particular work or chapter, so nothing may be read or written through it.
+    Collapsed,
+}
+
+pub fn key_identity(domain: &str, entity_type: &str, entity_key: &str) -> KeyIdentity {
+    if !matches!(domain, "comics" | "novels") || entity_type.ends_with(".category") {
+        return KeyIdentity::Path;
+    }
+    let mut parts = entity_key.split('|');
+    let work = parts.next().unwrap_or_default();
+    let chapter = parts
+        .next()
+        .filter(|_| entity_type.ends_with(".chapter") || entity_type.ends_with(".bookmark"));
+    if work.ends_with(":/") || chapter == Some("/") {
+        KeyIdentity::Collapsed
+    } else if work.contains(":/#") || chapter.is_some_and(|url| url.starts_with("/#")) {
+        KeyIdentity::Fragment
+    } else {
+        KeyIdentity::Path
+    }
 }
 
 /// Builds a canonical portable work key (`<source_or_plugin_id>:<normalized_url>`).

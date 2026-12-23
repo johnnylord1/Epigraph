@@ -2359,11 +2359,13 @@ pub(super) async fn apply_direct_updates(
                     removed.push(id);
                 }
             }
+            // A chapter's tombstone carries no reading state. Marking a chapter unread arrives as a
+            // live record with `explicitResetHlc`.
+            "comic.chapter" if record.deleted => {}
             "comic.chapter" => {
                 let key = parent_key(record)?;
                 match mangas.get(key) {
                     Some(&id) => chapters.entry(id).or_default().push((key, record)),
-                    None if record.deleted => {}
                     None => return Err(MissingComicTarget.into()),
                 }
             }
@@ -2430,33 +2432,18 @@ pub(super) async fn apply_direct_updates(
                     .copied()
                     .or_else(|| chapter_by_number(local, &record.payload));
                 let Some(node) = node else {
-                    if !record.deleted {
-                        return Err(MissingComicTarget.into());
-                    }
-                    continue;
+                    return Err(MissingComicTarget.into());
                 };
                 let id = node["id"]
                     .as_i64()
                     .context("Suwayomi chapter has no numeric id")?;
-                let read = if record.deleted {
-                    Some(false)
-                } else {
-                    record.payload["isRead"].as_bool()
-                };
-                let bookmark = if record.deleted {
-                    Some(false)
-                } else {
-                    record.payload["isBookmarked"].as_bool()
-                };
+                let read = record.payload["isRead"].as_bool();
+                let bookmark = record.payload["isBookmarked"].as_bool();
                 // Suwayomi keeps lastPageRead within the chapter's pages. A chapter whose pages
                 // are unknown (pageCount -1) can hold only page 0, so expect what it will store.
-                let page = if record.deleted {
-                    Some(0)
-                } else {
-                    record.payload["lastPageRead"]
-                        .as_i64()
-                        .map(|page| page.clamp(0, last_page_read_limit(node)))
-                };
+                let page = record.payload["lastPageRead"]
+                    .as_i64()
+                    .map(|page| page.clamp(0, last_page_read_limit(node)));
                 let read = read.filter(|value| node["isRead"].as_bool() != Some(*value));
                 let bookmark =
                     bookmark.filter(|value| node["isBookmarked"].as_bool() != Some(*value));

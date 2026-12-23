@@ -4,7 +4,7 @@ Sync V4 is the profile-scoped replication protocol and client layer shared betwe
 
 ## Persistence and Migrations
 
-Sync V4 state is stored in Syncd SQLite via migrations `0031`–`0036`:
+Sync V4 state is stored in Syncd SQLite via migrations `0031`–`0037`:
 
 - `v4_records`: current replicated state per `(profile_id, domain, entity_type, entity_key)` with Hybrid Logical Clock (`hlc`), `origin_device_id`, `deleted` tombstone flag, and JSON payload.
 - `v4_change_log`: ordered sequence (`server_seq`) for paginated catch-up and SSE replay.
@@ -15,6 +15,22 @@ Sync V4 state is stored in Syncd SQLite via migrations `0031`–`0036`:
 - `v4_comic_installed_presence`: local presence markers, so an unavailable extension another device declared is not mistaken for a local uninstall.
 
 Tombstones are retained for 90 days before compaction.
+
+Migration `0037` deletes the comic and novel rows stored under a collapsed key (see [Record keys](#record-keys)) from `v4_records` and `v4_change_log`, without tombstones, because those rows mix several works. The Desktop baseline and the phone's catch-up publish the same works again under their own keys.
+
+## Record keys
+
+A comic or novel work is `<sourceId or pluginId>:<address>`, and a chapter is `<workKey>|<address>`. Core (`src-tauri/src/syncd/v4/hlc.rs`) and the phone (`V4PortableUrl` in `mobile/data`) compute the address with the same rules, and both sides test the same vectors:
+
+- Scheme, host, transient query parameters (`style`, `utm_*`, `ref`, ...), repeated slashes and the trailing slash are dropped. The remaining query parameters are sorted.
+- The URL fragment is dropped, unless the rest is just `/`. Then the address is `/#` plus the fragment as written, with `|` as `%7C`: MANGA Plus's `#/titles/100151` is `/#/titles/100151`.
+- Versions up to Desktop 1.0.7 and Android 1.10.5 always dropped the fragment, so every work of such a source shared the key `<sourceId>:/`, and removing one could remove another. That **collapsed** key names no work. Core ignores any write to it (counted in `noopCount`), and the phone neither applies nor sends it.
+
+An older phone recomputes each key from the record's URL and stops syncing on a mismatch, so both sides announce the new rule in the `X-Epigraph-Sync-Features` header (comma separated; `fragment-identity`):
+
+- The client sends it on every `/v4/*` request, and Core sends it on every `/v4/*` response.
+- Without it from the client, Core leaves fragment-keyed records out of the snapshot, changes and events. The cursor still advances, and the snapshot `ETag` differs, so nothing is hidden after the phone updates.
+- Without it from Core, the phone keeps its fragment-keyed works to itself. Once a Core announces it, the phone runs one catch-up limited to those works (`fragmentIdentity` in its domain ledger), at baseline clocks.
 
 ## Endpoints (`/v4/*`)
 
@@ -38,6 +54,7 @@ All `/v4/*` routes require `require_v4_session`, which validates `X-Epigraph-Cli
 ## Domains and Conflict Resolution
 
 - **Allowed domains**: `comics`, `novels`, `books`, `extensions`, `preferences`.
+- **Removing a comic removes only the comic.** The phone sends a tombstone for the work, never for its chapters, history, folders or tracking, so its reading state is still there when it comes back. A `comic.chapter` tombstone changes no reading state on either side; marking a chapter unread is a live record. Core ignores the chapter tombstones that older phones send along with a removal. Novels and books keep delete semantics on Desktop, where removing one also clears its chapters and progress; the phone keeps its own marks.
 - **HLC conflict resolution**: incoming mutations carry an `Hlc` timestamp and are merged deterministically against stored record state (`FIELD_CLOCKS`, `CHAPTER_CLOCKS`, `BOOK_POSITION_CLOCK`).
 - **Book progress** uses the most recent positive `lastReadAtMs` among positions eligible after an explicit reset. A dated reading beats an undated one. The position clock breaks ties. Replaying an old position with a new delivery time does not advance its reading time. A newer reading can move backward in the book.
 - **PDF progress and bookmarks** use a zero-based `locator.pageIndex` on the wire. Desktop stores the one-based page number in its local `pageIndex` field. For example, the eighth page is 7 on the wire and 8 in the Desktop library. Desktop preserves the original page and character offsets when exporting the same page. Changing pages discards offsets from the previous page.
