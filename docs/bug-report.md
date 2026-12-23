@@ -14,6 +14,7 @@ Registro dos problemas observados, lacunas conhecidas e validações ainda pende
 - **Limpeza de sessões dos comentários sem botão na interface (`reader_comments_clear_sign_ins`):** o comando Rust (`src-tauri/src/reader_comments_webview.rs`) e a função de bridge `clearReaderCommentsSignIns` (`src/lib/bridge/readerComments.ts`) estão implementados e cobertos por testes, mas ainda não há um botão nas Configurações ou no painel de comentários para o usuário encerrar todas as sessões salvas de uma vez. Até lá, o logout precisa ser feito na própria página de comentários.
 - **Testes de capas do Discord acoplados ao DNS externo de `uguu.se` (`src-tauri/src/discord_cover.rs`):** `uses_uguu_when_no_custom_upload_endpoint_is_configured` e `accepts_uguu_https_response_with_3h_expiration` falham sempre que `uguu.se` não responde ao DNS; o envio real de capas do Discord Rich Presence também depende desse host quando nenhum endpoint alternativo está configurado.
 - **Fechamento silencioso intermitente na abertura (não reproduzido):** em uma abertura com duas instâncias compiladas isoladas, ambas fecharam logo em seguida sem erro registrado no Windows. Não se repetiu em 3 reaberturas consecutivas; manter sob observação.
+- **Login dos comentários não persiste no Android:** o painel do leitor Android usa um perfil de navegação temporário, apagado ao fechar, enquanto o Desktop mantém a sessão. Há um rascunho não integrado e não testado com login salvo e opção de sair.
 - **Higiene técnica pendente (sem impacto funcional direto):**
   - Aviso Svelte `binding_property_non_reactive` em `src/components/pages/Library.svelte` (`bind:this={sectionPanels.books}` e `bind:this={sectionPanels.comics}`).
   - Os dados simulados do modo navegador (`src/lib/bridge/mocks/`) ainda usam títulos/capas reais em alguns pontos, em desacordo com `AGENTS.md`.
@@ -30,7 +31,7 @@ Registro dos problemas observados, lacunas conhecidas e validações ainda pende
   - Revalidar no aparelho real os itens levantados na abertura da PR #2 antes da integração Android: envio de progresso de leitura (0%), reabertura do leitor na página 1, preservação de `byteSize` ao republicar livros pelo celular e pareamento via QR/PIN (até agora validado apenas por deep link via `adb`).
 - **Dois PCs reais na rede (Wi-Fi):** as medições de sincronização de quadrinhos em 0,7–1,6 s nos dois sentidos foram feitas com duas instâncias isoladas no mesmo computador.
 - **Android (emulador / aparelho):**
-  - Conferir no emulador a correção da rotação no modo PDF contínuo (`b1e58890a`), até agora coberta apenas por teste Robolectric (`PdfContinuousViewTest`).
+  - Conferir no emulador a correção da rotação no modo PDF contínuo (`b1e58890a`), até agora coberta apenas por teste Robolectric (`PdfContinuousViewTest`), que exige Java 21 e por isso só roda localmente; o CI usa Java 17 e o pula.
   - Validar abertura por sumário de PDF (o arquivo de teste não possuía sumário).
   - Cobrir testes de ciclo de vida de onboarding, acesso a arquivos, religação e pausa de EPUB.
 - **Desktop (app compilado):**
