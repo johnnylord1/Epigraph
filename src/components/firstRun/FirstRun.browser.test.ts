@@ -279,6 +279,7 @@ test("backup review keeps the mockup's open summary instead of a segmented panel
   const { container } = render(FirstRunBackupStep, { props: { workflow, picker: async () => [new File(["layout fixture"], "novels.epigraphbk")] } });
   await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
   await screen.findByText("novels.epigraphbk");
+  await expect.poll(() => screen.getByRole("button", { name: "Review import" }).hasAttribute("disabled")).toBe(false);
   await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
   expect(screen.getByText("9", { exact: true })).toBeTruthy();
   const summary = container.querySelector<HTMLElement>(".summary-strip")!;

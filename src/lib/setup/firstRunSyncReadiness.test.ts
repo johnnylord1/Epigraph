@@ -68,6 +68,11 @@ describe("First Run production library refresh", () => {
     expect(manga).toHaveBeenCalledTimes(1);
     expect(publish).toHaveBeenCalledTimes(4);
   });
+  it("says how many works of each kind the synced library holds", async () => {
+    books.mockResolvedValue({ books: [{ id: "a" }] });
+    manga.mockResolvedValue({ mangas: { nodes: [{ id: 1 }, { id: 2 }] } });
+    await expect(refreshFirstRunSyncLibrary("main", () => true)).resolves.toEqual({ comics: 2, books: 1, novels: 0 });
+  });
   it("does not require an unavailable Manga runtime when the remote bootstrap has no Manga scope", async () => {
     manga.mockRejectedValueOnce(Error("unavailable"));
     await refreshFirstRunSyncLibrary("main", () => true, { requiresMangaRefresh: false });

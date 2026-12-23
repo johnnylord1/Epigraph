@@ -124,6 +124,8 @@ import {
 } from "../../lib/syncdDesktop";
 import type { SyncdReplicationSnapshot } from "../../lib/syncdDesktop";
 
+const nothingHeld = { comics: 0, books: 0, novels: 0 };
+
 describe("SyncdConnectionPanel", () => {
   beforeEach(() => {
     pairingStatusListener = null;
@@ -131,7 +133,7 @@ describe("SyncdConnectionPanel", () => {
     vi.clearAllMocks();
     store.runtimeServerUrl = "fixture";
     replicationStateListener = null;
-    vi.mocked(refreshFirstRunSyncLibrary).mockReset().mockResolvedValue(undefined);
+    vi.mocked(refreshFirstRunSyncLibrary).mockReset().mockResolvedValue(nothingHeld);
     vi.mocked(syncdGetReplicationState).mockResolvedValue({ localProfileId: "main", activeSessionKey: null, replicationStatus: "idle", paused: false, lastAppliedScopes: [] });
     vi.mocked(syncdGetSessionCatalog).mockResolvedValue({ localProfileId: "main", activeSessionKey: null, replication: { localProfileId: "main", activeSessionKey: null, replicationStatus: "idle", paused: false, lastAppliedScopes: [] }, sessions: [] });
     vi.mocked(syncdGetActiveHostPairing).mockResolvedValue(null);
@@ -457,7 +459,7 @@ describe("SyncdConnectionPanel", () => {
     const onReadyChange = vi.fn();
     const live: SyncdReplicationSnapshot = { localProfileId: "main", activeSessionKey: "remote", replicationStatus: "live", remoteBootstrapGeneration: 1, paused: false, lastAppliedScopes: [] };
     let resolveRefresh!: () => void;
-    vi.mocked(refreshFirstRunSyncLibrary).mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve; }));
+    vi.mocked(refreshFirstRunSyncLibrary).mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = () => resolve(nothingHeld); }));
     // Keep follow-up reads consistent with the newest event.
     let snapshot: SyncdReplicationSnapshot = { ...live, replicationStatus: "replaying" };
     vi.mocked(syncdGetReplicationState).mockImplementation(async () => snapshot);
@@ -479,7 +481,7 @@ describe("SyncdConnectionPanel", () => {
     const onReadyChange = vi.fn();
     const live = { localProfileId: "main", activeSessionKey: "remote", replicationStatus: "live" as const, remoteBootstrapGeneration: 1, paused: false, lastAppliedScopes: [] };
     let resolveRefresh!: () => void;
-    vi.mocked(refreshFirstRunSyncLibrary).mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve; }));
+    vi.mocked(refreshFirstRunSyncLibrary).mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = () => resolve(nothingHeld); }));
     vi.mocked(syncdGetReplicationState).mockResolvedValue(live);
     vi.mocked(syncdGetSessionCatalog).mockResolvedValue({ localProfileId: "main", activeSessionKey: "remote", replication: live, sessions: [] });
     render(SyncdConnectionPanel, { profileId: "main", scopeLabel: "First run", presentation: "embedded", onReadyChange });
@@ -498,7 +500,7 @@ describe("SyncdConnectionPanel", () => {
     const onReadyChange = vi.fn();
     const live = { localProfileId: "main", activeSessionKey: "remote", replicationStatus: "live" as const, remoteBootstrapGeneration: 1, paused: false, lastAppliedScopes: [] };
     let resolveRefresh!: () => void;
-    vi.mocked(refreshFirstRunSyncLibrary).mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve; }));
+    vi.mocked(refreshFirstRunSyncLibrary).mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = () => resolve(nothingHeld); }));
     vi.mocked(syncdGetReplicationState).mockResolvedValue(live);
     vi.mocked(syncdGetSessionCatalog).mockResolvedValue({ localProfileId: "main", activeSessionKey: "remote", replication: live, sessions: [] });
     render(SyncdConnectionPanel, { profileId: "main", scopeLabel: "First run", presentation: "embedded", onReadyChange });
@@ -523,7 +525,7 @@ describe("SyncdConnectionPanel", () => {
     const error = await screen.findByTestId("syncd-initial-sync-error");
     expect(error.textContent).not.toContain("private diagnostic");
     expect(onReadyChange).toHaveBeenLastCalledWith(false);
-    vi.mocked(refreshFirstRunSyncLibrary).mockResolvedValue(undefined);
+    vi.mocked(refreshFirstRunSyncLibrary).mockResolvedValue(nothingHeld);
     await fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(onReadyChange).toHaveBeenLastCalledWith(true));
   });
@@ -806,6 +808,19 @@ describe("SyncdConnectionPanel", () => {
       await act(() => pairingStatusListener?.(claim));
       expect(within(dialog).queryByTestId("syncd-host-approve")).toBeNull();
       expect(onClose).not.toHaveBeenCalled();
+    });
+
+    test("brings a new code in the setup screen too after Deny", async () => {
+      render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "Main", presentation: "embedded", minimal: true, autoStartHost: true } });
+      await waitFor(() => expect(screen.getByTestId("syncd-host-qr-image")).toBeTruthy());
+      await waitFor(() => expect(pairingStatusListener).not.toBeNull());
+      await act(() => pairingStatusListener?.(claim));
+      vi.mocked(syncdHostDecidePairing).mockResolvedValue({ ...claim, status: "rejected" });
+      await fireEvent.click(screen.getByTestId("syncd-host-reject"));
+
+      expect(await screen.findByText("Denied · nothing was shared")).toBeTruthy();
+      await waitFor(() => expect(screen.getByTestId("syncd-host-qr-image").getAttribute("data-session-id")).toBe("pairing-2"));
+      expect(screen.queryByText("Load QR image")).toBeNull();
     });
 
     test("returns to a new code when the request ends before an answer", async () => {

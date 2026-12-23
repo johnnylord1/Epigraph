@@ -6,6 +6,9 @@ import { createFirstRunState, FIRST_RUN_REOPENED_EVENT, FIRST_RUN_STORAGE_KEY } 
 import { FIRST_RUN_CONTENT_PROFILES_KEY, reopenFirstRun } from "./lib/firstRunCleanInstall";
 import { DEFAULT_SETTINGS, store } from "./store/state.svelte";
 
+// jsdom has no ResizeObserver; the tracker map measures its names with it.
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+
 vi.mock("./components/layout/Sidebar.svelte", () => import("./test/fixtures/FirstRunSurface.svelte"));
 vi.mock("./components/pages/Home.svelte", () => import("./test/fixtures/FirstRunSurface.svelte"));
 vi.mock("./components/pages/Library.svelte", () => import("./test/fixtures/FirstRunSurface.svelte"));
@@ -248,33 +251,50 @@ describe("first-run startup gate", () => {
     resolveRuntime();
     render(Layout);
     await waitFor(() => expect(document.querySelector(".first-run-shell")).not.toBeNull());
-    expect(document.querySelector(".first-run-notice")?.textContent).toContain("Server not responding");
+    // The first start of the server is slow by nature; it is not reported as a fault.
+    expect(document.querySelector(".first-run-notice")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Skip setup" }));
     await waitFor(() => expect(document.querySelector(".epigraph-app-shell")).not.toBeNull());
     expect(JSON.parse(localStorage.getItem(FIRST_RUN_STORAGE_KEY) ?? "null")?.status).toBe("complete");
   });
+
+  it("says the server is not responding once it has been silent for a minute", async () => {
+    localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify(createFirstRunState()));
+    cleanInstall.fail = true;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      resolveRuntime();
+      render(Layout);
+      await screen.findByRole("button", { name: "Skip setup" });
+      await vi.advanceTimersByTimeAsync(55_000);
+      expect(document.querySelector(".first-run-notice")).toBeNull();
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(document.querySelector(".first-run-notice")?.textContent).toContain("Server not responding");
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 12000);
 
   it("keeps checking while the server does not answer and leaves setup once it answers with data", async () => {
     localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify(createFirstRunState()));
     cleanInstall.fail = true;
     resolveRuntime();
     render(Layout);
-    await waitFor(() => expect(document.querySelector(".first-run-notice")).not.toBeNull());
+    await screen.findByRole("button", { name: "Skip setup" });
     cleanInstall.fail = false;
     cleanInstall.counts = [2, 0, 0, 0];
     await waitFor(() => expect(document.querySelector(".epigraph-app-shell")).not.toBeNull(), { timeout: 8000 });
     expect(JSON.parse(localStorage.getItem(FIRST_RUN_STORAGE_KEY) ?? "null")?.status).toBe("complete");
   }, 12000);
 
-  it("drops the notice once the server answers with an empty app", async () => {
+  it("drops the way to skip once the server answers with an empty app", async () => {
     localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify(createFirstRunState()));
     cleanInstall.fail = true;
     resolveRuntime();
     render(Layout);
-    await waitFor(() => expect(document.querySelector(".first-run-notice")).not.toBeNull());
+    await screen.findByRole("button", { name: "Skip setup" });
     cleanInstall.fail = false;
-    await waitFor(() => expect(document.querySelector(".first-run-notice")).toBeNull(), { timeout: 8000 });
-    expect(screen.queryByRole("button", { name: "Skip setup" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Skip setup" })).toBeNull(), { timeout: 8000 });
     expect(document.querySelector(".first-run-shell")).not.toBeNull();
   }, 12000);
 
@@ -283,7 +303,7 @@ describe("first-run startup gate", () => {
     cleanInstall.fail = true;
     resolveRuntime();
     render(Layout);
-    await waitFor(() => expect(document.querySelector(".first-run-notice")).not.toBeNull());
+    await screen.findByRole("button", { name: "Skip setup" });
     cleanInstall.fail = false;
     cleanInstall.counts = [0, 0, 0, 3];
     await waitFor(() => expect(document.querySelector(".first-run-notice")).toBeNull(), { timeout: 8000 });

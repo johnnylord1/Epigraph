@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, expect, it, vi } from "vitest";
 import { createFirstRunSourcesWorkflow, type FirstRunRepository } from "../../lib/setup/firstRunSourcesWorkflow";
+import { store } from "../../store/state.svelte";
 import FirstRunSourcesStep from "./FirstRunSourcesStep.svelte";
 import { applyAppLanguage } from "../../lib/i18n/runtime";
 
@@ -123,4 +124,40 @@ it("switches extension catalogs while keeping both repositories visible", async 
   expect(screen.getByText("Comics Repo")).toBeTruthy();
   expect(screen.getByText("Novel Extension")).toBeTruthy();
   expect(screen.queryByText("Comic Extension")).toBeNull();
+});
+
+it("says which filter hides the only matches of a search, and lifts it on click", async () => {
+  const base = { version: "1", iconUrl: null, installed: false, status: "idle" as const };
+  const workflow = createFirstRunSourcesWorkflow({
+    addRepository: vi.fn(), installExtension: vi.fn(),
+    loadRepositories: async () => [{ id: "comics", kind: "manga" as const, name: "Comics Repo", url: "https://comics.test", extensions: [
+      { ...base, id: "plain", name: "Plain", lang: "en" },
+      { ...base, id: "lanterna", name: "Lanterna", lang: "pt-BR" },
+      { ...base, id: "dex", name: "MangaDex", lang: "all", nsfw: true },
+    ] }],
+  });
+  render(FirstRunSourcesStep, { props: { workflow, requiredKinds: ["manga"] } });
+  await screen.findByText("Plain");
+  const search = screen.getByRole("searchbox");
+  await fireEvent.input(search, { target: { value: "lanterna" } });
+  expect(screen.getByText("Only extensions in other languages match.")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "All languages" }));
+  expect(screen.getByText("Lanterna")).toBeTruthy();
+
+  await fireEvent.input(search, { target: { value: "mangadex" } });
+  expect(screen.getByText("Only adult (18+) extensions match.")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Show adult (18+) extensions" }));
+  expect(await screen.findByText("MangaDex")).toBeTruthy();
+  store.settings.showNsfw = false;
+});
+
+it("explains under the field that a text is not a repository link, without asking the server", async () => {
+  const addRepository = vi.fn();
+  const workflow = createFirstRunSourcesWorkflow({ addRepository, installExtension: vi.fn(), loadRepositories: async () => [] });
+  render(FirstRunSourcesStep, { props: { workflow, requiredKinds: ["manga"] } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Add" }).hasAttribute("disabled")).toBe(false));
+  await fireEvent.input(screen.getByRole("textbox", { name: "Repository URL" }), { target: { value: "not a link" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  expect(screen.getByRole("alert").textContent).toContain("That isn't a repository link");
+  expect(addRepository).not.toHaveBeenCalled();
 });

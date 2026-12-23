@@ -16,6 +16,13 @@ vi.mock("../../lib/backup/restoreDependencies", () => ({
 }));
 
 // The dependency panels inspect as soon as they open; restoring waits until they are done.
+/* A file shows as soon as its reading starts; the review opens once every file was read. */
+async function reviewWhenRead() {
+  const review = screen.getByRole("button", { name: "Review import" });
+  await waitFor(() => expect(review.hasAttribute("disabled")).toBe(false));
+  await fireEvent.click(review);
+}
+
 async function restoreAllWhenReady() {
   const restore = screen.getByRole("button", { name: "Restore all" });
   await waitFor(() => expect(restore.hasAttribute("disabled")).toBe(false));
@@ -57,7 +64,7 @@ describe("FirstRunBackupStep", () => {
     render(FirstRunBackupStep, { props: { workflow, picker: async () => selected } });
     await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     await screen.findByText("b.tachibk");
-    await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
+    await reviewWhenRead();
     await waitFor(() => expect(screen.getAllByRole("combobox", { name: /Shared source/ })).toHaveLength(2));
     const selects = screen.getAllByRole("combobox", { name: /Shared source/ }) as HTMLSelectElement[];
     await fireEvent.change(selects[0], { target: { value: "skip" } });
@@ -72,7 +79,7 @@ describe("FirstRunBackupStep", () => {
     render(FirstRunBackupStep, { props: { workflow, onRestored, picker: async () => [new File(["warnings"], "warnings.zip")] } });
     await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     await screen.findByText("warnings.zip");
-    await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
+    await reviewWhenRead();
     await restoreAllWhenReady();
     await screen.findByText(translate("outcomes.statePreserved"));
     expect(onRestored).not.toHaveBeenCalled();
@@ -89,7 +96,7 @@ describe("FirstRunBackupStep", () => {
     const view = render(FirstRunBackupStep, { props: { workflow, onRestored, picker: async () => [new File(["detach"], "detach.epigraphbk")] } });
     await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     await screen.findByText("detach.epigraphbk");
-    await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
+    await reviewWhenRead();
     await fireEvent.click(screen.getByRole("button", { name: "Restore all" }));
     await waitFor(() => expect(execute).toHaveBeenCalledOnce());
     view.unmount();
@@ -137,7 +144,7 @@ describe("FirstRunBackupStep", () => {
     } });
     await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     await screen.findByText("preflight.epigraphbk");
-    await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
+    await reviewWhenRead();
     await restoreAllWhenReady();
     await waitFor(() => expect(ready).toHaveBeenCalledTimes(1));
     expect(write).not.toHaveBeenCalled();
@@ -175,10 +182,9 @@ describe("FirstRunBackupStep", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     expect(await screen.findByText("mihon.tachibk")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Review import" }).hasAttribute("disabled")).toBe(false);
 
-    await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
-    expect(screen.getByRole("heading", { name: "Review the import." })).toBeTruthy();
+    await reviewWhenRead();
+    expect(screen.getByRole("heading", { name: "Review the import" })).toBeTruthy();
     expect(screen.getByText("50")).toBeTruthy();
     expect(screen.getByText("4")).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy();
@@ -210,7 +216,7 @@ describe("FirstRunBackupStep", () => {
     render(FirstRunBackupStep, { props: { workflow, picker: async () => [new File(["m"], "m.tachibk")] } });
     await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     await screen.findByText("m.tachibk");
-    await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
+    await reviewWhenRead();
     expect(await screen.findByText("Example repo")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Add|Install all/ })).toBeNull();
     await restoreAllWhenReady();

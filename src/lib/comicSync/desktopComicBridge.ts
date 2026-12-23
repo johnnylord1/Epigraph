@@ -987,14 +987,32 @@ export function requestComicSync(delayMs = COMIC_SYNC_DEBOUNCE_MS) {
       rerun = true;
       return;
     }
-    running = runOnce(localReader).finally(() => {
-      running = null;
-      if (rerun) {
-        rerun = false;
-        requestComicSync();
-      }
-    });
+    startRun(localReader);
   }, delayMs);
+}
+
+function startRun(reader: LocalComicReader) {
+  running = runOnce(reader).finally(() => {
+    running = null;
+    if (rerun) {
+      rerun = false;
+      requestComicSync();
+    }
+  });
+}
+
+/**
+ * Brings the other computer's comics in now, for setup: a run already under way may have begun
+ * before that computer answered, so one more follows it. Resolves when it ended, worked or not;
+ * the periodic runs try again.
+ */
+export async function runJoinedComicSync(): Promise<void> {
+  while (running) await running;
+  if (!localReader) return;
+  if (debounce !== null) clearTimeout(debounce);
+  debounce = null;
+  startRun(localReader);
+  await running;
 }
 
 /** Starts reconciling on changes from the other computer, on this window's edits, and periodically. */

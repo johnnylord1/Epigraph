@@ -53,6 +53,16 @@ describe("backup workflow", () => {
     expect(accepted).toEqual(["a.tachibk", "b.tachibk"]);
   });
 
+  it("reports each file while it is still being read", async () => {
+    const seen: string[][] = [];
+    const workflow = createBackupWorkflow({ inspect: async () => inspection({ libraryKinds: ["books"] }), restore: async () => {} });
+    const files = await workflow.inspectFiles([new File(["a"], "a.epigraphbk"), new File(["b"], "b.epigraphbk")], [],
+      (next) => seen.push(next.map((file) => `${file.name}:${file.status}`)));
+    expect(seen[0]).toEqual(["a.epigraphbk:inspecting"]);
+    expect(seen.at(-1)).toEqual(["a.epigraphbk:ready", "b.epigraphbk:inspecting"]);
+    expect(files.map((file) => file.status)).toEqual(["ready", "ready"]);
+  });
+
   it("identifies content rather than filename metadata", async () => {
     const workflow = createBackupWorkflow({
       inspect: async () => inspection(), restore: async () => {},

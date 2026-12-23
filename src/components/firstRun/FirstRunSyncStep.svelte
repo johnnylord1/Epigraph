@@ -4,7 +4,7 @@
   import { CaretLeft, ArrowsClockwise, Book, BookOpenText, Books, CaretRight, Check, Desktop, DeviceMobile, Key, Laptop, WifiHigh, WarningCircle, X } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { arrive, enterElements, findByData, motionFade, motionFly, pulse, prefersReducedMotion, spring } from "../../lib/motion/firstRunMotion";
-  import { firstRunSyncReadinessKey, refreshFirstRunSyncLibrary } from "../../lib/setup/firstRunSyncReadiness";
+  import { bringJoinedComics, firstRunSyncReadinessKey, refreshFirstRunSyncLibrary, type FirstRunSyncHoldings } from "../../lib/setup/firstRunSyncReadiness";
   import { cancelPeerSync, pairedPeerPresent, startFirstRunBackgroundSync } from "../../lib/setup/firstRunBackgroundSync.svelte";
   import {
     listenSyncdPairingStatus,
@@ -58,6 +58,11 @@
   let libraryError = $state(false);
   let libraryRetry = $state(0);
   let libraryRead = $state(false);
+  let holdings = $state<FirstRunSyncHoldings | undefined>();
+  /* Another computer's comics are added by this window after its library is live. */
+  let bringingComics = $state(false);
+  /* Comics are read back before Core finishes importing them; a pending import proves they came. */
+  let comicsArrived = $state(false);
   /* What Core still has to put into Suwayomi; null when Core is not running or too old to say. */
   let progress = $state<SyncdSyncProgress | null>(null);
   let progressChecked = $state(false);
@@ -78,6 +83,13 @@
   let hostPeer = $state<{ name: string; platform: string; deviceId: string | null } | null>(null);
   /* Why the step is back at choosing a device: the peer forgot this computer, or the user cancelled. */
   let notice = $state<string | null>(null);
+  /* Only a pairing made during this visit moves on by itself; coming back to a device that was
+     already paired leaves the way forward to the user. */
+  let pairedHere = $state(false);
+  let firstScanDone = false;
+  /* Devices that stayed paired after a sync was cancelled here; none of them takes its place. */
+  let ignorePaired = false;
+  const ignoredPeers = new Set<string>();
   let cancelling = $state(false);
   let cancelError = $state(false);
 
@@ -92,8 +104,8 @@
   /* Live replication has replayed every scope, so one that never got a checkpoint had nothing to
      bring. A computer that hosted the pairing reads its library back instead and has no checkpoints. */
   type ScopeState = "ready" | "empty" | "syncing" | "importing" | "background" | "connecting";
-  function scopeState(checkpoint: SyncdReplicationScopeCheckpoint | null | undefined): ScopeState {
-    if (checkpoint) return "ready";
+  function scopeState(checkpoint: SyncdReplicationScopeCheckpoint | null | undefined, held: number | undefined): ScopeState {
+    if (checkpoint || (libraryRead && held)) return "ready";
     if (!libraryRead) return "syncing";
     return hostPeer ? "ready" : "empty";
   }
@@ -114,11 +126,11 @@
   const finishing = $derived(
     (progress?.pendingDetails ?? 0) > 0 || (progress?.pendingProjections ?? 0) > 0 || (peerIsPhone && (progress?.pendingUploads ?? 0) > 0),
   );
-  const applied = $derived(progressChecked && uploadsDone && pendingCatalog === 0);
+  const applied = $derived(progressChecked && uploadsDone && pendingCatalog === 0 && !bringingComics);
   function comicsState(): ScopeState {
-    const base = scopeState(snapshot?.comicsScopeCheckpoint);
+    const base = scopeState(snapshot?.comicsScopeCheckpoint, comicsArrived ? 1 : holdings?.comics);
     if (base === "syncing") return base;
-    if (!ready && pendingCatalog > 0) return "importing";
+    if (!ready && (pendingCatalog > 0 || bringingComics)) return "importing";
     if (!ready && !uploadsDone) return "syncing";
     if (ready && finishing) return "background";
     return base;
@@ -132,15 +144,15 @@
   }
   const scopes = $derived([
     { id: "comics", icon: Books, label: $_("firstRun.sync.scopeComics"), state: comicsState() },
-    { id: "books", icon: Book, label: $_("firstRun.sync.scopeBooks"), state: scopeState(snapshot?.booksScopeCheckpoint) },
-    { id: "novels", icon: BookOpenText, label: $_("firstRun.sync.scopeNovels"), state: scopeState(snapshot?.novelsScopeCheckpoint) },
+    { id: "books", icon: Book, label: $_("firstRun.sync.scopeBooks"), state: scopeState(snapshot?.booksScopeCheckpoint, holdings?.books) },
+    { id: "novels", icon: BookOpenText, label: $_("firstRun.sync.scopeNovels"), state: scopeState(snapshot?.novelsScopeCheckpoint, holdings?.novels) },
     { id: "trackers", icon: Key, label: $_("firstRun.sync.scopeTrackers"), state: trackersState() },
   ]);
   const readinessKey = $derived(firstRunSyncReadinessKey(profileId, snapshot));
 
   $effect(() => { onReadyChange(ready || otherWaysReady || continuedInBackground); });
   $effect(() => {
-    if (!advanceWhenReady || !(ready || otherWaysReady)) return;
+    if (!advanceWhenReady || !((ready && pairedHere) || otherWaysReady)) return;
     const timer = window.setTimeout(continueSetup, prefersReducedMotion() ? 0 : 900);
     return () => window.clearTimeout(timer);
   });
@@ -168,11 +180,19 @@
       if (!cancelled && profileId) {
         try {
           const paired = (await syncdListPairedDevicesIfRunning()) ?? [];
-          const peer = paired.find((device) => device.profileId === profileId && !device.inactive);
-          if (!cancelled && peer && stage === "scan") adoptHostPeer(peer.deviceName, peer.platform, peer.deviceId);
+          if (ignorePaired) {
+            paired.forEach((device) => ignoredPeers.add(device.deviceId));
+            ignorePaired = false;
+          }
+          const peer = paired.find((device) => device.profileId === profileId && !device.inactive && !ignoredPeers.has(device.deviceId));
+          if (!cancelled && peer && stage === "scan") {
+            if (firstScanDone) pairedHere = true;
+            adoptHostPeer(peer.deviceName, peer.platform, peer.deviceId);
+          }
         } catch {}
       }
       if (!cancelled) {
+        firstScanDone = true;
         scanned = true;
         timer = setTimeout(scan, SCAN_INTERVAL_MS);
       }
@@ -230,6 +250,7 @@
 
   function applyHostStatus(state: SyncdHostPairingState) {
     if (!profileId || state.profileId !== profileId || state.status !== "approved") return;
+    pairedHere = true;
     adoptHostPeer(state.claimedDeviceName?.trim() || $_("firstRun.sync.otherComputer"), state.claimedPlatform ?? "unknown", state.claimedDeviceId ?? null);
     remotePairing = false;
   }
@@ -251,6 +272,9 @@
     progress = null;
     progressChecked = false;
     libraryRead = false;
+    holdings = undefined;
+    comicsArrived = false;
+    bringingComics = false;
     libraryError = false;
     ready = false;
     backgroundPrompt = false;
@@ -258,12 +282,17 @@
     notice = message;
     remotePairing = false;
     otherWaysReady = false;
+    pairedHere = false;
+    ignorePaired = true;
     stage = "scan";
   }
 
   function applyConnectStatus(state: SyncdConnectState) {
     if (state.status === "rejected") stage = "rejected";
-    else if (state.status === "approved" || state.status === "connected") stage = "syncing";
+    else if (state.status === "approved" || state.status === "connected") {
+      pairedHere = true;
+      stage = "syncing";
+    }
     else if (state.status === "expired") {
       digits = Array(PIN_LENGTH).fill("");
       stage = "code";
@@ -278,12 +307,27 @@
     if (!key || !profileId) return;
     let current = true;
     libraryError = false;
-    void refreshFirstRunSyncLibrary(profileId, () => current).then(() => {
-      if (current) libraryRead = true;
-    }).catch((error) => {
-      console.warn("First-run sync could not read the synced library.", error);
-      if (current) libraryError = true;
-    });
+    const readProfile = profileId;
+    const read = async () => {
+      const held = await refreshFirstRunSyncLibrary(readProfile, () => current);
+      if (!current) return;
+      holdings = held;
+      libraryRead = true;
+    };
+    bringingComics = true;
+    void (async () => {
+      try {
+        await read();
+        if (!current) return;
+        await bringJoinedComics();
+        if (current) await read();
+      } catch (error) {
+        console.warn("First-run sync could not read the synced library.", error);
+        if (current) libraryError = true;
+      } finally {
+        if (current) bringingComics = false;
+      }
+    })();
     return () => { current = false; };
   });
 
@@ -294,8 +338,10 @@
     if (!key || !profileId) return;
     let current = true;
     libraryError = false;
-    void refreshFirstRunSyncLibrary(profileId, () => current).then(() => {
-      if (current) libraryRead = true;
+    void refreshFirstRunSyncLibrary(profileId, () => current).then((held) => {
+      if (!current) return;
+      holdings = held;
+      libraryRead = true;
     }).catch((error) => {
       console.warn("First-run sync could not read the synced library.", error);
       if (current && !libraryRead) libraryError = true;
@@ -314,6 +360,7 @@
         const next = await syncdGetSyncProgressIfRunning();
         if (cancelled) return;
         progress = next;
+        if ((next?.pendingCatalogProjections ?? next?.pendingProjections ?? 0) > 0) comicsArrived = true;
       } catch (error) {
         if (cancelled) return;
         console.warn("First-run sync could not read sync progress.", error);
@@ -575,7 +622,7 @@
       <p class="fr-lede" data-enter>{$_("firstRun.sync.phoneLede")}</p>
     {:else}
       <FirstRunTitle text={$_("firstRun.sync.title")} effect="glide" />
-      <p class="fr-lede" data-enter>{$_("firstRun.sync.lede")}</p>
+      {#if stage !== "syncing" && stage !== "done"}<p class="fr-lede" data-enter>{$_("firstRun.sync.lede")}</p>{/if}
     {/if}
     {#key stage}
     <div class="sync-stage" in:arrive>
@@ -696,7 +743,7 @@
   <span class="fr-spacer"></span>
   {#if onSkip && !(ready || otherWaysReady) && (stage === "scan" || stage === "code" || stage === "rejected")}
     <button class="fr-link fr-link--quiet" type="button" disabled={connecting} onclick={onSkip}>{$_("firstRun.sync.doLater")}</button>
-  {:else}
+  {:else if !(backgroundPrompt && (stage === "syncing" || stage === "approval"))}
     <button class="fr-btn fr-btn--primary fr-sync-continue" type="button" data-ready={ready || otherWaysReady} onclick={continueSetup}>{$_("firstRun.shell.continue")}</button>
   {/if}
 </div>
@@ -845,7 +892,7 @@
   .sync-stage { min-width: 0; display: grid; align-content: start; gap: 4px; }
   .stage-title { color: var(--ep-ink-1); margin-top: 24px; font-size: 15px; font-weight: 600; line-height: 20px; }
   .help { margin: 6px 0 8px; color: var(--ep-ink-3); font-size: 13px; line-height: 19px; }
-  .notice { margin-top: 0; color: var(--ep-ink-2); }
+  .notice { margin-top: 18px; color: var(--ep-ink-2); }
   .peers { display: grid; min-height: 110px; }
   .searching { display: flex; align-items: center; gap: 12px; padding: 18px 0; color: var(--ep-ink-3); font-size: 13px; }
   .other-ways { justify-self: start; margin-top: 18px; }
@@ -872,6 +919,7 @@
   .scope-state { display: inline-flex; align-items: center; gap: 8px; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; }
   .scope.is-done .scope-state { color: var(--ep-ok); }
   .indeterminate { position: relative; height: 2px; overflow: hidden; border-radius: 1px; background: var(--ep-track); }
+  .indeterminate ~ .fr-error { margin-top: 14px; }
   .indeterminate i { position: absolute; top: 0; bottom: 0; width: 35%; border-radius: inherit; background: linear-gradient(90deg, transparent, var(--ep-accent), transparent); animation: sync-indeterminate 1.4s cubic-bezier(.65, 0, .35, 1) infinite; }
   .indeterminate.is-done i { left: 0; width: 100%; background: var(--ep-ok); animation: none; }
   @keyframes sync-travel { 0% { left: 0; opacity: 0; } 15%, 85% { opacity: 1; } 100% { left: calc(100% - 8px); opacity: 0; } }

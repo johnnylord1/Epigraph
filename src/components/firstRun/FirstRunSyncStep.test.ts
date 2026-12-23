@@ -8,6 +8,7 @@ const sync = vi.hoisted(() => ({
   connect: vi.fn(),
   replication: vi.fn(),
   refresh: vi.fn(),
+  bringComics: vi.fn(),
   paired: vi.fn(),
   progress: vi.fn(),
   background: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock("../../lib/syncdDesktop", () => ({
 vi.mock("../../lib/setup/firstRunSyncReadiness", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../lib/setup/firstRunSyncReadiness")>(),
   refreshFirstRunSyncLibrary: sync.refresh,
+  bringJoinedComics: sync.bringComics,
 }));
 vi.mock("../../lib/setup/firstRunBackgroundSync.svelte", () => ({
   startFirstRunBackgroundSync: sync.background,
@@ -94,6 +96,7 @@ beforeEach(() => {
   sync.resolve.mockResolvedValue("{\"pairingSessionId\":\"bootstrap-1\"}");
   sync.connect.mockResolvedValue(connectState("pending"));
   sync.refresh.mockResolvedValue(undefined);
+  sync.bringComics.mockResolvedValue(undefined);
   sync.paired.mockResolvedValue([]);
   sync.progress.mockResolvedValue({ pendingProjections: 0, pendingTrackerLogins: 0, pendingDetails: 0 });
   sync.cancel.mockResolvedValue(undefined);
@@ -175,6 +178,38 @@ describe("FirstRunSyncStep", () => {
 
     await waitFor(() => expect(continueReady()).toBe(true));
     expect(screen.getByText("Library synced")).toBeTruthy();
+  });
+
+  it("moves on by itself after a pairing made here, but not when coming back to a paired phone", async () => {
+    const onContinue = vi.fn();
+    sync.paired.mockResolvedValue([phone]);
+    render(FirstRunSyncStep, { props: { profileId: "main", advanceWhenReady: true, onContinue } });
+    await waitFor(() => expect(continueReady()).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    expect(onContinue).not.toHaveBeenCalled();
+    cleanup();
+
+    sync.paired.mockResolvedValue([]);
+    render(FirstRunSyncStep, { props: { profileId: "main", advanceWhenReady: true, onContinue } });
+    await screen.findByText("OFFICE-PC");
+    sync.paired.mockResolvedValue([phone]);
+    sync.pairingListener?.({ profileId: "main", status: "approved", claimedDeviceName: "Galaxy S23", claimedPlatform: "android", claimedDeviceId: "phone-1", bootstrapBundle: "{}" });
+    await waitFor(() => expect(onContinue).toHaveBeenCalledOnce(), { timeout: 4000 });
+  }, 15_000);
+
+  it("does not put another paired device in the place of the one whose sync was cancelled", async () => {
+    const tablet = { ...phone, deviceId: "tablet-1", deviceName: "Galaxy Tab" };
+    sync.progress.mockResolvedValue({ pendingProjections: 12, pendingTrackerLogins: 0, pendingDetails: 0, pendingUploads: 5 });
+    sync.paired.mockResolvedValue([phone, tablet]);
+    render(FirstRunSyncStep, { props: { profileId: "main" } });
+    await waitFor(() => expect(screen.getByText("Importing")).toBeTruthy());
+
+    sync.paired.mockResolvedValue([tablet]);
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel sync" }));
+    expect(await screen.findByText("OFFICE-PC")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(screen.queryByText("Syncing with Galaxy Tab")).toBeNull();
+    expect(screen.getByText("Sync cancelled. What already arrived stays in your library.")).toBeTruthy();
   });
 
   it("notices a phone that pairs while the step is searching the network", async () => {
@@ -358,6 +393,30 @@ describe("FirstRunSyncStep", () => {
     expect(sync.cancel).toHaveBeenLastCalledWith({ peerDeviceId: "phone-1", sessionKey: null });
     expect(await screen.findByText("Sync cancelled. What already arrived stays in your library.")).toBeTruthy();
     expect(await screen.findByText("OFFICE-PC")).toBeTruthy();
+  });
+
+  it("shows the kinds that arrived from another computer as synced, and only the rest as nothing to sync", async () => {
+    sync.refresh.mockResolvedValue({ comics: 247, books: 0, novels: 3 });
+    sync.replication.mockResolvedValue({ localProfileId: "main", activeSessionKey: "session-1", replicationStatus: "live", remoteBootstrapGeneration: 1, paused: false, lastError: null });
+    const { container } = render(FirstRunSyncStep, { props: { profileId: "main" } });
+    await waitFor(() => expect(continueReady()).toBe(true));
+    const state = (scope: string) => container.querySelector(`[data-scope="${scope}"]`)?.getAttribute("data-state");
+    expect([state("comics"), state("books"), state("novels")]).toEqual(["ready", "empty", "ready"]);
+  });
+
+  it("keeps another computer's comics as importing until they are in this library", async () => {
+    let arrived = () => {};
+    sync.bringComics.mockReturnValue(new Promise<void>((resolve) => { arrived = resolve; }));
+    sync.refresh.mockResolvedValueOnce({ comics: 0, books: 0, novels: 3 }).mockResolvedValue({ comics: 4, books: 0, novels: 3 });
+    sync.replication.mockResolvedValue({ localProfileId: "main", activeSessionKey: "session-1", replicationStatus: "live", remoteBootstrapGeneration: 1, paused: false, lastError: null });
+    const { container } = render(FirstRunSyncStep, { props: { profileId: "main" } });
+    const state = (scope: string) => container.querySelector(`[data-scope="${scope}"]`)?.getAttribute("data-state");
+    await waitFor(() => expect([state("comics"), state("novels")]).toEqual(["importing", "ready"]));
+    expect(continueReady()).toBe(false);
+
+    arrived();
+    await waitFor(() => expect(continueReady()).toBe(true));
+    expect(state("comics")).toBe("ready");
   });
 
   it("cancels a sync with another computer by disconnecting its session", async () => {

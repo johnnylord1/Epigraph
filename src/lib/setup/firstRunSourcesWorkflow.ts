@@ -204,6 +204,14 @@ export function firstRunExtensionLanguages(extensions: readonly FirstRunExtensio
     .sort((left, right) => left.localeCompare(right));
 }
 
+/** The catalog language to open on: the app's own variant ("pt-BR") first, then any of the same language. */
+export function catalogLanguageForLocale(languages: readonly string[], locale: string): string | null {
+  const exact = locale.trim().toLowerCase().replaceAll("_", "-");
+  return languages.find((lang) => lang.trim().toLowerCase().replaceAll("_", "-") === exact)
+    ?? languages.find((lang) => extensionLanguageMatchesLocale(lang, locale))
+    ?? null;
+}
+
 /**
  * Comic catalogs use codes ("pt-BR") and LNReader uses names ("Português"), so both the code and the
  * language's own and English names count as a match for the app locale.

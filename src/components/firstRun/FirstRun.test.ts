@@ -8,6 +8,9 @@ import * as novelLibrary from "../../lib/novels/libraryState";
 import FirstRun from "./FirstRun.svelte";
 import { createProductionFirstRunBackupWorkflow } from "../../lib/backup/firstRunBackupWorkflow";
 
+// jsdom has no ResizeObserver; the tracker map measures its names with it.
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+
 const sourcesMock = vi.hoisted(() => ({ restoreInstallsExtensions: false }));
 const serverLibrary = vi.hoisted(() => ({ comicCount: null as number | null }));
 
@@ -436,6 +439,7 @@ describe("FirstRun", () => {
     const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "backup", path: "backup" } } });
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
     await fireEvent.change(input, { target: { files: [new File(["data"], "test.epigraphbk")] } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Review import" }).hasAttribute("disabled")).toBe(false));
     await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
     // The dependency panels inspect as soon as they open; restoring waits until they are done.
     // Generous waits: under a loaded full-suite run the inspection can outlast the 1 s default.
@@ -457,6 +461,7 @@ describe("FirstRun", () => {
     const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "backup", path: "backup" } } });
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
     await fireEvent.change(input, { target: { files: [new File(["data"], "test.epigraphbk")] } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Review import" }).hasAttribute("disabled")).toBe(false));
     await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
     const restore = await screen.findByRole("button", { name: "Restore all" }, { timeout: 5000 });
     await waitFor(() => expect(restore.hasAttribute("disabled")).toBe(false), { timeout: 5000 });

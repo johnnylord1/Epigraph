@@ -24,7 +24,7 @@
   import { countComicLibrary } from "../../lib/setup/firstRunSyncReadiness";
   import { mirrorFirstRunMarker } from "../../lib/firstRunDurable";
   import { revealThemeChange } from "../../lib/motion/firstRunMotion";
-  import { enterScene, leaveScene } from "./sceneMotion";
+  import { enterScene, joinScene, leaveScene } from "./sceneMotion";
   import {
     completeFirstRunState,
     createFirstRunState,
@@ -59,10 +59,12 @@
     initialState?: FirstRunState;
     /** The launch check could not reach the server, so the app may already hold data. */
     serverUnavailable?: boolean;
+    /** The server has been silent for long enough to say so. */
+    serverNotice?: boolean;
     /** The app turned out to hold data while setup was open: it can be left. */
     skippable?: boolean;
   }
-  let { onComplete = () => {}, initialState, serverUnavailable = false, skippable = false }: Props = $props();
+  let { onComplete = () => {}, initialState, serverUnavailable = false, serverNotice = false, skippable = false }: Props = $props();
 
   type ContentType = "manga" | "novels";
 
@@ -75,7 +77,7 @@
   const SYSTEM_LIGHT_TOKENS = BUILTIN_THEME_CONTRACTS.light.ep;
   const sampleCovers = Object.values(setupCovers);
   const ENTRY_MINI_COVER_URLS = sampleCovers.map(({ src }) => src);
-  const COMPLETE_FAN_COVERS = [
+  const COMPLETE_FAN_COVERS: (typeof sampleCovers)[number][] = [
     setupCovers.spyfamily, setupCovers.jujutsu, setupCovers.sololeveling, setupCovers.frieren,
     setupCovers.onepiece, setupCovers.chainsaw, setupCovers.oshinoko,
   ];
@@ -92,7 +94,21 @@
   const STEP_ORDER: readonly FirstRunStep[] = ["theme", "entry", "sync", "backup", "sources", "trackers", "discover", "complete"];
 
   let stepRoot = $state<HTMLDivElement>();
-  let selectedCovers = $state<string[]>([]);
+  /* The latest titles picked in Add titles, newest first; they lead the Ready fan. */
+  let selectedCovers = $state<{ src: string; title: string }[]>([]);
+  const FAN_ORDER = [3, 2, 4, 1, 5, 0, 6];
+  const comparableTitle = (title: string) => title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  /* A bundled cover leaves the fan when its title was picked, so no work shows twice. */
+  const completeFan = $derived.by(() => {
+    const picked = new Set(selectedCovers.map(({ title }) => comparableTitle(title)));
+    const isPicked = ({ title }: { title: string }) => picked.has(comparableTitle(title));
+    const spare = sampleCovers.filter((cover) => !COMPLETE_FAN_COVERS.some(({ src }) => src === cover.src) && !isPicked(cover));
+    return COMPLETE_FAN_COVERS.map((bundled, idx) => {
+      const cover = selectedCovers[FAN_ORDER.indexOf(idx)];
+      if (cover) return { src: cover.src, hue: null };
+      return isPicked(bundled) ? spare.shift() ?? bundled : bundled;
+    });
+  });
   let novelLibraryCount = $state(0);
   let hasNovelLibraryContent = $derived(novelLibraryCount > 0);
   let novelLibraryCheck = $state<"loading" | "ready" | "error">("loading");
@@ -580,7 +596,7 @@
   cancel={firstRun.step === "complete" ? undefined : firstRun.cancellable
     ? { label: $_("firstRun.shell.cancel"), onCancel: cancelSetup }
     : (serverUnavailable || skippable ? { label: $_("firstRun.shell.skip"), onCancel: skipSetup } : undefined)}
-  notice={serverUnavailable && !firstRun.cancellable ? $_("firstRun.shell.serverUnavailable") : undefined}
+  notice={serverNotice && !firstRun.cancellable ? $_("firstRun.shell.serverUnavailable") : undefined}
 >
   {#if welcomeVisible}
     <article class="first-run-page first-run-page--welcome" data-page="welcome" use:enterScene out:leaveScene={{ direction: 1 }}>
@@ -660,7 +676,7 @@
             </div>
           </div>
           <div class="theme-carousel" data-enter>
-            <div class="theme-row defer-previews" bind:this={themeRail} {@attach releaseDeferredPreviews} onscroll={updateThemeEnds} role="radiogroup" aria-label={$_("firstRun.theme.label")}>
+            <div class="theme-row defer-previews" bind:this={themeRail} {@attach releaseDeferredPreviews} onscroll={updateThemeEnds} role="group" aria-label={$_("firstRun.theme.label")}>
             {#each BUILTIN_THEMES as theme, idx (theme.id)}
               {@const tokens = BUILTIN_THEME_CONTRACTS[theme.id].ep}
               <button
@@ -688,7 +704,7 @@
                   {@render themeSample()}
                 </span>
               </span>
-              <span class="theme-label">{textOr("settings_general_appLanguage_system", "System")}</span>
+              <span class="theme-label">{$_("ui_system")}</span>
             </button>
             </div>
           </div>
@@ -706,7 +722,8 @@
         <div class="entry-turntable first-run-choice-list" role="group" aria-label={$_("firstRun.shell.entryTitle")}>
           {#each ENTRY_CHOICES as choice (choice.path)}
             <button type="button" onkeydown={handleEntryKeydown} aria-pressed={selectedEntryPath === choice.path} class="entry-card" class:is-center={entryChoicePosition(choice.path) === 1} class:is-left={entryChoicePosition(choice.path) === 0} class:is-right={entryChoicePosition(choice.path) === 2} class:is-selected={selectedEntryPath === choice.path} data-entry-choice={choice.path} aria-labelledby={`first-run-entry-${choice.key}`} aria-describedby={`first-run-entry-${choice.key}-hint`} tabindex={selectedEntryPath === choice.path ? 0 : -1} onclick={() => (selectedEntryPath = choice.path)}>
-              <span class={`entry-scene entry-scene--${choice.key}`} aria-hidden="true">
+              <!-- The selected cover wall drops in by itself; everything else waits for the page that leaves. -->
+              <span class={`entry-scene entry-scene--${choice.key}`} aria-hidden="true" data-enter={choice.key === "fresh" && selectedEntryPath === "fresh" ? undefined : ""} style:--enter-index={1}>
                 {#if choice.key === "sync"}
                   <span class="sync-laptop">
                     <span class="sync-laptop-screen">
@@ -742,7 +759,7 @@
                   </span>
                 {/if}
               </span>
-              <span class="entry-copy">
+              <span class="entry-copy" data-enter style:--enter-index={2}>
                 <strong id={`first-run-entry-${choice.key}`}>{$_(`firstRun.shell.${choice.key}`)}</strong>
                 <span id={`first-run-entry-${choice.key}-hint`} class="entry-subtitle entry-choice-subtitle">{$_(`firstRun.shell.${choice.key}Hint`)}</span>
               </span>
@@ -772,12 +789,14 @@
               <button class="fr-btn fr-btn--primary" type="button" onclick={() => setFirstRunStep(firstRun.backupNeedsSources === false ? "trackers" : "sources")}>{$_("firstRun.shell.continue")}</button>
             </div>
           {:else if backupWorkflow}
-            <FirstRunBackupStep
-              workflow={backupWorkflow}
-              onBack={goBack}
-              onDefer={() => setFirstRunPath("fresh", "sources")}
-              onRestored={handleBackupRestored}
-            />
+            <div class="late-step" use:joinScene>
+              <FirstRunBackupStep
+                workflow={backupWorkflow}
+                onBack={goBack}
+                onDefer={() => setFirstRunPath("fresh", "sources")}
+                onRestored={handleBackupRestored}
+              />
+            </div>
           {:else}
             <FirstRunTitle text={$_("firstRun.backup.selectTitle")} />
             <span class="loading-dot" role="status" aria-label={$_("ui_loading")}></span>
@@ -808,8 +827,8 @@
         {#key discoveryScopeKey}
         <FirstRunDiscoverStep
           onBack={goBack}
-          onCoverAdded={(src) => { selectedCovers = [src, ...selectedCovers.filter((cover) => cover !== src)].slice(0, 3); }}
-          onCoverRemoved={(src) => { selectedCovers = selectedCovers.filter((cover) => cover !== src); }}
+          onCoverAdded={(src, title) => { selectedCovers = [{ src, title }, ...selectedCovers.filter((cover) => cover.src !== src)].slice(0, FAN_ORDER.length); }}
+          onCoverRemoved={(src) => { selectedCovers = selectedCovers.filter((cover) => cover.src !== src); }}
           onContinue={() => setFirstRunStep("complete")}
         />
         {/key}
@@ -818,13 +837,12 @@
         <div class="complete">
           <div class="complete-fan" aria-hidden="true">
             <span class="complete-bloom"></span>
-            {#each COMPLETE_FAN_COVERS as card, idx (card.src)}
+            {#each completeFan as card, idx (idx)}
               {@const sx = [-700, 520, -360, 0, 380, -620, 680][idx] ?? 0}
               {@const sy = [-420, -460, 420, -620, 380, 260, -120][idx] ?? 0}
               {@const sr = (idx % 2 ? 1 : -1) * (30 + idx * 14)}
-              {@const selectedCover = selectedCovers[[3, 2, 4].indexOf(idx)]}
-              <span class="complete-fan-card" class:fr-toned-cover={!selectedCover} style:--cover-hue={card.hue} style={`--offset:${idx - 3};--k:${idx};--sx:${sx}px;--sy:${sy}px;--sr:${sr}deg`}>
-                <img src={selectedCover ?? card.src} alt="" loading="eager" decoding="async" />
+              <span class="complete-fan-card" class:fr-toned-cover={card.hue !== null} style:--cover-hue={card.hue} style={`--offset:${idx - 3};--k:${idx};--sx:${sx}px;--sy:${sy}px;--sr:${sr}deg`}>
+                <img src={card.src} alt="" loading="eager" decoding="async" />
               </span>
             {/each}
           </div>
@@ -869,6 +887,8 @@
     flex-direction: column;
   }
 
+  /* Loads after its page mounted; the wrapper only starts its entrance. */
+  .late-step { display: contents; }
   .first-run-page-inner :global(h1) {
     max-width: 720px;
     margin: 12px 0 0;
@@ -882,7 +902,7 @@
     text-wrap: balance;
   }
 
-  .first-run-page[data-page="complete"] { padding-bottom: 84px; }
+  .first-run-page[data-page="complete"] { padding-bottom: 84px; overflow: visible; }
   .first-run-page[data-page="discover"] { padding-top: 3cqh; }
   .first-run-page:is([data-page="theme"], [data-page="entry"]) { padding-top: 4cqh; }
   .first-run-page:is([data-page="theme"], [data-page="entry"]) .first-run-page-inner :global(h1) { margin-top: 8px; }

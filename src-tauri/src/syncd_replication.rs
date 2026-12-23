@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 
 use percent_encoding::percent_decode_str;
 use reqwest::header::{CONTENT_LENGTH, ETAG};
@@ -221,6 +221,37 @@ struct PersistedReplicationProfileState {
     cursor_owner: Option<String>,
 }
 
+/// The sessions whose first catch-up finished in this run of the app, by profile. The persisted
+/// status can still read Live from the last run, so only this proves the library arrived.
+fn remote_bootstraps() -> &'static StdMutex<HashMap<String, (String, u64)>> {
+    static BOOTSTRAPS: OnceLock<StdMutex<HashMap<String, (String, u64)>>> = OnceLock::new();
+    BOOTSTRAPS.get_or_init(|| StdMutex::new(HashMap::new()))
+}
+
+fn remote_bootstrap_generation(profile_id: &str, session_key: Option<&str>) -> Option<u64> {
+    let bootstraps = remote_bootstraps()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (confirmed, generation) = bootstraps.get(profile_id)?;
+    (Some(confirmed.as_str()) == session_key).then_some(*generation)
+}
+
+/// Reconnecting the same session keeps its generation; joining another Core starts a new one.
+fn confirm_remote_bootstrap(profile_id: &str, session_key: &str) {
+    let mut bootstraps = remote_bootstraps()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let previous = bootstraps.get(profile_id);
+    if previous.is_some_and(|(confirmed, _)| confirmed == session_key) {
+        return;
+    }
+    let generation = previous.map_or(0, |(_, generation)| *generation) + 1;
+    bootstraps.insert(
+        profile_id.to_string(),
+        (session_key.to_string(), generation),
+    );
+}
+
 impl PersistedReplicationProfileState {
     fn snapshot(&self, local_profile_id: &str) -> SyncdReplicationSnapshot {
         SyncdReplicationSnapshot {
@@ -228,7 +259,10 @@ impl PersistedReplicationProfileState {
             active_session_key: self.active_session_key.clone(),
             replication_status: self.replication_status.clone(),
             last_connected_at_ms: self.last_connected_at_ms,
-            remote_bootstrap_generation: None,
+            remote_bootstrap_generation: remote_bootstrap_generation(
+                local_profile_id,
+                self.active_session_key.as_deref(),
+            ),
             last_error: self.last_error.clone(),
             books_scope_checkpoint: self.books_scope_checkpoint.clone(),
             novels_scope_checkpoint: self.novels_scope_checkpoint.clone(),
@@ -1599,7 +1633,11 @@ async fn ensure_worker_for_profile(
 /// The joined Core's event stream is open, so its catch-up finished and changes now arrive live.
 pub(crate) async fn note_joined_v4_worker_live(app: &AppHandle, profile_id: &str) {
     let updated = update_profile_state(profile_id, |profile| {
-        if profile.active_session_key.is_some() && !profile.paused {
+        if profile.paused {
+            return;
+        }
+        if let Some(session_key) = profile.active_session_key.as_deref() {
+            confirm_remote_bootstrap(profile_id, session_key);
             let now = now_ms();
             profile.replication_status = SyncdReplicationStatus::Live;
             profile.last_error = None;
@@ -3940,6 +3978,31 @@ mod tests {
         assert!(!secondary.actions.can_pause);
         assert!(!secondary.actions.can_resume);
         assert!(secondary.actions.can_forget);
+    }
+
+    #[test]
+    fn a_joined_session_reports_its_bootstrap_only_after_it_finished_in_this_run() {
+        let profile_id = "bootstrap-confirmation";
+        let mut profile = PersistedReplicationProfileState {
+            active_session_key: Some("session-a".to_string()),
+            replication_status: SyncdReplicationStatus::Live,
+            ..Default::default()
+        };
+        let generation = |profile: &PersistedReplicationProfileState| {
+            profile.snapshot(profile_id).remote_bootstrap_generation
+        };
+        // Live left over from the last run is no proof.
+        assert_eq!(generation(&profile), None);
+
+        confirm_remote_bootstrap(profile_id, "session-a");
+        assert_eq!(generation(&profile), Some(1));
+        confirm_remote_bootstrap(profile_id, "session-a");
+        assert_eq!(generation(&profile), Some(1));
+
+        profile.active_session_key = Some("session-b".to_string());
+        assert_eq!(generation(&profile), None);
+        confirm_remote_bootstrap(profile_id, "session-b");
+        assert_eq!(generation(&profile), Some(2));
     }
 
     #[test]

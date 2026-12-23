@@ -89,7 +89,7 @@
     working = true;
     restoreError = null;
     try {
-      files = await workflow.inspectFiles(selected, files);
+      files = await workflow.inspectFiles(selected, files, (next) => { if (!detached) files = next; });
     } finally {
       working = false;
     }
@@ -216,7 +216,7 @@
               {#if file.error}<small class="file-error" role="alert">{operationError(file.cause ?? file.error, "outcomes.invalidBackup", $_)}</small>{/if}
             </span>
             {#if file.status === "ready"}<span class="backup-read" in:arrive><Check size={14} weight="bold" />{$_("firstRun.backup.read")}</span>{/if}
-            {#if editable}<button class="fr-link fr-link--quiet backup-remove" type="button" aria-label={$_("firstRun.backup.remove", { name: file.name })} onclick={() => removeFile(file.key)}><X size={15} /></button>{/if}
+            {#if editable}<button class="fr-link fr-link--quiet backup-remove" type="button" aria-label={$_("firstRun.backup.remove", { name: file.name })} disabled={working} onclick={() => removeFile(file.key)}><X size={15} /></button>{/if}
           </div>
         {/each}
       </div>

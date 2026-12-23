@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   revoke: vi.fn(),
   disconnect: vi.fn(),
   refresh: vi.fn(),
+  bringComics: vi.fn(),
   notify: vi.fn(),
   showToast: vi.fn(),
   finishToast: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("../syncdDesktop", () => ({
 vi.mock("./firstRunSyncReadiness", async (importOriginal) => ({
   ...await importOriginal<typeof import("./firstRunSyncReadiness")>(),
   refreshFirstRunSyncLibrary: mocks.refresh,
+  bringJoinedComics: mocks.bringComics,
 }));
 vi.mock("../backgroundNotifications", () => ({ notifyInBackground: mocks.notify }));
 vi.mock("../../store/state.svelte", () => ({
@@ -66,6 +68,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   mocks.refresh.mockResolvedValue(undefined);
+  mocks.bringComics.mockResolvedValue(undefined);
   mocks.notify.mockResolvedValue(true);
   mocks.replication.mockResolvedValue({ localProfileId: "main", replicationStatus: "idle", paused: false });
   mocks.paired.mockResolvedValue([phone]);
@@ -156,8 +159,14 @@ describe("first-run background sync", () => {
     await vi.advanceTimersByTimeAsync(6000);
     expect(mocks.finishToast).not.toHaveBeenCalled();
 
+    let arrived = () => {};
+    mocks.bringComics.mockReturnValue(new Promise<void>((resolve) => { arrived = resolve; }));
     mocks.replication.mockResolvedValue(live);
     await vi.advanceTimersByTimeAsync(3000);
+    // Its comics are brought in by this window, after the library went live.
+    expect(mocks.finishToast).not.toHaveBeenCalled();
+    arrived();
+    await vi.advanceTimersByTimeAsync(0);
     expect(mocks.finishToast).toHaveBeenCalledWith("first-run-sync", expect.objectContaining({ kind: "success" }));
     expect(firstRunBackgroundSync.running).toBe(false);
   });

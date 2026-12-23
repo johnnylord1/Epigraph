@@ -2,21 +2,46 @@
 import { prefersReducedMotion } from "../../lib/motion/firstRunMotion";
 
 const ENTER_EASING = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+/* Titles bring their words in by themselves. */
+const ENTERING = "[data-enter]:not(.fr-title):not(:has(.fr-title))";
+const ENTER_DURATION = 850;
+/* The page that leaves has mostly faded by now. */
+const ENTER_DELAY = 450;
+const ENTER_STEP = 70;
 
-// Keep the mockup's word animations on their own CSS timeline.
+let scene = { startedAt: Number.NEGATIVE_INFINITY, direction: 1 };
+
+function enter(element: HTMLElement, delay: number, direction: number) {
+  if (typeof element.animate !== "function") return;
+  element.animate(
+    [
+      { opacity: 0, transform: direction < 0 ? "translateX(-24px)" : "translateY(16px)" },
+      { opacity: 1, transform: "none" },
+    ],
+    { duration: ENTER_DURATION, delay, easing: ENTER_EASING, fill: "backwards" },
+  );
+}
+
 export function enterScene(node: HTMLElement, { direction = 1 } = {}) {
   if (prefersReducedMotion()) return;
-  const elements = node.querySelectorAll<HTMLElement>("[data-enter]:not(.fr-title):not(:has(.fr-title))");
+  scene = { startedAt: performance.now(), direction };
+  const elements = node.querySelectorAll<HTMLElement>(ENTERING);
   for (const [index, element] of [...elements].entries()) {
-    if (typeof element.animate !== "function") continue;
     const order = Number(element.style.getPropertyValue("--enter-index") || index);
-    element.animate(
-      [
-        { opacity: 0, transform: direction < 0 ? "translateX(-24px)" : "translateY(16px)" },
-        { opacity: 1, transform: "none" },
-      ],
-      { duration: 850, delay: 450 + order * 70, easing: ENTER_EASING, fill: "backwards" },
-    );
+    enter(element, ENTER_DELAY + order * ENTER_STEP, direction);
+  }
+}
+
+/**
+ * Content that loads while the page is still coming in takes its place in the same entrance
+ * instead of showing at once over the page that leaves. Later on it simply appears.
+ */
+export function joinScene(node: HTMLElement, { order = 0 } = {}) {
+  const elapsed = performance.now() - scene.startedAt;
+  if (prefersReducedMotion() || elapsed > ENTER_DELAY + ENTER_DURATION) return;
+  const inside = node.querySelectorAll<HTMLElement>(ENTERING);
+  for (const [index, element] of (inside.length > 0 ? [...inside] : [node]).entries()) {
+    enter(element, Math.max(0, ENTER_DELAY + (order + index) * ENTER_STEP - elapsed), scene.direction);
   }
 }
 

@@ -137,6 +137,8 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
 .first-run-shell .fr-link.first-run-cancel:hover { color: var(--ep-ink-1); }
 .first-run-shell .first-run-body { position: relative; z-index: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 .first-run-shell .first-run-workspace { position: relative; min-height: 0; overflow: hidden; }
+/* The Ready bloom fades out past the page instead of ending on its edges. */
+.first-run-shell[data-fr-step="complete"] :is(.first-run-body, .first-run-workspace) { overflow: visible; }
 .first-run-shell .first-run-workspace.is-welcome { grid-row: 1 / -1; }
 .first-run-shell.is-welcome .first-run-body { grid-area: 1 / 1 / -1; }
 .first-run-shell.is-welcome .first-run-titlebar { grid-area: 1 / 1; }
@@ -582,7 +584,8 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
 .first-run-shell .entry-copy { display: flex; flex-direction: column; gap: 6px; margin-top: 22px; }
 .first-run-shell .entry-copy strong { display: block; color: var(--ep-ink-1); font-family: var(--ep-font-ui); font-size: 17px; font-weight: 600; line-height: 18px; letter-spacing: -0.01em; transition: transform 0.95s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .first-run-shell .entry-card:not(.is-center) .entry-copy strong { transform: scale(1.25); }
-.first-run-shell .entry-subtitle { display: block; max-width: 40ch; margin: 0 auto; color: var(--ep-ink-2); font-size: 14px; line-height: 18px; white-space: nowrap; opacity: 0; transform: translateY(8px); filter: blur(4px); transition: opacity 0.5s, transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.5s; }
+/* One line may be wider than the card, so it is centered on it instead of starting at its edge. */
+.first-run-shell .entry-subtitle { display: block; align-self: center; color: var(--ep-ink-2); font-size: 14px; line-height: 18px; white-space: nowrap; opacity: 0; transform: translateY(8px); filter: blur(4px); transition: opacity 0.5s, transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.5s; }
 .first-run-shell .entry-card.is-center .entry-subtitle { opacity: 1; transform: none; filter: none; transition-delay: 0.25s; }
 
 @container (width < 1180px) or (height < 800px) {
@@ -722,6 +725,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   letter-spacing: inherit;
 }
 .first-run-shell .fr-field input::placeholder { color: var(--ep-ink-3); }
+.first-run-shell .fr-field input::-webkit-search-cancel-button { display: none; }
 .first-run-shell .fr-field-error {
   min-height: 0;
   margin: 5px 4px 0;
@@ -812,7 +816,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
 .first-run-shell .fr-dots i:nth-child(3) { animation-delay: 300ms; }
 .first-run-shell .fr-spinner { width: 14px; height: 14px; flex: none; border: 2px solid var(--ep-track); border-top-color: var(--ep-accent); border-radius: 4px; animation: fr-spin 900ms linear infinite; }
 .first-run-shell .fr-skeleton { min-height: 32px; border-radius: var(--ep-radius-sm); background: var(--ep-hover); }
-.first-run-shell .fr-empty { padding: 18px 0; color: var(--ep-ink-3); font-size: 12px; text-align: center; }
+.first-run-shell .fr-empty { padding: 18px 0; color: var(--ep-ink-3); font-size: 12px; }
 .first-run-shell .fr-divider { height: 1px; background: var(--ep-line); }
 
 .first-run-shell .fr-scrim { position: fixed; inset: 0; z-index: 20; border: 0; background: var(--ep-scrim); backdrop-filter: blur(3px); }

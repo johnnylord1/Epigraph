@@ -282,7 +282,7 @@
 {#snippet group(label: string, items: Item[], kind: "repository" | "extension")}
   {#if items.length}
     <div class="dep-group">
-      <p class="dep-label"><span>{label}</span><b>{items.length}</b></p>
+      <p class="dep-label"><span>{label.charAt(0).toLocaleUpperCase()}{label.slice(1)}</span><b>{items.length}</b></p>
       <ul class="dep-grid">
         {#each items as item (item.key)}
           <li class="dep-item" class:is-working={item.state === "working"} class:is-failed={item.state === "failed"} title={item.state === "failed" ? `${$_("firstRun.backup.notInstalled")}: ${$_(item.reason ?? "firstRun.backup.installFailed")}` : item.name}>

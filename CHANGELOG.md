@@ -45,6 +45,14 @@ All notable user-facing changes to Epigraph are documented here.
 - Library list rows, the selection bar and the theme editor's Nocturne start use the violet grays of the theme.
 - Returning to Home no longer flashes the previous page behind the reading summary.
 - In the first run, the welcome screen no longer slides down while Get started opens the theme step.
+- A computer that joins another one during the first run finishes syncing instead of staying on "Syncing" after its library arrived, and shows the kinds that arrived as synced instead of "Nothing to sync". It now brings that computer's comics in before saying it is done.
+- During the first run, denying a pairing request brings a new code right away, canceling a sync no longer picks another paired device, and going back to a device that is already paired no longer jumps ahead by itself.
+- The first run no longer says "Server not responding" while the server is only starting for the first time; it says so after a minute without an answer.
+- In the first run's Trackers step, Cancel and Disconnect answer clicks again.
+- When the first run changes steps, the tracker list, the repositories and the three ways to start come in with the page instead of showing at once over the page that is leaving.
+- In the first run, restoring a backup shows each file while it is read and advances with the comics it imports, instead of staying at 0% until the end.
+- The first run's extension list opens on your own variant of the language (Portuguese from Brazil before Portuguese), its search field stays in place while you type, and refreshing a repository shows that it is working. A search whose only matches are hidden says whether the adult filter or the language hides them, and a text that is not a repository link says so under the field.
+- Adding titles in the first run keeps the shelf count after a search, shows that a search is running, and brings the popular titles back when the field is cleared; the Ready screen shows up to seven of the titles you picked, without repeating one.
 - Comic migration skips the original source even when its details have not loaded yet.
 - The chapter download menu stays inside the window, and the comic reader shows one progress control at a time.
 - First-run controls, compact library cards and the General settings layout now adapt to the available space.

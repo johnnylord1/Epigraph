@@ -90,6 +90,8 @@
   const pairModal = $derived(presentation === "modal" && autoStartHost);
   /* The pairing dialog and the setup screen say the result in place, so neither adds a toast. */
   const quiet = $derived(pairModal || minimal);
+  /* Both keep a live code on screen: a denied or ended request brings a fresh one. */
+  const renews = $derived(pairModal || (minimal && autoStartHost));
   const deviceModal = $derived(presentation === "modal" && !pairModal && selectedDevice !== undefined);
   const windowed = $derived(pairModal || (presentation === "modal" && initialView === "details"));
 
@@ -339,6 +341,9 @@
     return "start" as const;
   });
 
+  /* First Run: the next code is on its way, so the place it goes to shows instead of the start options. */
+  const preparingCode = $derived(minimal && autoStartHost && pairingStage === "start" && !host && !panelError);
+
   /* Only the request sent from this dialog moves it; the backend may still report an older one. */
   let joinSessionId = $state<string | null>(null);
   const joinAttempt = $derived(joinSessionId && connect?.sessionId === joinSessionId ? connect : null);
@@ -390,7 +395,7 @@
   }
 
   function observeHost(next: SyncdHostPairingState | null) {
-    if (!pairModal) {
+    if (!renews) {
       host = mergeHostState(host, next);
       return;
     }
@@ -412,7 +417,7 @@
     }
     if (merged?.status === "claimed") pairNote = "";
     host = merged;
-    if (merged?.status === "approved" && previous?.status === "claimed" && merged.sessionId === decidedSessionId) {
+    if (pairModal && merged?.status === "approved" && previous?.status === "claimed" && merged.sessionId === decidedSessionId) {
       finishPairing($_("syncd_pair_paired", { name: claimantName }));
     }
   }
@@ -1049,7 +1054,7 @@
         "SYNC_DECISION_TIMEOUT",
       );
       if (!panelMounted) return;
-      if (pairModal && (nextHost.status === "rejected" || nextHost.status === "expired")) {
+      if (renews && (nextHost.status === "rejected" || nextHost.status === "expired")) {
         hostDecisionBusy = null;
         renewHost(decision === "reject" ? $_("syncd_pair_denied") : $_("syncd_pair_ended"));
         return;
@@ -1073,7 +1078,7 @@
       if (panelMounted) {
         hostDecisionBusy = null;
         // Already settled here; a refresh would only hide an error from removing the older pairing.
-        if (!pairModal || host?.status === "claimed") void refreshHostAfterDecision();
+        if (!renews || host?.status === "claimed") void refreshHostAfterDecision();
         void loadPairedDevices();
       }
     }
@@ -1676,7 +1681,10 @@
 
       <div bind:this={modalBodyElement} class="syncd-modal__body">
         <section class="syncd-view" hidden={modalView !== "pairing"} aria-hidden={modalView !== "pairing"} data-testid="syncd-pairing-view">
-          {#if pairingStage === "start"}
+          {#if preparingCode}
+            <div class="syncd-pairing-live syncd-pane is-minimal"><div class="syncd-qr-surface"><CircleNotch size={24} weight="bold" class="syncd-spinner" /></div></div>
+            <p class="syncd-waiting" role="status"><span class="syncd-status-dot"></span>{pairNote || $_("syncd_action_preparing")}</p>
+          {:else if pairingStage === "start"}
             <div class="syncd-tabs" role="group" aria-label={$_("syncd_modal_pairingOptions")}>
               <button class:is-active={pairingMode === "create"} type="button" aria-pressed={pairingMode === "create"} onclick={() => (pairingMode = "create")}><QrCode size={16} />{$_("syncd_action_createPairingQr")}</button>
               <button class:is-active={pairingMode === "use"} type="button" aria-pressed={pairingMode === "use"} onclick={() => (pairingMode = "use")}><UploadSimple size={16} />{$_("ui_loadQrImage")}</button>
@@ -1723,7 +1731,7 @@
               <span class="syncd-hidden-value" aria-hidden="true" data-testid="syncd-host-status-live" data-status={host.status}>{statusLabel(host.status)}</span>
             </div>
             {#if minimal}
-              <p class="syncd-waiting" role="status"><span class="syncd-status-dot"></span>{waitingLabel ?? headerStatus}</p>
+              <p class="syncd-waiting" role="status"><span class="syncd-status-dot"></span>{pairNote || (waitingLabel ?? headerStatus)}</p>
             {:else}
             <div class:syncd-disclosure--open={hostOptionsOpen} class="syncd-disclosure">
               <button type="button" aria-expanded={hostOptionsOpen} onclick={() => (hostOptionsOpen = !hostOptionsOpen)}><CaretRight size={13} weight="bold" class="syncd-disclosure__caret" />{$_("syncd_modal_pairingOptions")}</button>
@@ -1811,7 +1819,7 @@
         </section>
       </div>
 
-      {#if !(minimal && pairingStage === "waiting")}
+      {#if !(preparingCode || (minimal && pairingStage === "waiting"))}
       <footer class="syncd-modal__footer">
         {#if modalView === "details"}
           <span class="syncd-spacer"></span>

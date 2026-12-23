@@ -26,7 +26,7 @@
   interface Props {
     workflow?: FirstRunDiscoveryWorkflow;
     onLibraryChange?: (hasLibrary: boolean) => void;
-    onCoverAdded?: (src: string) => void;
+    onCoverAdded?: (src: string, title: string) => void;
     onCoverRemoved?: (src: string) => void;
     onBack?: () => void;
     onContinue?: () => void;
@@ -53,7 +53,7 @@
   let failedSources = $state<readonly string[]>([]);
   let sourceCounts = $state<Readonly<Record<FirstRunDiscoveryKind, number>>>({ manga: 0, novel: 0 });
   let mounted = false;
-  let addedItems = $derived(items.filter((item) => item.inLibrary));
+  let addedItems = $state<readonly FirstRunWorkCard[]>([]);
   let addedCount = $derived(addedItems.length);
   let shelfStack = $derived(addedItems.slice(-5));
   let counter = $state<HTMLElement>();
@@ -95,6 +95,7 @@
   function syncState() {
     if (!mounted) return;
     items = workflow.items.map((item) => ({ ...item }));
+    addedItems = [...workflow.shelf];
     loading = workflow.loading;
     saving = workflow.saving;
     error = workflow.error ? { cause: workflow.error, fallback: "firstRun.discover.loadError" } : null;
@@ -122,6 +123,13 @@
     catch (cause) { if (mounted) error = { cause, fallback: "firstRun.discover.searchError" }; }
   }
 
+  /* Emptying the field brings the popular titles back, without asking for Enter. */
+  function onQueryInput() {
+    if (query.trim() || !submittedQuery || saving) return;
+    submittedQuery = "";
+    void loadPopular();
+  }
+
   async function retry() {
     if (submittedQuery) await submitSearch();
     else await loadPopular();
@@ -134,7 +142,7 @@
       if (!mounted || !confirmed) return;
       onLibraryChange(true);
       const cover = coverSource(item);
-      if (cover) onCoverAdded(cover);
+      if (cover) onCoverAdded(cover, item.title);
       celebrateAdd(button);
     } catch (cause) {
       if (mounted) error = { cause, fallback: "firstRun.discover.addError" };
@@ -152,7 +160,7 @@
     try {
       const removed = await workflow.removeFromLibrary(item.id);
       if (!mounted || !removed) return;
-      onLibraryChange(workflow.items.some((entry) => entry.inLibrary));
+      onLibraryChange(workflow.shelf.length > 0);
       const cover = coverSource(item);
       if (cover) onCoverRemoved(cover);
     } catch (cause) {
@@ -190,8 +198,8 @@
     </div>
     <form class="discover-toolbar" onsubmit={(event) => { event.preventDefault(); void submitSearch(); }}>
       <label class="fr-field discover-search">
-        <MagnifyingGlass size={15} />
-        <input type="search" bind:value={query} aria-label={$_("firstRun.discover.searchLabel")} placeholder={$_("firstRun.discover.searchPlaceholder")} />
+        {#if loading && items.length > 0}<span class="fr-spinner"></span>{:else}<MagnifyingGlass size={15} />{/if}
+        <input type="search" bind:value={query} oninput={onQueryInput} aria-label={$_("firstRun.discover.searchLabel")} placeholder={$_("firstRun.discover.searchPlaceholder")} />
         {#if query.trim()}<button class="fr-link" type="submit" disabled={loading || saving}>{$_("firstRun.discover.search")}</button>{/if}
       </label>
     </form>
@@ -207,15 +215,15 @@
 {/if}
 
 {#if loading && items.length === 0}
-  <div class="work-grid" aria-live="polite" aria-busy="true">
-    {#each Array(6) as _, index (index)}<div class="cover-skeleton fr-skeleton"></div>{/each}
+  <div class="work-grid" aria-live="polite" aria-busy="true" data-enter>
+    {#each Array(16) as _, index (index)}<div class="cover-skeleton fr-skeleton"></div>{/each}
     <span class="visually-hidden">{$_("firstRun.discover.loading")}</span>
   </div>
 {:else if visibleItems.length === 0 && !error}
   <div class="fr-empty">{submittedQuery ? $_("firstRun.discover.noResults") : sourceCounts[shownKind] === 0 ? $_("firstRun.discover.noExtensions") : $_("firstRun.discover.empty")}</div>
 {:else}
   <div class="cover-wall">
-    <div class="work-grid" aria-live="polite">
+    <div class="work-grid" class:is-searching={loading} aria-live="polite" aria-busy={loading}>
       {#each visibleItems as item, idx (item.id)}
         <article
           class="work-card"
@@ -322,6 +330,9 @@
     gap: 26px 22px;
     perspective: 1600px;
   }
+  /* The titles on screen are the previous ones until the sources answer. */
+  .work-grid { transition: opacity 0.3s; }
+  .work-grid.is-searching { opacity: 0.45; }
   .cover-skeleton { height: auto; aspect-ratio: 2 / 3; margin: 0; }
   .work-card {
     position: relative;
@@ -346,9 +357,8 @@
   .work-card.is-added .cover { box-shadow: 0 0 0 2px var(--ep-accent), 0 18px 40px -16px var(--ep-accent); }
   .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   /* The whole cover is the button; its mark only shows what happened. */
-  .add { position: absolute; inset: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
+  .add { position: absolute; inset: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: default; }
   .add:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: -2px; }
-  .add:disabled { cursor: default; }
   .add-mark {
     position: absolute;
     top: 8px;
@@ -393,7 +403,10 @@
     pointer-events: none;
   }
   @container (width < 1180px) {
-    .discover-toolbar { width: 170px; }
+    /* The search field gives way first, so the heading and its tools stay on one line. */
+    .discover-head { column-gap: 20px; }
+    .discover-tools { flex: 1 1 290px; min-width: 0; justify-content: flex-end; }
+    .discover-toolbar { flex: 0 1 170px; min-width: 110px; }
     .work-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 20px 16px; }
   }
   @container (width < 1180px) or (height < 800px) {

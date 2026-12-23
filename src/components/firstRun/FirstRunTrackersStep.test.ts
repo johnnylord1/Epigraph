@@ -16,6 +16,9 @@ vi.mock("@tauri-apps/plugin-shell", () => ({ open: native.open }));
 import { createFirstRunTrackerWorkflow } from "../../lib/tracking/firstRunTrackerWorkflow";
 import FirstRunTrackersStep from "./FirstRunTrackersStep.svelte";
 
+// jsdom has no ResizeObserver; the tracker map measures its names with it.
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+
 afterEach(cleanup);
 
 /* The open login window waits on the tracker's own row; the way out is the row's Cancel. */

@@ -39,7 +39,7 @@ export function createMangaRestoreAdapter(options: {
     return next.phase === "nonretryable_failure";
   }
   return {
-    async restore(file: File, mode: { observationOnly?: boolean } = {}): Promise<RestoreUnitResult> {
+    async restore(file: File, mode: { observationOnly?: boolean; onProgress?: (fraction: number) => void } = {}): Promise<RestoreUnitResult> {
       const context = await options.open().catch((error: unknown) => {
         // Native commands reject with a bare code; keep it. Opening submits nothing, but an
         // observation must not clear earlier uncertainty.
@@ -76,7 +76,10 @@ export function createMangaRestoreAdapter(options: {
       const runtimeFor = (execution: RestoreExecutionContext) => createSuwayomiRestoreRuntime({
         transport: options.transport(file, context, execution.record.operationId),
         checkpointIntent: execution.checkpointIntent,
-        checkpointExternal: execution.checkpointExternal,
+        checkpointExternal: async reference => {
+          await execution.checkpointExternal(reference);
+          if (reference.totalManga) mode.onProgress?.(Math.min(1, (reference.mangaProgress ?? 0) / reference.totalManga));
+        },
       });
       const operation = createRestoreOperation(context.journal, {
         admit: context.admit,
@@ -117,7 +120,7 @@ export function createMangaRestoreAdapter(options: {
   };
 }
 
-export async function restoreProductionManga(file: File, mode: { observationOnly?: boolean; assertTarget?: () => void } = {}) {
+export async function restoreProductionManga(file: File, mode: { observationOnly?: boolean; assertTarget?: () => void; onProgress?: (fraction: number) => void } = {}) {
   const [{ store }, { getServerUrl }, { openNativeRestoreContext }, { createProductionRestoreTransport }] = await Promise.all([
     import("../../store/state.svelte"), import("../client"), import("./restoreNative"), import("./restoreTransport"),
   ]);

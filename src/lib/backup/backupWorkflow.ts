@@ -83,6 +83,8 @@ export function createBackupWorkflow(dependencies: BackupWorkflowDependencies) {
   async function inspectFiles(
     selectedFiles: readonly File[],
     currentFiles: readonly BackupWorkflowFile[] = [],
+    /** Called with the list so far, so each file shows while it is still being read. */
+    onUpdate: (files: BackupWorkflowFile[]) => void = () => {},
   ): Promise<BackupWorkflowFile[]> {
     const currentByKey = new Map(currentFiles.map((entry) => [entry.key, entry]));
     const ordered = [...currentFiles];
@@ -105,6 +107,7 @@ export function createBackupWorkflow(dependencies: BackupWorkflowDependencies) {
         restoreProgress: 0,
       };
       ordered.push(base);
+      onUpdate(ordered.map((entry) => entry === base ? { ...base } : entry));
 
       if (!kind) {
         Object.assign(base, { status: "invalid", error: "Unsupported backup format." });

@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { invoke, listen, openExternal as openUrl, type UnlistenFn } from "../../lib/bridge";
   import { ArrowClockwise, CaretLeft, Check, Key, Link, LockSimple, User, WarningCircle } from "phosphor-svelte";
+  import { joinScene } from "./sceneMotion";
   import { findByData, flash, motionFade, motionFly, prefersReducedMotion, spring } from "../../lib/motion/firstRunMotion";
   import FirstRunTitle from "./FirstRunTitle.svelte";
 
@@ -39,6 +40,10 @@
   let error = $state<{ cause: unknown; fallback: string } | null>(null);
   /* While the login window is open the row itself waits. The sheet only opens when something has to be typed. */
   const waitingId = $derived(active?.authMode === "oauth" && (opening || autoCapturing || busy) ? active.id : null);
+
+  const sheetIncomplete = $derived(active?.kind === "hardcover"
+    ? !token.trim()
+    : active?.authMode === "oauth" ? !callback.trim() : !username.trim() || !password);
 
   function stopCapture() {
     authGeneration += 1;
@@ -205,7 +210,7 @@
   }
 
   async function submit(capturedCallback?: string) {
-    if (!mounted || !active || busy) return;
+    if (!mounted || !active || busy || (!capturedCallback && sheetIncomplete)) return;
     const provider = active;
     busy = true;
     error = null;
@@ -264,6 +269,10 @@
     { id: "mu", match: "mangaupdates", label: "MangaUpdates", x: 50, y: 92, qx: 58, qy: 63 },
     { id: "hc", match: "hardcover", label: "Hardcover", x: 10, y: 72, qx: 22, qy: 69 },
   ] as const;
+
+  /* The lines stop at each name: the art's width turns the label's pixels into its 0-100 units. */
+  let constellationWidth = $state(0);
+  let labelWidths = $state<number[]>([]);
 
   let brokenTrackerIcons = $state<string[]>([]);
 
@@ -346,11 +355,11 @@
     {/if}
 
     {#if loading}
-      <div class="tracker-grid" aria-live="polite"><div class="fr-skeleton"></div><div class="fr-skeleton"></div><div class="fr-skeleton"></div></div>
+      <div class="tracker-grid" aria-live="polite" data-enter><div class="fr-skeleton"></div><div class="fr-skeleton"></div><div class="fr-skeleton"></div></div>
     {:else if providers.length === 0}
       <div class="fr-empty">{$_("firstRun.trackers.empty")}</div>
     {:else}
-      <div aria-live="polite">
+      <div aria-live="polite" use:joinScene={{ order: 1 }}>
         {#if providers.some((provider) => provider.kind !== "hardcover")}
           <div class="fr-section-label" data-enter>{$_("firstRun.trackers.mangaGroup")}</div>
           <div class="tracker-grid">
@@ -367,18 +376,35 @@
     {/if}
   </div>
 
-  <div class="tracker-constellation" aria-hidden="true" data-enter>
+  <div class="tracker-constellation" aria-hidden="true" data-enter bind:clientWidth={constellationWidth}>
     <svg class="constellation-lines" viewBox="0 0 100 100" {@attach holdDotsWhenReduced}>
-      {#each CONSTELLATION_NODES as node, idx (node.id)}
-        {@const on = trackerConnected(node.match)}
-        <path
-          id={`fr-tr-l${idx}`}
-          class="constellation-path"
-          class:is-on={on}
-          class:is-waiting={trackerWaiting(node.match)}
-          d={`M50 50 Q${node.qx} ${node.qy} ${node.x} ${node.y}`}
-        />
-      {/each}
+      <mask id="fr-tr-labels" maskUnits="userSpaceOnUse" x="-20" y="-20" width="140" height="140">
+        <rect x="-20" y="-20" width="140" height="140" fill="white" />
+        {#if constellationWidth > 0}
+          {#each CONSTELLATION_NODES as node, idx (node.id)}
+            {@const unit = 100 / constellationWidth}
+            {@const width = ((labelWidths[idx] ?? 0) + 8) * unit}
+            <rect x={node.x - width / 2} y={node.y + 20 * unit} {width} height={20 * unit} fill="black" />
+          {/each}
+        {/if}
+      </mask>
+      {#snippet lines(connected: boolean)}
+        {#each CONSTELLATION_NODES as node, idx (node.id)}
+          {#if trackerConnected(node.match) === connected}
+            <path
+              id={`fr-tr-l${idx}`}
+              class="constellation-path"
+              class:is-on={connected}
+              class:is-waiting={trackerWaiting(node.match)}
+              d={`M50 50 Q${node.qx} ${node.qy} ${node.x} ${node.y}`}
+            />
+          {/if}
+        {/each}
+      {/snippet}
+      <g mask="url(#fr-tr-labels)">{@render lines(false)}</g>
+      <!-- The glow is drawn around the line already cut, so the cut leaves no edge of its own. -->
+      <g class="constellation-glow"><g mask="url(#fr-tr-labels)">{@render lines(true)}</g></g>
+      <g mask="url(#fr-tr-labels)">
       {#each CONSTELLATION_NODES as node, idx (node.id)}
         {#if trackerConnected(node.match) || (idx === 0 && !providers.some((p) => p.connected))}
           <circle class="constellation-dot" r="0.9">
@@ -388,6 +414,7 @@
           </circle>
         {/if}
       {/each}
+      </g>
     </svg>
     {#each CONSTELLATION_NODES as node, idx (node.id)}
       <div
@@ -399,7 +426,7 @@
         style:--d={idx}
       >
         <b data-tone={node.id}><img src={trackerLogoUrl(node.match)} alt="" /></b>
-        <span>{node.label}</span>
+        <span bind:clientWidth={labelWidths[idx]}>{node.label}</span>
       </div>
     {/each}
     <div class="constellation-cover">
@@ -447,7 +474,7 @@
         <button class="fr-link fr-link--quiet" type="button" disabled={busy || opening} onclick={() => active && begin(active)}><ArrowClockwise size={15} /> {$_("firstRun.trackers.openAgain")}</button>
       {/if}
       <span class="fr-spacer"></span>
-      <button class="fr-btn fr-btn--primary" type="button" disabled={busy || opening || (active.authMode === "oauth" && !callback.trim())} onclick={() => submit()}>
+      <button class="fr-btn fr-btn--primary" type="button" disabled={busy || opening || sheetIncomplete} onclick={() => submit()}>
         {#if busy}<span class="fr-dots"><i></i><i></i><i></i></span>{$_("firstRun.trackers.connecting")}{:else}{$_("firstRun.trackers.connectAccount")}{/if}
       </button>
     </div>
@@ -477,6 +504,8 @@
   .tracker-state-label { display: inline-flex; align-items: center; gap: 6px; color: var(--ep-ink-2); font-size: 13px; line-height: 18px; white-space: nowrap; }
   .tracker-state-label :global(svg) { color: var(--ep-ok); }
   .tracker-state.is-waiting .tracker-state-label { gap: 8px; color: var(--ep-ink-3); }
+  /* The label is drawn over the button, so it must not take the button's clicks. */
+  .tracker-state-label { pointer-events: none; }
   .tracker-state .fr-link { opacity: 0; }
   .tracker-row:hover .tracker-state .fr-link:not(:disabled), .tracker-state .fr-link:focus-visible { opacity: 1; }
   .tracker-row:hover .tracker-state:has(.fr-link:not(:disabled)) .tracker-state-label, .tracker-state:has(.fr-link:focus-visible) .tracker-state-label { opacity: 0; }
@@ -502,9 +531,9 @@
     stroke: var(--ep-accent);
     stroke-width: 0.5;
     stroke-dasharray: none;
-    filter: drop-shadow(0 0 1.5px var(--ep-accent));
     opacity: 0.8;
   }
+  .constellation-glow { filter: drop-shadow(0 0 1.5px var(--ep-accent)); }
   .constellation-path.is-waiting { stroke: var(--ep-accent); opacity: 0.45; }
   .constellation-dot {
     fill: var(--ep-ink-1);
@@ -569,7 +598,6 @@
     gap: 8px;
     animation: tr-node-in 0.9s calc(0.45s + var(--d) * 0.12s) cubic-bezier(0.34, 1.56, 0.64, 1) both;
   }
-  .constellation-node span { background: var(--ep-bg-base); padding-inline: 4px; }
   .constellation-node b {
     width: 52px;
     height: 52px;

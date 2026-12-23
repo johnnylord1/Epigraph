@@ -163,8 +163,9 @@
   // works, sources or repositories opens as it is, and setup is marked done without showing it.
   let firstRunLaunchCheck = $state(firstRunPendingAtLaunch && !readFirstRunReopenedByUser());
   // The check could not reach the server: setup opens with a way to skip it, and the check goes
-  // on in the background until the server answers.
+  // on in the background until the server answers. The notice joins only if that takes long.
   let firstRunServerUnavailable = $state(false);
+  let firstRunServerNotice = $state(false);
   // The server answered later with data while the user was already working through a setup path:
   // setup stays, but can be left.
   let firstRunSkippable = $state(false);
@@ -185,6 +186,9 @@
 
   const FIRST_RUN_LAUNCH_CHECK_TIMEOUT_MS = 15000;
   const FIRST_RUN_SERVER_RETRY_MS = 5000;
+  // The very first start prepares the server's database and can take most of a minute, which is
+  // no fault to report; only a server still silent after this gets the notice.
+  const FIRST_RUN_SERVER_NOTICE_MS = 60000;
 
   async function probeInstallContent(profileId: string, serverUrl: string) {
     const { createProductionCleanInstallProbe, readInstallContent } = await import("../../lib/firstRunCleanInstall");
@@ -226,7 +230,7 @@
         finishFirstRun();
         return;
       }
-      // A server that does not answer in time opens setup with the notice; the probe keeps going.
+      // A server that does not answer in time opens setup with a way to skip it; the probe keeps going.
       const content = await Promise.race([
         probe,
         new Promise<"unknown">((resolve) => setTimeout(() => resolve("unknown"), FIRST_RUN_LAUNCH_CHECK_TIMEOUT_MS)),
@@ -239,7 +243,7 @@
     return () => { cancelled = true; };
   });
 
-  // Keeps checking while setup shows the notice, through the app's own background server watch.
+  // Keeps checking while the server is silent, through the app's own background server watch.
   // Once the server answers, the notice goes away; an app that holds data leaves setup, unless the
   // user already picked a path, where it can be skipped.
   $effect(() => {
@@ -258,8 +262,11 @@
       firstRunServerUnavailable = false;
       return true;
     }, { intervalMs: FIRST_RUN_SERVER_RETRY_MS });
+    const noticeTimer = setTimeout(() => { firstRunServerNotice = true; }, FIRST_RUN_SERVER_NOTICE_MS);
     return () => {
       cancelled = true;
+      clearTimeout(noticeTimer);
+      firstRunServerNotice = false;
       stop();
     };
   });
@@ -1040,7 +1047,7 @@
   <div class="first-run-layout" aria-busy="true"></div>
 {:else if firstRunPending}
   <div class="first-run-layout" out:handOver bind:this={firstRunElement}>
-    <FirstRun serverUnavailable={firstRunServerUnavailable} skippable={firstRunSkippable} onComplete={finishFirstRun} />
+    <FirstRun serverUnavailable={firstRunServerUnavailable} serverNotice={firstRunServerNotice} skippable={firstRunSkippable} onComplete={finishFirstRun} />
     {@render detailSurface()}
   </div>
 {:else}

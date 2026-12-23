@@ -74,6 +74,8 @@ export interface FirstRunDiscoveryDependencies {
 
 export interface FirstRunDiscoveryWorkflow {
   readonly items: readonly FirstRunWorkCard[];
+  /** Every title of the step that is in the library, kept when a search replaces the grid. */
+  readonly shelf: readonly FirstRunWorkCard[];
   readonly loading: boolean;
   readonly saving: boolean;
   readonly error: string | null;
@@ -96,7 +98,8 @@ type WorkPayload = {
   kind: FirstRunDiscoveryKind;
 };
 
-const MAX_RESULTS = 18;
+/* Fills whole rows of the 8, 6 and 4 column grids. */
+const MAX_RESULTS_PER_KIND = 24;
 const MAX_SOURCES_PER_KIND = 4;
 const SOURCE_CONCURRENCY = 2;
 
@@ -167,13 +170,22 @@ export function createFirstRunDiscoveryWorkflow(
   const pendingAdds = new Map<string, Promise<boolean>>();
   const payloads = new Map<string, WorkPayload>();
   const pickedHere = new Set<string>();
+  const shelf = new Map<string, FirstRunWorkCard>();
   const listeners = new Set<() => void>();
 
   const notify = () => listeners.forEach((listener) => listener());
 
   function replaceItem(id: string, patch: Partial<FirstRunWorkCard>) {
     items = items.map((item) => item.id === id ? { ...item, ...patch } : item);
+    trackShelf();
     notify();
+  }
+
+  function trackShelf() {
+    for (const item of items) {
+      if (item.inLibrary) shelf.set(item.id, item);
+      else shelf.delete(item.id);
+    }
   }
 
   async function load(query: string | null) {
@@ -208,10 +220,11 @@ export function createFirstRunDiscoveryWorkflow(
       const nextPayloads = new Map<string, WorkPayload>();
       const groups = settled.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
       const maxDepth = Math.max(0, ...groups.map((group) => group.results.length));
-      for (let depth = 0; depth < maxDepth && nextItems.length < MAX_RESULTS; depth += 1) {
+      const counts: Record<FirstRunDiscoveryKind, number> = { manga: 0, novel: 0 };
+      for (let depth = 0; depth < maxDepth; depth += 1) {
         for (const { source, kind, results } of groups) {
           const result = results[depth];
-          if (!result) continue;
+          if (!result || counts[kind] >= MAX_RESULTS_PER_KIND) continue;
           const identity = kind === "manga"
             ? `manga:${source.id}:${result.id}`
             : `novel:${source.id}:${encodeURIComponent(result.path ?? String(result.id))}`;
@@ -227,13 +240,13 @@ export function createFirstRunDiscoveryWorkflow(
             status: result.inLibrary ? "added" : "idle",
             pickedHere: result.inLibrary && pickedHere.has(identity),
           });
-          if (nextItems.length >= MAX_RESULTS) break;
+          counts[kind] += 1;
         }
-        if (nextItems.length >= MAX_RESULTS) break;
       }
       payloads.clear();
       nextPayloads.forEach((value, key) => payloads.set(key, value));
       items = nextItems;
+      trackShelf();
 
       const failures = settled.filter((result): result is PromiseRejectedResult => result.status === "rejected");
       failedSources = [...new Set(settled.flatMap((result, index) => result.status === "rejected" ? [taskSources[index].name] : []))];
@@ -261,6 +274,7 @@ export function createFirstRunDiscoveryWorkflow(
 
   return {
     get items() { return items; },
+    get shelf() { return [...shelf.values()]; },
     get loading() { return loading; },
     get saving() { return pendingAdds.size > 0; },
     get error() { return error; },
