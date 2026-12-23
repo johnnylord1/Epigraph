@@ -2863,16 +2863,24 @@ class Store {
       ...nextCounts,
     };
 
-    let found = false;
-    const nextSnapshot = this.libraryMangaSnapshot.map((entry) => {
-      if (entry.id !== manga.id) return entry;
-      found = true;
-      return nextManga;
-    });
-    if (!found && nextManga.inLibrary) nextSnapshot.push(nextManga);
-    this.libraryMangaSnapshot = nextSnapshot;
+    const prevSnapshot = this.libraryMangaSnapshot;
+    let nextSnapshot = prevSnapshot;
+    if (nextManga.inLibrary) {
+      let found = false;
+      nextSnapshot = prevSnapshot.map((entry) => {
+        if (entry.id !== manga.id) return entry;
+        found = true;
+        return nextManga;
+      });
+      if (!found) nextSnapshot.push(nextManga);
+    } else if (prevSnapshot.some((entry) => entry.id === manga.id)) {
+      nextSnapshot = prevSnapshot.filter((entry) => entry.id !== manga.id);
+    }
+    if (nextSnapshot !== prevSnapshot) {
+      this.libraryMangaSnapshot = nextSnapshot;
+      cache.set(CACHE_KEYS.LIBRARY, nextSnapshot, CACHE_GROUPS.LIBRARY);
+    }
     if (this.activeManga?.id === manga.id) this.activeManga = nextManga;
-    cache.set(CACHE_KEYS.LIBRARY, nextSnapshot, CACHE_GROUPS.LIBRARY);
   }
   setLibraryBootstrap(status: LibraryBootstrapStatus, scopeKey: string | null, trackingSummary: TrackerCompletionTracker[] | null = null) {
     this.libraryBootstrapStatus = status;

@@ -31,4 +31,20 @@ describe("library snapshot writes", () => {
     expect(store.libraryMangaSnapshot).not.toBe(current);
     expect(store.libraryMangaSnapshot[0]?.title).toBe("Renamed");
   });
+
+  test("removes a comic from the library snapshot when inLibrary turns false and ignores browsed comics", () => {
+    const kept = { id: 8, title: "Kept", thumbnailUrl: "", inLibrary: true };
+    const target = { id: 7, title: "Target", thumbnailUrl: "", inLibrary: true };
+    store.setLibraryMangaSnapshot([kept, target]);
+
+    store.syncLibraryMangaFromDetail({ ...target, inLibrary: false });
+    expect(store.libraryMangaSnapshot.map((entry) => entry.id)).toEqual([8]);
+
+    const afterRemoval = store.libraryMangaSnapshot;
+    store.syncLibraryMangaFromDetail({ id: 99, title: "Browsed", thumbnailUrl: "", inLibrary: false });
+    expect(store.libraryMangaSnapshot).toBe(afterRemoval);
+
+    store.syncLibraryMangaFromDetail({ ...target, inLibrary: true });
+    expect(store.libraryMangaSnapshot.map((entry) => entry.id)).toEqual([8, 7]);
+  });
 });

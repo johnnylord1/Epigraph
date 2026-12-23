@@ -235,13 +235,6 @@ fn validate_redirect_url(
     Ok(url)
 }
 
-fn validate_before_public_request(url: &Url, trust: UrlTrust) -> Result<(), String> {
-    if trust == UrlTrust::PublicHttps {
-        resolve_public_host(url)?;
-    }
-    Ok(())
-}
-
 fn allowed_local_roots() -> Vec<PathBuf> {
     [books_data_dir().join("covers"), library_cover_cache_dir()]
         .into_iter()
@@ -578,25 +571,39 @@ fn select_custom_discord_cover_upload_url(
         .find(|value| !value.is_empty())
 }
 
-fn parse_public_https_url(raw: &str, error_prefix: &str) -> Result<Url, String> {
+fn parse_public_https_url_with(
+    raw: &str,
+    error_prefix: &str,
+    mut resolve_host: impl FnMut(&Url) -> Result<(), String>,
+) -> Result<Url, String> {
     let parsed = Url::parse(raw).map_err(|_| format!("{error_prefix} is invalid."))?;
     if parsed.scheme() != "https" {
         return Err(format!("{error_prefix} must be HTTPS."));
     }
-    validate_before_public_request(&parsed, UrlTrust::PublicHttps)?;
+    resolve_host(&parsed)?;
     Ok(parsed)
 }
 
 fn discord_cover_upload_target() -> Result<DiscordCoverUploadTarget, String> {
+    discord_cover_upload_target_with(resolve_public_host)
+}
+
+fn discord_cover_upload_target_with(
+    resolve_host: impl FnMut(&Url) -> Result<(), String>,
+) -> Result<DiscordCoverUploadTarget, String> {
     if let Some(upload_url) = select_custom_discord_cover_upload_url(
         std::env::var(DISCORD_COVER_UPLOAD_URL_ENV).ok(),
         option_env!("EPIGRAPH_DISCORD_COVER_UPLOAD_URL"),
     ) {
-        return parse_public_https_url(&upload_url, "Discord cover upload endpoint")
-            .map(DiscordCoverUploadTarget::JsonEndpoint);
+        return parse_public_https_url_with(
+            &upload_url,
+            "Discord cover upload endpoint",
+            resolve_host,
+        )
+        .map(DiscordCoverUploadTarget::JsonEndpoint);
     }
 
-    parse_public_https_url(UGUU_UPLOAD_URL, "Uguu upload endpoint")
+    parse_public_https_url_with(UGUU_UPLOAD_URL, "Uguu upload endpoint", resolve_host)
         .map(DiscordCoverUploadTarget::Uguu)
 }
 
@@ -628,6 +635,14 @@ fn validate_uguu_response(
     response: UguuUploadResponse,
     now: u64,
 ) -> Result<DiscordCoverResponse, String> {
+    validate_uguu_response_with(response, now, resolve_public_host)
+}
+
+fn validate_uguu_response_with(
+    response: UguuUploadResponse,
+    now: u64,
+    mut resolve_host: impl FnMut(&Url) -> Result<(), String>,
+) -> Result<DiscordCoverResponse, String> {
     if !response.success {
         return Err("Uguu did not accept the optimized cover.".to_string());
     }
@@ -641,7 +656,7 @@ fn validate_uguu_response(
     if parsed.scheme() != "https" {
         return Err("Uguu returned a non-HTTPS cover URL.".to_string());
     }
-    resolve_public_host(&parsed)?;
+    resolve_host(&parsed)?;
 
     Ok(DiscordCoverResponse {
         url: parsed.to_string(),
@@ -872,9 +887,15 @@ mod tests {
 
     #[test]
     fn uses_uguu_when_no_custom_upload_endpoint_is_configured() {
-        let target = discord_cover_upload_target().unwrap();
+        let mut resolved_host = None;
+        let target = discord_cover_upload_target_with(|url| {
+            resolved_host = url.host_str().map(str::to_string);
+            Ok(())
+        })
+        .unwrap();
         let expected = Url::parse(UGUU_UPLOAD_URL).unwrap();
 
+        assert_eq!(resolved_host.as_deref(), Some("uguu.se"));
         assert_eq!(target, DiscordCoverUploadTarget::Uguu(expected));
     }
 
@@ -888,7 +909,8 @@ mod tests {
     #[test]
     fn accepts_uguu_https_response_with_3h_expiration() {
         let now = 2_000;
-        let response = validate_uguu_response(
+        let mut resolved_host = None;
+        let response = validate_uguu_response_with(
             UguuUploadResponse {
                 success: true,
                 files: vec![UguuUploadedFile {
@@ -896,9 +918,14 @@ mod tests {
                 }],
             },
             now,
+            |url| {
+                resolved_host = url.host_str().map(str::to_string);
+                Ok(())
+            },
         )
         .unwrap();
 
+        assert_eq!(resolved_host.as_deref(), Some("n.uguu.se"));
         assert_eq!(response.url, "https://n.uguu.se/epigraph.jpg");
         assert_eq!(response.expires_at, now + UGUU_TTL_MS);
     }

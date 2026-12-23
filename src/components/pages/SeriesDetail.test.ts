@@ -376,6 +376,7 @@ describe("SeriesDetail chapter header", () => {
   test("adding a comic answers on the link itself, and Ctrl Z takes it back", async () => {
     const browsed = { ...MANGA, inLibrary: false };
     store.activeManga = browsed;
+    store.setLibraryMangaSnapshot([]);
     gqlMock.mockImplementation((query: string) => (query === "GET_MANGA" ? Promise.resolve({ manga: browsed }) : answer(query)));
     render(SeriesDetail);
 
@@ -383,16 +384,19 @@ describe("SeriesDetail chapter header", () => {
     expect(await screen.findByRole("button", { name: "In library" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
     expect(gqlMock).toHaveBeenCalledWith("UPDATE_MANGA", { id: 7, inLibrary: true });
+    expect(store.libraryMangaSnapshot.map((entry) => entry.id)).toEqual([7]);
 
     await fireEvent.keyDown(window, { key: "z", ctrlKey: true });
     expect(await screen.findByRole("button", { name: "Add to library" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(gqlMock).toHaveBeenLastCalledWith("UPDATE_MANGA", { id: 7, inLibrary: false });
+    expect(store.libraryMangaSnapshot).toEqual([]);
   });
 
   test("shows that another device removed the work while its page is open", async () => {
     const profile = store.runtimeResolvedLocalProfileId;
     store.runtimeResolvedLocalProfileId = "main";
+    store.setLibraryMangaSnapshot([MANGA]);
     render(SeriesDetail);
     await screen.findByText("Arrival", { selector: ".ch-name" });
     expect(screen.getByRole("button", { name: "In library" })).toBeTruthy();
@@ -401,6 +405,7 @@ describe("SeriesDetail chapter header", () => {
       : answer(query));
     window.dispatchEvent(new CustomEvent("epigraph-comic-library-reconciled", { detail: { localProfileId: "main", landedWorks: [7] } }));
     expect(await screen.findByRole("button", { name: "Add to library" })).toBeTruthy();
+    expect(store.libraryMangaSnapshot).toEqual([]);
     store.runtimeResolvedLocalProfileId = profile;
   });
 

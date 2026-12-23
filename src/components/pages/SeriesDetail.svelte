@@ -716,12 +716,14 @@
     } finally {
       togglingLibrary = false;
     }
+    const updated = { ...work, inLibrary: next };
     const entry = mangaStore.get(work.id);
     if (entry) mangaStore.set(work.id, { ...entry, data: { ...entry.data, inLibrary: next } });
+    syncLibraryMangaFromDetail(updated, manga?.id === work.id && chapters.length > 0 ? chapters : undefined);
     cache.clear(CACHE_KEYS.LIBRARY);
     // The page may have moved to another work meanwhile.
     if (manga?.id !== work.id) return false;
-    manga = { ...manga, inLibrary: next };
+    manga = updated;
     return true;
   }
 
@@ -731,9 +733,11 @@
     const { manga: read } = await gql<{ manga: Manga }>(GET_MANGA, { id });
     // An answer older than an edit made here meanwhile would undo it on the page.
     if (togglingLibrary || manga?.id !== id || manga.inLibrary !== before || read.inLibrary === before) return;
+    const updated = { ...manga, inLibrary: read.inLibrary };
     const entry = mangaStore.get(id);
     if (entry) mangaStore.set(id, { ...entry, data: { ...entry.data, inLibrary: read.inLibrary } });
-    manga = { ...manga, inLibrary: read.inLibrary };
+    syncLibraryMangaFromDetail(updated, chapters.length > 0 ? chapters : undefined);
+    manga = updated;
   }
 
   async function reloadChapters(id: number) {
