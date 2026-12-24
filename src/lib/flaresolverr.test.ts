@@ -265,6 +265,12 @@ describe("built-in Cloudflare solver endpoint", () => {
     expect(isBuiltinCloudflareSolverUrl(undefined)).toBe(false);
   });
 
+  it("keeps the token path that the built-in solver answers behind", () => {
+    const endpoint = `http://127.0.0.1:51234/epigraph-cf-${"a".repeat(32)}`;
+    expect(normalizedFlareSolverrEndpoint(endpoint)).toBe(`${endpoint}/v1`);
+    expect(normalizedFlareSolverrEndpoint(`${endpoint}/`)).toBe(`${endpoint}/v1`);
+  });
+
   it("never replaces a FlareSolverr the user configured", async () => {
     const { enableBuiltinCloudflareSolver } = await import("./flaresolverr");
     vi.clearAllMocks();

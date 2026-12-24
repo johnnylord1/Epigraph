@@ -2,6 +2,7 @@ import { translate } from "./i18n/runtime";
 import { invoke } from "./bridge";
 import { fetch as tauriFetch } from "./bridge";
 
+import { flareSolverrEndpoint, isBuiltinCloudflareSolverUrl } from "./flaresolverrEndpoint";
 import { SET_FLARESOLVERR } from "./queries";
 import { gql } from "./client";
 import { isConfirmedAntibotChallengeMessage, sourceAccessErrorMessage } from "./sourceAccess";
@@ -21,9 +22,10 @@ let localStart: Promise<void> | null = null;
 let startRelay: (() => Promise<unknown>) | null = null;
 let dockerStart: Promise<void> | null = null;
 
+export { isBuiltinCloudflareSolverUrl };
+
 export function normalizedFlareSolverrEndpoint(rawUrl = store.settings.flareSolverrUrl || "http://localhost:8191") {
-  const url = new URL(rawUrl.trim() || "http://localhost:8191");
-  return `${url.origin}/v1`;
+  return flareSolverrEndpoint(rawUrl);
 }
 
 export async function testFlareSolverrEndpoint(
@@ -163,17 +165,6 @@ export function startDockerFlareSolverrAndEnable(configPatch: FlareSolverrConfig
     configPatch,
   ).finally(() => { dockerStart = null; });
   return dockerStart;
-}
-
-const BUILTIN_SOLVER_PATH = /^\/epigraph-cf-[0-9a-f]{32}\/?$/;
-
-export function isBuiltinCloudflareSolverUrl(rawUrl: string | null | undefined): boolean {
-  try {
-    const url = new URL((rawUrl ?? "").trim());
-    return url.hostname === "127.0.0.1" && BUILTIN_SOLVER_PATH.test(url.pathname);
-  } catch {
-    return false;
-  }
 }
 
 /**

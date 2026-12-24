@@ -1,9 +1,11 @@
 import { fetch as tauriFetch } from "../bridge";
 import * as cheerio from "cheerio";
+import dayjs from "dayjs";
 import { Parser } from "htmlparser2";
 import { gcm } from "@noble/ciphers/aes.js";
 import { bytesToUtf8, utf8ToBytes } from "@noble/ciphers/utils.js";
 import { parse as parseProto } from "protobufjs";
+import { flareSolverrEndpoint, isBuiltinCloudflareSolverUrl } from "../flaresolverrEndpoint";
 import { isSourceChallengeMessage } from "../sourceAccess";
 
 export interface NovelPluginSmokeInput {
@@ -421,11 +423,6 @@ function readRuntimeFlareSolverrSettings(): RuntimeFlareSolverrSettings {
   }
 }
 
-function flareSolverrEndpoint(rawUrl: string): string {
-  const parsed = new URL(rawUrl || "http://localhost:8191");
-  return `${parsed.origin}/v1`;
-}
-
 function responseHeadersContainChallenge(headers: Headers | undefined): boolean {
   if (!headers || typeof headers.entries !== "function") return false;
   for (const [key, value] of headers.entries()) {
@@ -468,6 +465,30 @@ function normalizeFlareSolverrHeaders(headers: unknown): Headers {
   return normalized;
 }
 
+/**
+ * The built-in solver normally returns only cookies, for Suwayomi to repeat the request itself.
+ * Cloudflare refuses those cookies from this runtime's HTTP client, so the solver page makes the
+ * request and hands back what the site answered.
+ */
+function builtinSolverPageRequest(init: NovelRuntimeFetchInit | undefined) {
+  const headers: Record<string, string> = {};
+  new Headers(init?.headers ?? {}).forEach((value, key) => {
+    headers[key] = value;
+  });
+  let body: string | undefined;
+  if (typeof init?.body === "string") {
+    body = init.body;
+  } else if (init?.body instanceof URLSearchParams || init?.body instanceof FormData) {
+    const fields = new URLSearchParams();
+    init.body.forEach((value: FormDataEntryValue, key: string) => {
+      if (typeof value === "string") fields.append(key, value);
+    });
+    body = fields.toString();
+    headers["content-type"] = "application/x-www-form-urlencoded;charset=UTF-8";
+  }
+  return { method: (init?.method ?? "GET").toUpperCase(), headers, body };
+}
+
 async function requestViaFlareSolverr(
   url: string,
   init: NovelRuntimeFetchInit | undefined,
@@ -483,6 +504,7 @@ async function requestViaFlareSolverr(
       session: settings.sessionName,
       session_ttl_minutes: settings.sessionTtlMinutes,
       headers: normalizeFetchHeaders(init?.headers),
+      ...(isBuiltinCloudflareSolverUrl(settings.url) ? { epigraphPage: builtinSolverPageRequest(init) } : {}),
     }),
   });
 
@@ -646,28 +668,8 @@ function createStorageShim(input: NovelPluginSmokeInput): NovelRuntimeStorageSha
   };
 }
 
-function createDayJsShim() {
-  const createValue = (input?: unknown) => ({
-    subtract() {
-      return createValue(input);
-    },
-    format() {
-      return typeof input === "string" ? input : "1970-01-01";
-    },
-  });
-
-  const dayJs = ((input?: unknown) => createValue(input)) as ((input?: unknown) => ReturnType<typeof createValue>) & {
-    extend: (...args: unknown[]) => void;
-    locale: (...args: unknown[]) => void;
-  };
-
-  dayJs.extend = () => {};
-  dayJs.locale = () => {};
-  return dayJs;
-}
-
 function unsupportedModule(moduleId: string): never {
-  throw new Error(`LNReader smoke runtime does not expose module ${moduleId}.`);
+  throw new Error(`Epigraph does not provide the module ${moduleId}.`);
 }
 
 function normalizeCharsetLabel(value: string | null | undefined): string | null {
@@ -938,7 +940,7 @@ function createRequireShim(storageShim: NovelRuntimeStorageShape) {
   const modules = new Map<string, unknown>([
     ["htmlparser2", { Parser }],
     ["cheerio", { ...cheerio, default: cheerio }],
-    ["dayjs", createDayJsShim()],
+    ["dayjs", dayjs],
     ["urlencode", {
       encode: encodeURIComponent,
       decode: decodeURIComponent,
@@ -968,7 +970,10 @@ function createRequireShim(storageShim: NovelRuntimeStorageShape) {
     }],
   ]);
 
-  return (moduleId: string) => modules.get(moduleId) ?? unsupportedModule(moduleId);
+  // Newer plugins carry their own copy and ask for the app's first: require("@libs/pluginError") || copy.
+  modules.set("@libs/pluginError", null);
+
+  return (moduleId: string) => (modules.has(moduleId) ? modules.get(moduleId) : unsupportedModule(moduleId));
 }
 
 function resolveNovelPluginContractKind(plugin: NovelPluginLike): NovelPluginContractKind {
@@ -1102,7 +1107,7 @@ export function loadNovelPluginBoundary(input: NovelPluginSmokeInput): LoadedNov
     return evaluatePluginSource(input);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown LNReader plugin load failure.";
-    throw new Error(`Plugin ${input.pluginId} could not be loaded in the smoke runtime: ${message}`);
+    throw new Error(`Plugin ${input.pluginId} could not be loaded: ${message}`);
   }
 }
 

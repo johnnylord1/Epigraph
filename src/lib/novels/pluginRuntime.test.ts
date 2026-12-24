@@ -810,7 +810,20 @@ exports.default = new ConstantsPlugin();
       pluginId: "constants.plugin",
       artifactUrl: "https://example.com/constants.js",
       pluginSource: pluginSource("@/types/not-a-module"),
-    })).toThrow(/does not expose module @\/types\/not-a-module/);
+    })).toThrow(/does not provide the module @\/types\/not-a-module/);
+  });
+
+  it("loads plugins that fall back to their own @libs/pluginError and that write dates with dayjs", () => {
+    const source = (id: string, body: string) => ({ pluginId: id, artifactUrl: `https://example.test/${id}.js`, pluginSource: `${body}
+      exports.default = { id: "${id}", name: "Fixture", site: "https://example.test", version: "1.0.0", description };` });
+    expect(loadNovelPluginBoundary(source("own-error", `
+      const own = { PluginError: { NotFound: "own-copy" } };
+      const lib = require("@libs/pluginError") || own;
+      const description = lib.PluginError.NotFound;`)).plugin).toMatchObject({ description: "own-copy" });
+    expect(loadNovelPluginBoundary(source("dates", `
+      const dayjs = require("dayjs");
+      const description = dayjs("2026-12-24T12:00:00Z").subtract(1, "day").toISOString();`)).plugin)
+      .toMatchObject({ description: "2026-12-23T12:00:00.000Z" });
   });
 
   it("uses FlareSolverr for LNReader source challenge responses when enabled", async () => {
@@ -895,5 +908,47 @@ exports.default = new HotNovelPubLikePlugin();
     expect(tauriFetchMock).toHaveBeenCalledWith("http://localhost:8191/v1", expect.objectContaining({
       method: "POST",
     }));
+  });
+
+  it("has the built-in solver's page make the request a challenged plugin wanted", async () => {
+    const endpoint = `http://127.0.0.1:51234/epigraph-cf-${"a".repeat(32)}`;
+    tauriFetchMock.mockReset();
+    vi.stubGlobal("localStorage", {
+      getItem: vi.fn(() => JSON.stringify({ settings: { flareSolverrEnabled: true, flareSolverrUrl: endpoint } })),
+    });
+    tauriFetchMock
+      .mockResolvedValueOnce(new Response("<title>Just a moment...</title>", { status: 403, headers: { server: "cloudflare" } }))
+      .mockResolvedValueOnce(Response.json({
+        status: "ok",
+        solution: { status: 200, response: "<h1>Recovered</h1>", headers: { "content-type": "text/html" } },
+      }));
+
+    const details = await readNovelPluginDetails({
+      pluginId: "builtin-solver",
+      artifactUrl: "https://example.com/builtin-solver.js",
+      pluginSource: `
+const { fetchApi } = require("@libs/fetch");
+class Plugin {
+  constructor() { this.id = "builtin-solver"; this.name = "Builtin"; }
+  async parseNovel(path) {
+    const form = new FormData();
+    form.append("id", "7");
+    const page = await fetchApi("https://novel.example/" + path, { method: "POST", body: form, headers: { "X-Requested-With": "XMLHttpRequest" } });
+    return { path, name: (await page.text()).replace(/<[^>]+>/g, ""), chapters: [] };
+  }
+}
+exports.default = new Plugin();
+`,
+      novelPath: "work",
+    });
+
+    expect(details.name).toBe("Recovered");
+    const [url, init] = tauriFetchMock.mock.calls[1] as [string, { body: string }];
+    expect(url).toBe(`${endpoint}/v1`);
+    expect(JSON.parse(init.body).epigraphPage).toEqual({
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded;charset=UTF-8", "x-requested-with": "XMLHttpRequest" },
+      body: "id=7",
+    });
   });
 });

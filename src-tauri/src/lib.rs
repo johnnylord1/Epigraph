@@ -4215,11 +4215,15 @@ fn measure_download_storage(path: &std::path::Path) -> (u64, Vec<DownloadedWorkU
         if !entry.file_type().is_file() {
             continue;
         }
+        let Ok(relative) = entry.path().strip_prefix(path) else { continue };
+        // Suwayomi keeps the covers of library works here; they are not downloaded chapters.
+        if relative.starts_with("thumbnails") {
+            continue;
+        }
         let Ok(metadata) = entry.metadata() else { continue };
         let bytes = metadata.len();
         total = total.saturating_add(bytes);
 
-        let Ok(relative) = entry.path().strip_prefix(path) else { continue };
         let mut names = relative.iter();
         let (Some("mangas"), Some(source), Some(title), Some(chapter)) = (
             names.next().and_then(|name| name.to_str()),
@@ -4259,6 +4263,7 @@ fn ranks_downloaded_works_by_bytes_and_counts_chapters_once() {
         ("mangas/Source/First/Chapter 2.cbz", 20),
         ("mangas/Source/Second/Chapter 1.cbz", 30),
         ("cache/outside.bin", 11),
+        ("thumbnails/7.jpg", 500),
     ] {
         let file = root.join(name);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -6500,6 +6505,10 @@ fn read_book_library_state(profile_id: Option<String>) -> Result<Option<String>,
     })
 }
 
+/// Sync wrote the library after the frontend read it, so nothing was saved. The frontend reads the
+/// new file, puts its edits on top and saves again (`src/lib/library/localEdits.ts`).
+const LIBRARY_STATE_STALE: &str = "LIBRARY_STATE_STALE";
+
 #[tauri::command]
 fn write_book_library_state(
     contents: String,
@@ -6511,7 +6520,7 @@ fn write_book_library_state(
     let location = library_sqlite::database_path(&path)
         .to_string_lossy()
         .into_owned();
-    let (location, write) =
+    let (previous_contents, contents) =
         crate::v4_desktop_sync::with_library_state_lock(profile_id.as_deref(), "books", || {
             let previous_contents = library_sqlite::load(&path)?;
             if crate::v4_desktop_sync::frontend_write_is_stale_for_revision(
@@ -6519,7 +6528,7 @@ fn write_book_library_state(
                 "books",
                 expected_revision,
             ) {
-                return Ok((location.clone(), None));
+                return Err(LIBRARY_STATE_STALE.into());
             }
             let contents = crate::v4_desktop_sync::reconcile_frontend_book_write(
                 profile_id.as_deref(),
@@ -6533,31 +6542,29 @@ fn write_book_library_state(
                 previous_contents.as_deref(),
                 &contents,
             )?;
-            Ok((location.clone(), Some((previous_contents, contents))))
+            Ok((previous_contents, contents))
         })?;
     let notify_legacy = book_library_write_notifies_replication(profile_id.as_deref());
     let notify_profile_id = profile_id.clone();
-    if let Some((previous_contents, contents)) = write {
-        tauri::async_runtime::spawn(async move {
-            if crate::v4_desktop_sync::is_profile_active(notify_profile_id.as_deref()).await {
-                if let Err(error) = crate::v4_desktop_sync::fill_missing_book_cover_metadata(
-                    &app,
-                    notify_profile_id.as_deref(),
-                )
-                .await
-                {
-                    eprintln!("V4 book cover fingerprint failed: {error}");
-                }
-            } else if notify_legacy {
-                if let Err(error) =
-                    syncd_replication::notify_book_state_written(&app, previous_contents, &contents)
-                        .await
-                {
-                    eprintln!("syncd replication book notify failed: {error}");
-                }
+    tauri::async_runtime::spawn(async move {
+        if crate::v4_desktop_sync::is_profile_active(notify_profile_id.as_deref()).await {
+            if let Err(error) = crate::v4_desktop_sync::fill_missing_book_cover_metadata(
+                &app,
+                notify_profile_id.as_deref(),
+            )
+            .await
+            {
+                eprintln!("V4 book cover fingerprint failed: {error}");
             }
-        });
-    }
+        } else if notify_legacy {
+            if let Err(error) =
+                syncd_replication::notify_book_state_written(&app, previous_contents, &contents)
+                    .await
+            {
+                eprintln!("syncd replication book notify failed: {error}");
+            }
+        }
+    });
     Ok(location)
 }
 
@@ -6630,7 +6637,7 @@ fn write_novel_library_state(
                 "novels",
                 expected_revision,
             ) {
-                return Ok(location.clone());
+                return Err(LIBRARY_STATE_STALE.into());
             }
             let contents = crate::v4_desktop_sync::reconcile_frontend_novel_write(
                 profile_id.as_deref(),

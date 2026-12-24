@@ -5,6 +5,10 @@
 //! off-screen WebView2 window (same engine and user agent as the main window) and hands the
 //! resulting cookies back. The endpoint listens on loopback only, on an ephemeral port, behind a
 //! random path token, and the solver window gets no capability, so it can run no app command.
+//!
+//! Novel plugins cannot reuse the cookies: Cloudflare also checks the client that sends them. For
+//! those (`epigraphPage` in the request) the solved page makes the request itself and the answer
+//! carries the site's response, as FlareSolverr's does.
 
 use std::{
     sync::{
@@ -39,6 +43,11 @@ const CANCELLED_COOLDOWN: Duration = Duration::from_secs(30 * 60);
 const TIMEOUT_COOLDOWN: Duration = Duration::from_secs(10 * 60);
 const _: () = assert!(BLOCKED_COOLDOWN.as_secs() > CANCELLED_COOLDOWN.as_secs());
 const _: () = assert!(CANCELLED_COOLDOWN.as_secs() >= TIMEOUT_COOLDOWN.as_secs());
+/// How long the solved page may keep retrying a request while its last redirect settles.
+const PAGE_REQUEST_LIMIT: Duration = Duration::from_secs(25);
+const MAX_PAGE_REQUEST_BODY: usize = 1024 * 1024;
+/// Request headers a page may set that plugins rely on; the browser owns the rest.
+const PAGE_REQUEST_HEADERS: [&str; 3] = ["accept", "content-type", "x-requested-with"];
 /// Title the page script sets on a Cloudflare block page, which no waiting can clear.
 const BLOCKED_TITLE: &str = "epigraph:cloudflare-blocked";
 /// Navigation target of the close button; the window never loads it.
@@ -150,9 +159,13 @@ async fn handle(
                 .and_then(Value::as_u64)
                 .unwrap_or(DEFAULT_TIMEOUT_MS)
                 .clamp(5_000, MAX_TIMEOUT_MS);
-            match body.get("url").and_then(Value::as_str) {
-                Some(url) => solver.solve(url, Duration::from_millis(timeout)).await.map(|solution| json!({ "solution": solution })),
-                None => Err("Request parameter 'url' is mandatory".to_string()),
+            match (body.get("url").and_then(Value::as_str), body.get("epigraphPage").map(PageRequest::parse).transpose()) {
+                (_, Err(error)) => Err(error),
+                (None, _) => Err("Request parameter 'url' is mandatory".to_string()),
+                (Some(url), Ok(page)) => solver
+                    .solve(url, page, Duration::from_millis(timeout))
+                    .await
+                    .map(|solution| json!({ "solution": solution })),
             }
         }
         other => Err(format!("Request parameter 'cmd' = '{other}' is invalid.")),
@@ -169,11 +182,96 @@ async fn handle(
     (status, Json(payload))
 }
 
+/// A request the solved page makes on behalf of a novel plugin.
+#[derive(Debug)]
+struct PageRequest {
+    method: &'static str,
+    headers: serde_json::Map<String, Value>,
+    body: Option<String>,
+}
+
+impl PageRequest {
+    fn parse(value: &Value) -> Result<Self, String> {
+        let method = match value.get("method").and_then(Value::as_str).unwrap_or("GET") {
+            "GET" => "GET",
+            "POST" => "POST",
+            other => return Err(format!("the solver page cannot send a {other} request")),
+        };
+        let headers = value
+            .get("headers")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter(|(name, value)| value.is_string() && PAGE_REQUEST_HEADERS.contains(&name.to_ascii_lowercase().as_str()))
+            .map(|(name, value)| (name.to_ascii_lowercase(), value.clone()))
+            .collect();
+        let body = value.get("body").and_then(Value::as_str).filter(|_| method == "POST").map(str::to_owned);
+        if body.as_ref().is_some_and(|body| body.len() > MAX_PAGE_REQUEST_BODY) {
+            return Err("the request body is too large for the solver page".into());
+        }
+        Ok(Self { method, headers, body })
+    }
+
+    /// Runs in the solved page. A page whose own policy or a redirect to another host refuses the
+    /// request still has the document the browser loaded, which answers a plain GET.
+    fn script(&self, url: &url::Url) -> String {
+        let init = json!({ "method": self.method, "headers": self.headers, "body": self.body });
+        format!(
+            r#"(async () => {{
+  const url = {url};
+  const init = {init};
+  if (init.body === null) delete init.body;
+  try {{
+    const response = await fetch(url, {{ ...init, credentials: "include", signal: AbortSignal.timeout(15000) }});
+    return JSON.stringify({{
+      status: response.status, url: response.url, type: response.headers.get("content-type") || "",
+      challenge: response.headers.get("cf-mitigated") === "challenge", body: await response.text(),
+    }});
+  }} catch (error) {{
+    if (init.method !== "GET" || document.readyState === "loading") throw error;
+    return JSON.stringify({{ status: 200, url: location.href, type: "text/html", challenge: false, body: document.documentElement.outerHTML }});
+  }}
+}})()"#,
+            url = json!(url.as_str()),
+        )
+    }
+}
+
+/// What the site answered to a [`PageRequest`].
+#[derive(Debug, serde::Deserialize)]
+struct PageResponse {
+    status: u16,
+    url: String,
+    #[serde(rename = "type")]
+    content_type: String,
+    challenge: bool,
+    body: String,
+}
+
+/// Reads `Runtime.evaluate`'s answer.
+fn read_page_response(result: &str) -> Result<PageResponse, String> {
+    let result: Value = serde_json::from_str(result).map_err(|e| e.to_string())?;
+    if let Some(details) = result.get("exceptionDetails") {
+        let reason = details.pointer("/exception/description").and_then(Value::as_str).unwrap_or("script error");
+        return Err(format!("the solver page could not send the request: {}", reason.lines().next().unwrap_or_default()));
+    }
+    let text = result.pointer("/result/value").and_then(Value::as_str).ok_or("the solver page returned nothing")?;
+    let response: PageResponse = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if response.challenge {
+        return Err("Cloudflare challenged the request again".into());
+    }
+    Ok(response)
+}
+
 impl Solver {
-    async fn solve(&self, raw_url: &str, timeout: Duration) -> Result<Value, String> {
+    async fn solve(&self, raw_url: &str, page: Option<PageRequest>, timeout: Duration) -> Result<Value, String> {
         let url = url::Url::parse(raw_url).map_err(|e| e.to_string())?;
         if !matches!(url.scheme(), "http" | "https") {
             return Err("only http(s) URLs can be solved".into());
+        }
+        // The page's answer goes back to plugin code, so it must not reach this computer's network.
+        if page.is_some() && !crate::reader_comments_webview::public_https(&url) {
+            return Err("only public https pages can be read".into());
         }
         let user_agent = USER_AGENT
             .lock()
@@ -193,7 +291,12 @@ impl Solver {
         let loaded = Arc::new(AtomicBool::new(false));
         let cancelled = Arc::new(AtomicBool::new(false));
         let title = Arc::new(Mutex::new(String::new()));
-        self.open_window(url.clone(), loaded.clone(), cancelled.clone(), title.clone()).await?;
+        // An address that only answers POST is reached from the site's own front page.
+        let start = match &page {
+            Some(page) if page.method == "POST" => url.join("/").map_err(|e| e.to_string())?,
+            _ => url.clone(),
+        };
+        self.open_window(start, loaded.clone(), cancelled.clone(), title.clone()).await?;
         // The cookie store is shared with earlier solves; a clearance that is already present
         // predates this request and only counts once the page itself proves it valid.
         let before = match self.cookies(&url).await {
@@ -241,13 +344,57 @@ impl Solver {
                 break Err(format!("Cloudflare challenge was not solved within {}s", timeout.as_secs()));
             }
         };
+        let answer = match (&outcome, &page) {
+            (Ok(_), Some(page)) => Some(self.request_from_page(&page.script(&url)).await),
+            _ => None,
+        };
         self.close_window();
         // Host only: the path and query can carry tokens.
         match &outcome {
-            Ok(_) => eprintln!("[cloudflare-solver] {host}: solved"),
+            Ok(_) => match &answer {
+                Some(Err(message)) => eprintln!("[cloudflare-solver] {host}: solved, but {message}"),
+                _ => eprintln!("[cloudflare-solver] {host}: solved"),
+            },
             Err(message) => eprintln!("[cloudflare-solver] {host}: {message}"),
         }
-        Ok(solution(&url, &outcome?, &user_agent))
+        Ok(solution(&url, &outcome?, &user_agent, answer.transpose()?))
+    }
+
+    /// The challenge's last redirect can replace the page while the script runs, so an interrupted
+    /// attempt is repeated on the page that follows.
+    async fn request_from_page(&self, script: &str) -> Result<PageResponse, String> {
+        let deadline = Instant::now() + PAGE_REQUEST_LIMIT;
+        loop {
+            let failure = match self.evaluate(script).await.and_then(|result| read_page_response(&result)) {
+                Ok(response) => return Ok(response),
+                Err(message) => message,
+            };
+            if Instant::now() >= deadline {
+                return Err(failure);
+            }
+            tokio::time::sleep(POLL_INTERVAL * 2).await;
+        }
+    }
+
+    async fn evaluate(&self, script: &str) -> Result<String, String> {
+        let window = self.app.get_webview_window(WINDOW_LABEL).ok_or("the solver window closed")?;
+        let (reply, response) = tokio::sync::oneshot::channel();
+        let parameters = json!({ "expression": script, "awaitPromise": true, "returnByValue": true }).to_string();
+        window
+            .with_webview(move |webview| {
+                #[cfg(windows)]
+                webview2_script::evaluate(webview.controller(), &parameters, reply);
+                #[cfg(not(windows))]
+                {
+                    let _ = (webview, parameters);
+                    let _ = reply.send(Err("reading the page is only implemented for WebView2".into()));
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        tokio::time::timeout(Duration::from_secs(20), response)
+            .await
+            .map_err(|_| "reading the solved page timed out".to_string())?
+            .map_err(|_| "reading the solved page failed".to_string())?
     }
 
     async fn open_window(
@@ -353,6 +500,26 @@ struct SolverCookie {
 }
 
 #[cfg(windows)]
+mod webview2_script {
+    use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, Microsoft::Web::WebView2::Win32::*};
+    use windows::core::{h, HSTRING};
+
+    type Reply = tokio::sync::oneshot::Sender<Result<String, String>>;
+
+    /// Runs on the UI thread. Unlike `ExecuteScript`, the DevTools call waits for the promise.
+    pub(super) fn evaluate(controller: ICoreWebView2Controller, parameters: &str, reply: Reply) {
+        let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |status, result| {
+            let _ = reply.send(status.map(|()| result).map_err(|e| e.to_string()));
+            Ok(())
+        }));
+        let parameters = HSTRING::from(parameters);
+        let _ = (|| unsafe {
+            controller.CoreWebView2()?.CallDevToolsProtocolMethod(h!("Runtime.evaluate"), &parameters, &handler)
+        })();
+    }
+}
+
+#[cfg(windows)]
 mod webview2_cookies {
     use super::SolverCookie;
     use webview2_com::{take_pwstr, GetCookiesCompletedHandler, Microsoft::Web::WebView2::Win32::*};
@@ -426,7 +593,7 @@ mod webview2_cookies {
     }
 }
 
-fn solution(url: &url::Url, cookies: &[SolverCookie], user_agent: &str) -> Value {
+fn solution(url: &url::Url, cookies: &[SolverCookie], user_agent: &str, page: Option<PageResponse>) -> Value {
     let cookies: Vec<Value> = cookies
         .iter()
         .map(|cookie| {
@@ -444,14 +611,21 @@ fn solution(url: &url::Url, cookies: &[SolverCookie], user_agent: &str) -> Value
             })
         })
         .collect();
-    json!({
+    let mut solution = json!({
         "url": url.as_str(),
         "status": 200,
         "headers": {},
         "response": "",
         "cookies": cookies,
         "userAgent": user_agent,
-    })
+    });
+    if let Some(page) = page {
+        solution["url"] = json!(page.url);
+        solution["status"] = json!(page.status);
+        solution["headers"] = json!({ "content-type": page.content_type });
+        solution["response"] = json!(page.body);
+    }
+    solution
 }
 
 /// A spot left of every monitor, far enough that no part of the window or its shadow shows.
@@ -526,6 +700,51 @@ mod tests {
         assert!(!recently_given_up(""));
         give_up("expired.example", Duration::ZERO);
         assert!(!recently_given_up("expired.example"));
+    }
+
+    #[test]
+    fn a_page_request_keeps_only_what_a_page_may_send() {
+        let request = PageRequest::parse(&json!({
+            "method": "POST",
+            "headers": { "Content-Type": "application/x-www-form-urlencoded", "Cookie": "a=b", "User-Agent": "x" },
+            "body": "action=manga_get_chapters",
+        }))
+        .unwrap();
+        assert_eq!(request.headers.keys().collect::<Vec<_>>(), ["content-type"]);
+        assert_eq!(request.body.as_deref(), Some("action=manga_get_chapters"));
+        assert!(PageRequest::parse(&json!({ "body": "ignored" })).unwrap().body.is_none());
+        assert!(PageRequest::parse(&json!({ "method": "DELETE" })).is_err());
+        assert!(PageRequest::parse(&json!({ "method": "POST", "body": "a".repeat(MAX_PAGE_REQUEST_BODY + 1) })).is_err());
+    }
+
+    #[test]
+    fn a_page_script_quotes_the_address_and_body() {
+        let url = url::Url::parse("https://novel.example/a?q=%22);alert(1)//").unwrap();
+        let request = PageRequest::parse(&json!({ "method": "POST", "body": "\"</script>" })).unwrap();
+        let script = request.script(&url);
+        assert!(script.contains(&json!(url.as_str()).to_string()));
+        assert!(script.contains(r#""body":"\"</script>""#));
+    }
+
+    #[test]
+    fn the_answer_carries_what_the_site_returned() {
+        let url = url::Url::parse("https://novel.example/fiction/1").unwrap();
+        let answer = json!({ "status": 404, "url": "https://novel.example/fiction/1/x", "type": "text/html", "challenge": false, "body": "<p>gone</p>" });
+        let page = read_page_response(&json!({ "result": { "type": "string", "value": answer.to_string() } }).to_string()).unwrap();
+        let with_page = solution(&url, &[], "UA", Some(page));
+        assert_eq!(with_page["status"], 404);
+        assert_eq!(with_page["response"], "<p>gone</p>");
+        assert_eq!(with_page["headers"]["content-type"], "text/html");
+        // Suwayomi repeats the request itself and must keep getting an empty page.
+        assert_eq!(solution(&url, &[], "UA", None)["response"], "");
+    }
+
+    #[test]
+    fn a_page_that_failed_or_met_another_challenge_is_an_error() {
+        let failed = json!({ "result": {}, "exceptionDetails": { "exception": { "description": "TypeError: Failed to fetch\n at x" } } });
+        assert!(read_page_response(&failed.to_string()).unwrap_err().ends_with("TypeError: Failed to fetch"));
+        let answer = json!({ "status": 403, "url": "", "type": "", "challenge": true, "body": "" }).to_string();
+        assert!(read_page_response(&json!({ "result": { "value": answer } }).to_string()).is_err());
     }
 
     #[test]
