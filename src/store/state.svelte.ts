@@ -1967,6 +1967,8 @@ class Store {
   activeManga:       Manga | null     = $state(null);
   activeBookId:      string | null    = $state(null);
   activeBookReaderId:string | null    = $state(null);
+  /** Where the open book reader is, which can be behind the furthest place its progress keeps. */
+  bookReaderPlace:   BookProgress | null = $state.raw(null);
   activeNovelDetail: ActiveNovelDetailState | null = $state(null);
   activeNovelReader: ActiveNovelReaderState | null = $state(null);
   previewManga:      Manga | null     = $state(null);
@@ -2279,7 +2281,8 @@ class Store {
     this.readerSessionId  += 1;   // signals Home to refresh
   }
 
-  openBookReader(bookId: string) {
+  openBookReader(bookId: string, place: BookProgress | null = null) {
+    this.bookReaderPlace = place;
     this.activeManga = null;
     this.activeBookId = bookId;
     this.activeBookReaderId = bookId;
@@ -2293,6 +2296,7 @@ class Store {
 
   closeBookReader() {
     this.activeBookReaderId = null;
+    this.bookReaderPlace = null;
     this.readerSessionId   += 1;
   }
 
@@ -2586,7 +2590,7 @@ class Store {
       this.bookProgress = [...this.bookProgress, normalizeBookProgress(next)];
     }
 
-  /** An explicit jump (e.g. picking a chapter) replaces the position instead of merging by precision. */
+  /** An explicit choice (a chapter further on, marking the book unread) replaces the position instead of merging. */
   replaceBookProgress(next: BookProgress) {
     const normalized = normalizeBookProgress(next);
     const idx = this.bookProgress.findIndex(progress => progress.bookId === next.bookId);
@@ -3526,7 +3530,7 @@ export function setSearchQuery(next: string)                              { stor
 export function setActiveManga(next: Manga | null)                       { store.setActiveManga(next); }
 export function openMangaDetail(next: Manga, options?: { linkPicker?: boolean }) { store.openMangaDetail(next, options); }
 export function setActiveBookId(next: string | null)                     { store.setActiveBookId(next); }
-export function openBookReader(bookId: string)                           { store.openBookReader(bookId); }
+export function openBookReader(bookId: string, place: BookProgress | null = null) { store.openBookReader(bookId, place); }
 export function closeBookReader()                                        { store.closeBookReader(); }
 export function setActiveNovelDetail(next: ActiveNovelDetailState | null) { store.setActiveNovelDetail(next); }
 export function setActiveNovelReader(next: ActiveNovelReaderState | null) { store.setActiveNovelReader(next); }

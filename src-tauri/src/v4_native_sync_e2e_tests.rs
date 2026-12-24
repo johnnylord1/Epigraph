@@ -179,10 +179,15 @@ impl PhoneBook {
             .and_then(Value::as_i64)
             .filter(|ms| *ms > 0)
             .unwrap_or(0);
-        // ON CONFLICT ... WHERE excluded.updated_at >= local_book_progress.updated_at
-        if last_read >= self.updated_at {
+        // The furthest position wins, then the later read; a mark as unread made after the last read here wins over both.
+        let progression = record.payload["progressPercent"].as_f64().unwrap_or(0.0);
+        let reset_at = record.payload["explicitResetHlc"]["tsMs"].as_i64();
+        if reset_at.is_some_and(|at| self.updated_at <= at)
+            || progression > self.progression
+            || (progression == self.progression && last_read >= self.updated_at)
+        {
             self.locator = record.payload["locator"].clone();
-            self.progression = record.payload["progressPercent"].as_f64().unwrap_or(0.0);
+            self.progression = progression;
             self.updated_at = last_read;
         }
     }
@@ -367,7 +372,7 @@ async fn book_positions_sync_both_ways_through_core_restart_and_outbox_replay() 
     );
 
     // 6. A stale phone position (read before the desktop's) arrives late with a newer clock,
-    //    like an outbox flushed after a reconnect. The newer reading must stay.
+    //    like an outbox flushed after a reconnect. The furthest position must stay.
     let mut stale = PhoneBook::default();
     stale.read(
         json!({"type":"epub","entityId":"phone-epub-1","cfi":phone_readium,"href":"OEBPS/Text/c2.xhtml","progression":0.45}),
@@ -401,14 +406,12 @@ async fn book_positions_sync_both_ways_through_core_restart_and_outbox_replay() 
         "stale reading won on the phone"
     );
 
-    // 7. The phone goes back to an earlier chapter later: the most recent reading wins
-    //    even though it is earlier in the book.
+    // 7. A phone from before this rule goes back to an earlier chapter later. The furthest
+    //    position stays, and only the time of the last read moves.
+    let furthest = phone_epub.locator["cfi"].clone();
     let back_readium = r#"{"href":"OEBPS/Text/c1.xhtml","type":"application/xhtml+xml","locations":{"progression":0.8,"position":3,"totalProgression":0.18}}"#;
-    phone_epub.read(
-        json!({"type":"epub","entityId":"phone-epub-1","cfi":back_readium,"href":"OEBPS/Text/c1.xhtml","progression":0.18}),
-        0.18,
-        t0 + 4_000,
-    );
+    let back = json!({"type":"epub","entityId":"phone-epub-1","cfi":back_readium,"href":"OEBPS/Text/c1.xhtml","progression":0.18});
+    phone_epub.read(back.clone(), 0.18, t0 + 4_000);
     let in_flight = json!([phone_epub.export(epub, "phone-epub-back", t0 + 4_000)]);
     post_deltas(&app, &phone_token, in_flight.clone()).await;
 
@@ -418,16 +421,30 @@ async fn book_positions_sync_both_ways_through_core_restart_and_outbox_replay() 
     assert_eq!(replay["acceptedCount"], json!(0), "{replay}");
     assert_eq!(replay["deduplicatedCount"], json!(1), "{replay}");
     let pulled = pull(&app, &desktop_token, &mut desktop_cursor).await;
-    let positions = progress_records(&pulled);
-    assert_eq!(positions.len(), 1, "after restart: {pulled:?}");
+    assert_eq!(
+        progress_records(&pulled).len(),
+        1,
+        "after restart: {pulled:?}"
+    );
     apply_v4_records_to_desktop_books(&mut desktop, &pulled);
     let row = desktop_row(&desktop, "desk-epub").clone();
-    assert_eq!(row["location"], json!(back_readium));
-    assert_eq!(row["href"], json!("OEBPS/Text/c1.xhtml"));
-    assert_eq!(row["sectionProgression"], json!(0.8));
+    assert_eq!(row["location"], furthest);
+    assert_eq!(row["progressPercent"], json!(0.6));
     assert_eq!(row["lastReadAt"], json!(t0 + 4_000));
+    let pulled = pull(&app, &phone_token, &mut phone_cursor).await;
+    for record in progress_records(&pulled) {
+        phone_epub.apply(record);
+    }
+    assert_eq!(phone_epub.locator["cfi"], furthest, "the phone catches up");
+    assert_eq!(phone_epub.updated_at, t0 + 4_000);
 
-    // 9. Simulate resending the step-4 edit from a pending outbox with a fresh clock.
+    // 9. Marked as unread on the phone: both go back, and the step-4 edit resent from an old
+    //    outbox with a clock from before the mark does not bring the position back.
+    phone_epub.read(back, 0.18, t0 + 6_000);
+    let mut unread = phone_epub.export(epub, "phone-epub-unread", t0 + 6_001);
+    unread["payload"]["explicitResetHlc"] =
+        json!({"tsMs": t0 + 6_000, "counter": 0, "deviceId": PHONE});
+    post_deltas(&app, &phone_token, json!([unread])).await;
     let mut replayed = desktop_pending;
     for item in &mut replayed {
         item.hlc = Hlc::new(t0 + 5_000, 0, DESKTOP);
@@ -435,10 +452,10 @@ async fn book_positions_sync_both_ways_through_core_restart_and_outbox_replay() 
     post_deltas(&app, &desktop_token, json!(replayed)).await;
     let pulled = pull(&app, &desktop_token, &mut desktop_cursor).await;
     apply_v4_records_to_desktop_books(&mut desktop, &pulled);
-    assert_eq!(
-        desktop_row(&desktop, "desk-epub")["location"],
-        json!(back_readium)
-    );
+    let row = desktop_row(&desktop, "desk-epub").clone();
+    assert_eq!(row["location"], json!(back_readium));
+    assert_eq!(row["href"], json!("OEBPS/Text/c1.xhtml"));
+    assert_eq!(row["sectionProgression"], json!(0.8));
     let pulled = pull(&app, &phone_token, &mut phone_cursor).await;
     for record in progress_records(&pulled) {
         if record.entity_key == epub {
@@ -447,7 +464,7 @@ async fn book_positions_sync_both_ways_through_core_restart_and_outbox_replay() 
             phone_pdf.apply(record);
         }
     }
-    assert_eq!(phone_epub.updated_at, t0 + 4_000);
+    assert_eq!(phone_epub.updated_at, t0 + 6_000);
     assert_eq!(phone_epub.locator["cfi"], json!(back_readium));
 
     // 10. Both devices converge on one snapshot, with the phone's locator intact.
@@ -462,7 +479,7 @@ async fn book_positions_sync_both_ways_through_core_restart_and_outbox_replay() 
         .unwrap()
         .clone();
     assert_eq!(stored["payload"]["locator"]["cfi"], json!(back_readium));
-    assert_eq!(stored["payload"]["lastReadAtMs"], json!(t0 + 4_000));
+    assert_eq!(stored["payload"]["lastReadAtMs"], json!(t0 + 6_000));
     let stored_pdf = snap_phone["records"]
         .as_array()
         .unwrap()

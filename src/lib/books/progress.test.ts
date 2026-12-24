@@ -5,6 +5,7 @@ import {
   isBookFinished,
   isBookInProgress,
   mergeBookProgress,
+  resolveFurthestEpubPercent,
   normalizeBookBookmark,
   normalizeBookProgress,
   parseReadiumLocator,
@@ -191,8 +192,8 @@ describe("book progress precedence", () => {
     });
   });
 
-  it("keeps the newest exact position and its timestamp together", () => {
-    const earlier = {
+  it("keeps the furthest position when the book is read again further back", () => {
+    const furthest = {
       bookId: "book-1",
       location: "epubcfi(/6/18)",
       href: "OPS/ch9.xhtml",
@@ -200,15 +201,39 @@ describe("book progress precedence", () => {
       lastReadAt: 100,
       renderer: "epub" as const,
     };
-    const latest = {
-      ...earlier,
+    const back = {
+      ...furthest,
       location: "epubcfi(/6/2)",
       href: "OPS/ch1.xhtml",
       progressPercent: 0.1,
       lastReadAt: 200,
     };
-    expect(mergeBookProgress(earlier, latest)).toMatchObject(latest);
-    expect(mergeBookProgress(latest, earlier)).toMatchObject(latest);
+    // It was still read just now, which orders the recent lists.
+    expect(mergeBookProgress(furthest, back)).toMatchObject({ ...furthest, lastReadAt: 200 });
+    expect(mergeBookProgress(back, furthest)).toMatchObject({ ...furthest, lastReadAt: 200 });
+  });
+
+  it("lets the later place win when two are equally far, and keeps the last time the book was marked unread", () => {
+    const first = { bookId: "book-1", location: "epubcfi(/6/2)", href: "a", progressPercent: 0.3, lastReadAt: 100, resetAt: 50, renderer: "epub" as const };
+    const later = { ...first, location: "epubcfi(/6/4)", lastReadAt: 200, resetAt: undefined };
+    expect(mergeBookProgress(first, later)).toMatchObject({ location: "epubcfi(/6/4)", lastReadAt: 200, resetAt: 50 });
+    expect(mergeBookProgress(later, first)).toMatchObject({ location: "epubcfi(/6/4)", lastReadAt: 200 });
+  });
+
+  it("counts how far an EPUB place is by its order in the book, whatever each reader measured", () => {
+    const stored = { progressPercent: 0.4 };
+    expect(resolveFurthestEpubPercent(null, 0.1, false, null)).toBe(0.1);
+    // Reading on from a spot the phone measured as further still counts.
+    expect(resolveFurthestEpubPercent(stored, 0.38, true, 1)).toBe(0.4);
+    expect(resolveFurthestEpubPercent(stored, 0.45, true, 1)).toBe(0.45);
+    // Before the book is indexed the measure is a guess: the place moves on, its percent waits.
+    expect(resolveFurthestEpubPercent(stored, 0.9, false, 1)).toBe(0.4);
+    expect(resolveFurthestEpubPercent(stored, 0.9, false, -1)).toBeNull();
+    expect(resolveFurthestEpubPercent(stored, 0.41, true, -1)).toBeNull();
+    // Without a common order only an exact measure further on counts.
+    expect(resolveFurthestEpubPercent(stored, 0.5, true, null)).toBe(0.5);
+    expect(resolveFurthestEpubPercent(stored, 0.5, false, null)).toBeNull();
+    expect(resolveFurthestEpubPercent(stored, 0.3, true, null)).toBeNull();
   });
 
   it("promotes fallback EPUB progress to precise progress when a location arrives", () => {

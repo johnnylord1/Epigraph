@@ -45,6 +45,7 @@ export function normalizeBookProgress(progress: unknown): BookProgress {
     sectionLabel: readOptionalString(entry?.sectionLabel),
     sectionProgression: readSectionProgression(entry?.sectionProgression),
     renderer: readRenderer(entry?.renderer),
+    ...(typeof entry?.resetAt === "number" && entry.resetAt > 0 ? { resetAt: entry.resetAt } : {}),
   };
 }
 
@@ -212,6 +213,25 @@ export function resolveEpubDisplayTarget(
   return match[0] ? `${match[0].href}${hash}` : undefined;
 }
 
+/**
+ * How far into the book an EPUB place counts once saved, or null when it is behind the stored one.
+ * `order` places it against the stored spot (negative is before, null is unknown). Going by the order keeps
+ * reading on from a spot another reader measured as further, and `measured` is only a guess until the book
+ * has been indexed (`exact`).
+ */
+export function resolveFurthestEpubPercent(
+  stored: Pick<BookProgress, "progressPercent"> | null | undefined,
+  measured: number,
+  exact: boolean,
+  order: number | null,
+): number | null {
+  if (!stored) return measured;
+  if (order === null) return exact && measured > stored.progressPercent ? measured : null;
+  if (order < 0) return null;
+  return exact ? Math.max(measured, stored.progressPercent) : stored.progressPercent;
+}
+
+/** The furthest place wins, on this computer as in sync; going back in a book only updates when it was read. */
 export function mergeBookProgress(
   current: BookProgress | null | undefined,
   incoming: BookProgress,
@@ -222,8 +242,11 @@ export function mergeBookProgress(
     return next;
   }
 
-  // Keep the time of reading attached to its position; a late observation must not replace it.
-  if (next.lastReadAt < existing.lastReadAt) return existing;
+  const lastReadAt = Math.max(existing.lastReadAt, next.lastReadAt);
+  if (next.progressPercent < existing.progressPercent) return { ...existing, lastReadAt };
+  if (next.progressPercent === existing.progressPercent && next.lastReadAt < existing.lastReadAt) return existing;
+  next.lastReadAt = lastReadAt;
+  if (existing.resetAt) next.resetAt = Math.max(existing.resetAt, next.resetAt ?? 0);
 
   const existingPrecision = getBookProgressPrecision(existing);
   const nextPrecision = getBookProgressPrecision(next);

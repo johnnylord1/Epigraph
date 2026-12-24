@@ -51,7 +51,8 @@ fn open(path: &Path) -> Result<Connection, String> {
     Ok(database)
 }
 
-/// Keeps the latest edit of each record.
+/// Keeps the latest edit of each record. A reset still waiting stays on the edit that replaces it,
+/// or the Core would bring back the reading the user reset.
 pub(crate) fn add(profile_id: &str, items: &[V4IncomingItem]) -> Result<(), String> {
     let mut database = open(&database_path())?;
     let transaction = database
@@ -66,7 +67,16 @@ pub(crate) fn add(profile_id: &str, items: &[V4IncomingItem]) -> Result<(), Stri
                  ON CONFLICT(profile_id, domain, entity_type, entity_key) DO UPDATE SET
                     hlc_ts_ms = excluded.hlc_ts_ms,
                     hlc_counter = excluded.hlc_counter,
-                    item_json = excluded.item_json
+                    item_json = CASE
+                        WHEN json_extract(item_json, '$.payload.explicitResetHlc') IS NOT NULL
+                            AND json_extract(excluded.item_json, '$.payload.explicitResetHlc') IS NULL
+                        THEN json_set(
+                            excluded.item_json,
+                            '$.payload.explicitResetHlc',
+                            json(json_extract(item_json, '$.payload.explicitResetHlc'))
+                        )
+                        ELSE excluded.item_json
+                    END
                  WHERE (excluded.hlc_ts_ms, excluded.hlc_counter) > (hlc_ts_ms, hlc_counter)",
             )
             .map_err(message)?;

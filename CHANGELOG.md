@@ -10,6 +10,7 @@ All notable user-facing changes to Epigraph are documented here.
 - Comic, novel and book readers gained settings that were missing on Desktop, such as click zones, chapter skips, text cleanup, color filters and two-page books.
 - Your collections are called shelves everywhere, instead of folder, category or shelf depending on the screen.
 - Settings search finds the settings themselves, with other words for them and without accents, and opens the page on the row.
+- The furthest place read always wins when devices sync, in books as in comics and novels. Going back in a book on one device no longer takes the others back, and Continue opens at the furthest place. An earlier chapter still opens when you pick it. To really start over, use Mark all unread in the book's Contents menu, which now takes every device back. Update the phone too: on its own, an older version still moves its own page back until the next sync.
 - Ctrl+1 to 5, Ctrl+B and Ctrl+, work from a search field, and Escape leaves a work's page.
 - Ctrl+K searches the whole library, downloads and settings from any page, instead of only the open tab or page, and has its search field on Browse and Sources too; before you type, the arrows and Enter act on the highlighted row, works to resume and recent searches alike.
 - A source that fails with only an internal name says so in plain words in search and Browse.

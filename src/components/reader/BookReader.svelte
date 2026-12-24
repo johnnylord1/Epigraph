@@ -50,7 +50,7 @@
     resolveBookSectionLabel,
     resolveBookSectionProgress,
   } from "../../lib/books/summary";
-  import { parseReadiumLocator, resolveBookResumeTarget, resolveEpubDisplayTarget } from "../../lib/books/progress";
+  import { parseReadiumLocator, resolveBookResumeTarget, resolveEpubDisplayTarget, resolveFurthestEpubPercent } from "../../lib/books/progress";
   import { hasBookLocalAsset } from "../../lib/books/availability";
   import { mediaAuditEnabled, traceMediaAudit } from "../../lib/mediaAudit";
   import type { BookBookmarkEntry, BookEntry, BookProgress, BookSectionSummaryItem } from "../../lib/books/types";
@@ -134,11 +134,15 @@
         ?? peekPersistedBookEntry(store.activeBookReaderId)
       : null,
   );
-  const activeProgress = $derived(
+  const furthestProgress = $derived(
     activeBook
       ? store.bookProgress.find((progress) => progress.bookId === activeBook.id)
         ?? peekPersistedBookProgress(activeBook.id)
       : null,
+  );
+  // An earlier chapter can be open while the book keeps the furthest place reached.
+  const activeProgress = $derived(
+    activeBook && store.bookReaderPlace?.bookId === activeBook.id ? store.bookReaderPlace : furthestProgress,
   );
   const booksLibraryReady = $derived(store.booksLibraryHydrated);
   const waitingForBookHydration = $derived(
@@ -403,6 +407,9 @@
   let epubRestoring = false;
   // Layout-only viewport changes are not new reading until the reader moves again.
   let epubAwaitingMovement = false;
+  let epubProgressExact = false;
+  /** The CFI this reader showed for a stored spot that carries none, such as one the phone saved. */
+  let epubFurthestShown: { progress: BookProgress; cfi: string } | null = null;
   let epubBackTurn: { rendition: any } | null = null;
   let epubBackIntermediateCfi: string | null = null;
   let epubBackTask: Promise<void> | null = null;
@@ -1091,7 +1098,8 @@
     setStage(phase === "failed" ? "fetch.failed" : phase === "succeeded" ? "fetch.succeeded" : "fetch.started");
   }
 
-  function persistProgress(patch: Partial<BookProgress>) {
+  /** `furthest` is how far the place counts for the book; null when it is behind the furthest one. */
+  function persistProgress(patch: Partial<BookProgress>, furthest: number | null = patch.progressPercent ?? progressPercent) {
     if (!activeBook) return;
     const nextProgress = {
       bookId: activeBook.id,
@@ -1107,7 +1115,11 @@
     const signature = JSON.stringify(nextProgress);
     if (signature === lastProgressSignature) return;
     lastProgressSignature = signature;
-    setBookProgress({ ...nextProgress, lastReadAt: Date.now() });
+    const place = { ...nextProgress, lastReadAt: Date.now() };
+    store.bookReaderPlace = place;
+    setBookProgress(furthest === null && furthestProgress
+      ? { ...furthestProgress, lastReadAt: place.lastReadAt }
+      : { ...place, progressPercent: furthest ?? place.progressPercent });
     auditReader("books.reader.progress", {
       location: patch.location ?? currentLocation,
       href: patch.href ?? currentHref,
@@ -1244,6 +1256,8 @@
           ? currentBookRef.locations.percentageFromCfi(currentLocation)
           : resolveEpubApproxProgress(currentHref);
 
+    epubProgressExact = Boolean(location?.atStart || location?.atEnd || typeof location?.percentage === "number"
+      || currentBookRef?.locations?.length?.());
     progressPercent = Math.max(0, Math.min(1, percentage || 0));
     pageNumber = Math.max(1, Math.min(100, Math.round(progressPercent * 100)));
     totalPages = 100;
@@ -1264,6 +1278,21 @@
     return chapterMinutesLeft(text, (Math.max(1, displayed.page) - 1) / displayed.total);
   }
 
+  /** Where the page shown lies against the furthest stored spot: negative is before it, null is unknown. */
+  function epubOrderAgainstFurthest(): number | null {
+    const stored = furthestProgress;
+    const reference = stored?.location?.startsWith("epubcfi(") ? stored.location
+      : stored && epubFurthestShown && epubFurthestShown.progress.bookId === stored.bookId
+        && epubFurthestShown.progress.location === stored.location && epubFurthestShown.progress.href === stored.href
+        ? epubFurthestShown.cfi : null;
+    if (!reference || !currentLocation) return null;
+    try {
+      return currentRendition?.epubcfi?.compare(currentLocation, reference) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   function persistEpubProgress() {
     persistProgress({
       location: currentLocation,
@@ -1274,7 +1303,7 @@
       sectionLabel: currentSectionLabel,
       sectionProgression: currentSectionProgression,
       renderer: "epub",
-    });
+    }, resolveFurthestEpubPercent(furthestProgress, progressPercent, epubProgressExact, epubOrderAgainstFurthest()));
   }
 
   async function generateEpubLocationsInBackground(book: any, token: number, sourceUrl: string) {
@@ -1496,6 +1525,10 @@
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     if (token !== loadToken || currentRendition !== rendition) return;
     epubRestoring = false;
+    const shownCfi = rendition.currentLocation?.()?.start?.cfi;
+    if (savedProgress && savedProgress === furthestProgress && shownCfi) {
+      epubFurthestShown = { progress: savedProgress, cfi: shownCfi };
+    }
     if (!savedProgress && !activeProgress) persistEpubProgress();
     setStage("epub.displayed");
     auditReader("books.reader.epub.displayed", {

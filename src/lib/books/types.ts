@@ -71,6 +71,8 @@ export interface BookProgress {
   /** How far into the current EPUB section the page starts, 0..1; the phone opens there. */
   sectionProgression?: number | null;
   renderer?: BookSubtype | null;
+  /** When the book was last marked unread; sync only lets a position go back with it. */
+  resetAt?: number;
 }
 
 export interface BookBookmarkEntry {

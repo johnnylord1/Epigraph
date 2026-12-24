@@ -51,7 +51,7 @@ Design dials: variance 5, motion 5, density 3.
   - Mihon/Tachiyomi (`.tachibk`, `.proto`, `.proto.gz`);
   - LNReader (`.zip`).
 - Inspeciona todos os arquivos antes de alterar o perfil.
-- Mescla obras por identidade e preserva o progresso mais recente; conflitos ficam visíveis para revisão.
+- Mescla obras por identidade e preserva o progresso mais avançado; conflitos ficam visíveis para revisão.
 - Provisiona apenas repositórios, plugins e extensões realmente declarados nos backups.
 - Backups do Mihon/Tachiyomi não incluem URLs de repositórios. Depois de restaurar a biblioteca, o first run solicita um repositório de quadrinhos e ao menos uma extensão compatível.
 - Em uma importação mista, solicita somente os tipos de repositório ausentes. Dependências válidas encontradas em outros backups continuam preservadas.

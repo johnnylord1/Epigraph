@@ -3,7 +3,7 @@
 //! Invariants:
 //! 1. Commutative & associative for concurrent offline progress (reading chapters offline on
 //!    Android and Desktop simultaneously never loses progress from either side). A book's
-//!    reading position is one place instead, so the most recently read one wins.
+//!    reading position follows the same rule: the furthest one wins.
 //! 2. Explicit user actions (delete, un-favorite, mark-as-unread, explicit reset to page 0)
 //!    always prevail when their HLC is newer than prior read state.
 //! 3. Bookmark state has its own independent field HLC so bookmarking on one device while
@@ -240,11 +240,11 @@ fn merge_chapter_progress(
 }
 
 /// Merges `book.progress` records (EPUB CFI/locator or PDF page + progressPercent).
-/// The most recent reading wins, so paired devices settle on the same position even when
-/// it is earlier in the book. Recency is the time the position was read (`lastReadAtMs`),
-/// not the record clock: a device that re-sends its whole library stamps every record anew,
-/// and its older positions must not replace newer reading. Ties fall back to the position
-/// clock. Positions saved before an explicit reset still lose to the reset.
+/// The furthest position wins, so going back in the book on one device never takes another
+/// device back with it, and paired devices settle on the same place. Two positions equally far
+/// into the book fall back to the position clock. Only an explicit reset (marking the book or a
+/// chapter unread) moves the position back: positions saved before it lose to it.
+/// `lastReadAtMs` says when the book was last read, wherever that was, so the newest one is kept.
 fn merge_book_progress(existing: &StoredRecordState, incoming: StoredRecordState) -> MergeOutcome {
     let ex_reset = extract_hlc(&existing.payload, "explicitResetHlc");
     let in_reset = extract_hlc(&incoming.payload, "explicitResetHlc");
@@ -253,17 +253,24 @@ fn merge_book_progress(existing: &StoredRecordState, incoming: StoredRecordState
         extract_hlc(&existing.payload, BOOK_POSITION_CLOCK).unwrap_or_else(|| existing.hlc.clone());
     let in_clock =
         extract_hlc(&incoming.payload, BOOK_POSITION_CLOCK).unwrap_or_else(|| incoming.hlc.clone());
-    // A legacy position of unknown age must not outrank a dated reading just
-    // because it was exported again. Ties (including two undated positions)
-    // use the position clocks, not the transport clocks of earlier merges.
-    let read_at = |record: &StoredRecordState| {
+    let progress = |record: &StoredRecordState| {
         record
             .payload
-            .get("lastReadAtMs")
-            .and_then(Value::as_i64)
-            .filter(|ms| *ms > 0)
+            .get("progressPercent")
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite())
+            .unwrap_or(0.0)
     };
-    let incoming_read_later = || (read_at(&incoming), &in_clock) > (read_at(existing), &ex_clock);
+    let last_read_at = [existing, &incoming]
+        .into_iter()
+        .filter_map(|record| record.payload.get("lastReadAtMs").and_then(Value::as_i64))
+        .max();
+    let incoming_is_further = || {
+        progress(&incoming)
+            .total_cmp(&progress(existing))
+            .then_with(|| in_clock.cmp(&ex_clock))
+            .is_gt()
+    };
     let choose_incoming = if let Some(reset) = &effective_reset {
         match (ex_clock > *reset, in_clock > *reset) {
             (false, false) => {
@@ -271,11 +278,11 @@ fn merge_book_progress(existing: &StoredRecordState, incoming: StoredRecordState
                 let in_at_reset = in_reset.as_ref() == Some(reset);
                 (in_at_reset, &in_clock) > (ex_at_reset, &ex_clock)
             }
-            (true, true) => incoming_read_later(),
+            (true, true) => incoming_is_further(),
             (_, in_valid) => in_valid,
         }
     } else {
-        incoming_read_later()
+        incoming_is_further()
     };
     let winning_hlc = existing.hlc.clone().max(incoming.hlc.clone());
     let (mut state, position_clock) = if choose_incoming {
@@ -284,6 +291,9 @@ fn merge_book_progress(existing: &StoredRecordState, incoming: StoredRecordState
         (existing.clone(), ex_clock)
     };
     if let Some(payload) = state.payload.as_object_mut() {
+        if let Some(last_read_at) = last_read_at {
+            payload.insert("lastReadAtMs".to_owned(), Value::from(last_read_at));
+        }
         if let Some(reset) = effective_reset {
             payload.insert("explicitResetHlc".to_owned(), serde_json::json!(reset));
         }

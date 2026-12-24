@@ -424,6 +424,45 @@ fn prune_local_novel_category_assignments(
         )
 }
 
+/// Books the user marked unread in this save. Core keeps the furthest position any device reports,
+/// so only these may take it back. A lower position alone never counts as one.
+fn restarted_book_keys(previous: Option<&Value>, next: &Value) -> HashSet<String> {
+    let rows = |doc: Option<&Value>| -> HashMap<String, (i64, f64)> {
+        doc.and_then(|doc| doc.get("bookProgress"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|row| {
+                Some((
+                    row.get("bookId")?.as_str()?.to_owned(),
+                    (
+                        row.get("resetAt").and_then(Value::as_i64).unwrap_or(0),
+                        row.get("progressPercent")
+                            .and_then(Value::as_f64)
+                            .unwrap_or(0.0),
+                    ),
+                ))
+            })
+            .collect()
+    };
+    let before = rows(previous);
+    let after = rows(Some(next));
+    next.get("books")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|book| {
+            let id = book.get("id").and_then(Value::as_str).unwrap_or_default();
+            matches!(
+                (before.get(id), after.get(id)),
+                (Some((reset_before, at_before)), Some((reset_after, at_after)))
+                    if reset_after > reset_before && at_after < at_before
+            )
+        })
+        .filter_map(book_sha)
+        .collect()
+}
+
 fn enqueue_stamped_diff(
     app: Option<&AppHandle>,
     shared_book_scope_is_local: bool,
@@ -545,7 +584,19 @@ fn enqueue_stamped_diff(
         (work_type, loaded)
     });
     let mut items = diff_v4_items_with_work_delete_gate(previous, next, &device_id, now, gate);
+    let restarted_books = if domain == DOC_BOOKS {
+        restarted_book_keys(previous_doc.as_ref(), &next_doc)
+    } else {
+        HashSet::new()
+    };
     for item in &mut items {
+        if item.entity_type == "book.progress" && restarted_books.contains(&item.entity_key) {
+            // One tick before the record, so Core drops every older position but keeps this one.
+            let reset = next_profile_hlc(profile_id, &device_id, now);
+            if let Some(payload) = item.payload.as_object_mut() {
+                payload.insert("explicitResetHlc".into(), json!(reset));
+            }
+        }
         item.hlc = next_profile_hlc(profile_id, &device_id, now);
     }
     if items.is_empty() {
@@ -563,6 +614,47 @@ fn enqueue_stamped_diff(
     }
     wake_outbox(profile_id);
     Ok(())
+}
+
+/// Sends back the book positions kept here because they are further on than the ones that just
+/// came, or the devices would stay apart until the next reading.
+fn answer_with_further_positions(profile_id: &str, doc: &Value, records: &[V4WireRecord]) {
+    let percent = |payload: &Value| {
+        payload
+            .get("progressPercent")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0)
+    };
+    let came: HashMap<&str, f64> = records
+        .iter()
+        .filter(|record| record.entity_type == "book.progress" && !record.deleted)
+        .map(|record| (record.entity_key.as_str(), percent(&record.payload)))
+        .collect();
+    if came.is_empty() {
+        return;
+    }
+    let Some(device_id) = publishing_device_id(profile_id) else {
+        return;
+    };
+    let now = now_ms();
+    let mut items = export_document_to_v4(DOC_BOOKS, doc, &device_id, now);
+    items.retain(|item| {
+        item.entity_type == "book.progress"
+            && came
+                .get(item.entity_key.as_str())
+                .is_some_and(|came| percent(&item.payload) > *came)
+    });
+    if items.is_empty() {
+        return;
+    }
+    for item in &mut items {
+        item.hlc = next_profile_hlc(profile_id, &device_id, now);
+    }
+    if let Err(error) = outbox::add(profile_id, &items) {
+        tracing::warn!(profile = %profile_id, error = %error, "V4 book position could not be queued");
+        return;
+    }
+    wake_outbox(profile_id);
 }
 
 /// The device this profile's edits are stamped with. Before its worker first starts, as after
@@ -2640,6 +2732,7 @@ fn apply_remote_records_to_sqlite(
                 let encoded = serde_json::to_string(&doc).map_err(|err| err.to_string())?;
                 library_sqlite::save(&path, &encoded)?;
                 note_library_saved(Some(profile_id), "books", false);
+                answer_with_further_positions(profile_id, &doc, &safe_records);
                 forget_published_books(
                     Some(profile_id),
                     &safe_records
@@ -4733,6 +4826,112 @@ mod tests {
             seen[1]["items"][0]["hlc"],
             serde_json::to_value(&waiting[0].hlc).unwrap()
         );
+    }
+
+    #[test]
+    fn only_marking_a_book_unread_sends_a_reset_and_it_waits_with_later_reading() {
+        let dir = tempfile::tempdir().unwrap();
+        let _state = crate::syncd_desktop::DesktopStateDirTestGuard::override_with(dir.path());
+        let profile = "test-outbox-reset";
+        queued_profile(profile);
+        let doc = |percent: f64, read_at: i64, reset_at: Option<i64>| {
+            let mut doc: Value = serde_json::from_str(&queued_book_doc("Book")).unwrap();
+            doc["bookProgress"] = json!([{
+                "bookId": "b1", "location": null, "href": "ch.xhtml",
+                "progressPercent": percent, "lastReadAt": read_at, "renderer": "epub"
+            }]);
+            if let Some(reset_at) = reset_at {
+                doc["bookProgress"][0]["resetAt"] = json!(reset_at);
+            }
+            doc.to_string()
+        };
+        let save = |before: &str, after: &str| {
+            enqueue_books_diff(Some(profile), Some(before), after).unwrap();
+            outbox::batch(profile, "books", 10)
+                .unwrap()
+                .into_iter()
+                .find(|item| item.entity_type == "book.progress")
+                .unwrap()
+        };
+
+        // A lower position alone is never taken for a reset.
+        let read = doc(0.6, 100, None);
+        let lower = save(&read, &doc(0.2, 200, None));
+        assert!(lower.payload.get("explicitResetHlc").is_none());
+
+        let unread = doc(0.0, 300, Some(300));
+        let reset = save(&read, &unread);
+        let clock: Hlc = serde_json::from_value(reset.payload["explicitResetHlc"].clone()).unwrap();
+        assert!(clock < reset.hlc);
+
+        // Reading on before the Core took the reset keeps it.
+        let later = save(&unread, &doc(0.1, 400, Some(300)));
+        assert_eq!(later.payload["progressPercent"], json!(0.1));
+        assert_eq!(later.payload["explicitResetHlc"], json!(clock));
+
+        // The Core therefore restarts the book instead of returning to the old position.
+        use crate::syncd::v4::merge::{merge_record, StoredRecordState};
+        let state = |payload: Value, hlc: Hlc| StoredRecordState {
+            domain: "books".into(),
+            entity_type: "book.progress".into(),
+            entity_key: "f".repeat(64),
+            payload,
+            deleted: false,
+            origin_device_id: hlc.device_id.clone(),
+            hlc,
+        };
+        let phone = state(
+            json!({"progressPercent": 0.8, "lastReadAtMs": 90}),
+            Hlc::new(90, 0, "phone"),
+        );
+        let merged = merge_record(Some(&phone), state(later.payload, later.hlc)).state;
+        assert_eq!(merged.payload["progressPercent"], json!(0.1));
+    }
+
+    #[test]
+    fn a_position_kept_because_it_is_further_on_is_sent_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let _state = crate::syncd_desktop::DesktopStateDirTestGuard::override_with(dir.path());
+        let profile = "test-outbox-further";
+        queued_profile(profile);
+        let mut doc: Value = serde_json::from_str(&queued_book_doc("Book")).unwrap();
+        doc["bookProgress"] = json!([{
+            "bookId": "b1", "location": null, "href": "ch6.xhtml",
+            "progressPercent": 0.6, "lastReadAt": 100, "renderer": "epub"
+        }]);
+        let sha = export_document_to_v4(DOC_BOOKS, &doc, "desktop", 1)
+            .into_iter()
+            .find(|item| item.entity_type == "book.progress")
+            .unwrap()
+            .entity_key;
+        let mut arrives = |percent: f64, read_at: i64| {
+            let record = V4WireRecord {
+                server_seq: 1,
+                domain: "books".into(),
+                entity_type: "book.progress".into(),
+                entity_key: sha.clone(),
+                deleted: false,
+                hlc: Hlc::new(read_at, 0, "phone"),
+                origin_device_id: "phone".into(),
+                payload: json!({
+                    "locator": {"type": "epub", "entityId": "p", "cfi": "x", "href": "ch.xhtml", "progression": percent},
+                    "progressPercent": percent, "lastReadAtMs": read_at
+                }),
+                updated_at_ms: read_at,
+            };
+            apply_v4_records_to_desktop_books(&mut doc, std::slice::from_ref(&record));
+            answer_with_further_positions(profile, &doc, &[record]);
+            outbox::batch(profile, "books", 10).unwrap()
+        };
+
+        let sent = arrives(0.3, 200);
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0].payload["progressPercent"], json!(0.6));
+        assert_eq!(sent[0].payload["lastReadAtMs"], json!(200));
+        outbox::remove(profile, &sent).unwrap();
+
+        assert!(arrives(0.6, 300).is_empty(), "equally far needs no answer");
+        assert!(arrives(0.8, 50).is_empty(), "further on is taken");
     }
 
     #[test]

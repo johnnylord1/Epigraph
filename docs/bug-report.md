@@ -21,7 +21,7 @@ Registro dos problemas observados, lacunas conhecidas e validações ainda pende
 
 ### Limitações conhecidas de protocolo e comportamento
 
-- **Empate de posição de leitura com mesma data (`read_at`):** quando duas edições de livro têm o mesmo timestamp de leitura, uma reexportação passiva sem o relógio original ainda pode alterar o vencedor; resolver isso definitivamente requer evolução de protocolo.
+- **Empate de posição de leitura:** desde 24/12/2026 vence a posição mais avançada do livro; só entre posições com o mesmo percentual o relógio decide, e uma reexportação passiva sem o relógio original ainda pode trocar qual das duas fica. O percentual é o mesmo nos dois casos.
 - **Retomada de restauração após reiniciar o app:** cancelar e tentar novamente na mesma tela já retoma de onde parou (`bd20dcfa5`), mas não há retomada durável após fechar e reabrir o aplicativo (precisaria distinguir uma restauração interrompida de uma nova restauração intencional).
 
 - **Âncoras fora da raiz do site:** o sync distingue endereços pelo `#` apenas quando o resto é a raiz (`/#/titles/…`, caso do MANGA Plus). Dois capítulos em `/pagina#a` e `/pagina#b` ainda dividem o mesmo registro.

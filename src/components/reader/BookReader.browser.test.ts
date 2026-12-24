@@ -3,6 +3,8 @@ import { page, userEvent } from "@vitest/browser/context";
 import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { normalizeLoadedBook } from "../../lib/books/libraryState";
+import { normalizeBookProgress } from "../../lib/books/progress";
+import type { BookProgress } from "../../lib/books/types";
 import { DEFAULT_SETTINGS, store } from "../../store/state.svelte";
 
 // The reader's own epub.js opens a real book; only where its bytes come from is replaced.
@@ -87,12 +89,16 @@ function topParagraph(): [number, number] | null {
 
 let previousBooks: typeof store.books;
 
-function openReader(book: Record<string, unknown>, settings: Partial<typeof store.settings> = {}) {
+function openReader(
+  book: Record<string, unknown>,
+  settings: Partial<typeof store.settings> = {},
+  { progress = null, place = null }: { progress?: BookProgress | null; place?: BookProgress | null } = {},
+) {
   store.settings = { ...DEFAULT_SETTINGS, discordRpc: false, bookReaderFlow: "scrolled", ...settings };
   store.booksLibraryHydrated = true;
   store.books = [normalizeLoadedBook({ id: "fixture-book", title: "Fixture", ...book })];
-  store.bookProgress = [];
-  store.activeBookReaderId = "fixture-book";
+  store.bookProgress = progress ? [progress] : [];
+  store.openBookReader("fixture-book", place);
   const host = document.createElement("div");
   host.style.cssText = "position: fixed; inset: 0";
   document.body.append(host);
@@ -109,22 +115,71 @@ beforeEach(async () => {
 
 afterEach(() => {
   cleanup();
-  store.activeBookReaderId = null;
+  store.closeBookReader();
   store.books = previousBooks;
   store.bookProgress = [];
 });
 
+async function openEpub(at: Parameters<typeof openReader>[2] = {}) {
+  file.bytes ??= await buildEpub();
+  openReader({
+    subtype: "epub", assetPath: "fixture.epub",
+    sectionCount: CHAPTERS, tocCount: CHAPTERS, spineCount: CHAPTERS,
+    // The library keeps section paths from the root of the archive.
+    sectionsSummary: Array.from({ length: CHAPTERS }, (_, index) => ({
+      id: `section-${index + 1}`, label: `Chapter ${index + 1}`, href: `OEBPS/c${index + 1}.xhtml`, depth: 0,
+    })),
+  }, {}, at);
+}
+
+describe("EPUB furthest place", () => {
+  /** A spot in chapter `n` as the phone saves it: with no place epub.js can compare by itself. */
+  const spot = (n: number, progressPercent: number) => normalizeBookProgress({
+    bookId: "fixture-book", href: `OEBPS/c${n}.xhtml`, progressPercent, lastReadAt: 1_000, renderer: "epub",
+  });
+  const saved = () => store.bookProgress[0];
+  const openNext = async (chapter: number) => {
+    await userEvent.keyboard("]");
+    await waitFor(() => expect(topParagraph()?.[0]).toBe(chapter), { timeout: 5_000 });
+    await settle(900);
+  };
+
+  test("an earlier chapter opens there and leaves the furthest place alone until it is passed", async () => {
+    await openEpub({ progress: spot(4, 0.6), place: spot(2, 0) });
+    await waitFor(() => expect(topParagraph()?.[0]).toBe(2), { timeout: 6_000 });
+    await settle(400);
+
+    await openNext(3);
+    expect(saved()).toMatchObject({ href: "OEBPS/c4.xhtml", progressPercent: 0.6 });
+    expect(saved().lastReadAt).toBeGreaterThan(1_000);
+
+    await openNext(4);
+    await openNext(5);
+    await openNext(6);
+    expect(saved().href).toContain("c6.xhtml");
+    expect(saved().progressPercent).toBeGreaterThan(0.6);
+  }, 40_000);
+
+  test("reading on from a spot measured further by the phone moves on, and going back does not", async () => {
+    await openEpub({ progress: spot(3, 0.7) });
+    await waitFor(() => expect(topParagraph()?.[0]).toBe(3), { timeout: 6_000 });
+    await settle(400);
+
+    await openNext(4);
+    expect(saved().href).toContain("c4.xhtml");
+    expect(saved().progressPercent).toBeGreaterThanOrEqual(0.7);
+
+    await userEvent.keyboard("[[");
+    await waitFor(() => expect(topParagraph()?.[0]).toBeLessThan(4), { timeout: 5_000 });
+    await settle(900);
+    expect(saved().href).toContain("c4.xhtml");
+    expect(saved().progressPercent).toBeGreaterThanOrEqual(0.7);
+  }, 40_000);
+});
+
 describe("EPUB", () => {
   beforeEach(async () => {
-    file.bytes ??= await buildEpub();
-    openReader({
-      subtype: "epub", assetPath: "fixture.epub",
-      sectionCount: CHAPTERS, tocCount: CHAPTERS, spineCount: CHAPTERS,
-      // The library keeps section paths from the root of the archive.
-      sectionsSummary: Array.from({ length: CHAPTERS }, (_, index) => ({
-        id: `section-${index + 1}`, label: `Chapter ${index + 1}`, href: `OEBPS/c${index + 1}.xhtml`, depth: 0,
-      })),
-    });
+    await openEpub();
     await waitFor(() => expect(topParagraph()).toEqual([1, 0]), { timeout: 6_000 });
     await settle(400);
   });

@@ -35,7 +35,7 @@
     getBookSectionsSummary,
     findBookSectionIndex,
   } from "../../lib/books/summary";
-  import type { BookEntry, BookSectionSummaryItem } from "../../lib/books/types";
+  import type { BookEntry, BookProgress, BookSectionSummaryItem } from "../../lib/books/types";
   import { createPdfPageHref, parsePdfPageHref } from "../../lib/books/pdf";
   import { BookAssetResolver } from "../../lib/books/assets";
   import { getBookProgressPrecision, resolveBookResumeTarget, resolveEpubDisplayTarget } from "../../lib/books/progress";
@@ -256,9 +256,11 @@
   const assignedBookCategoryIds = $derived(activeBook ? store.settings.booksCategoryAssignments[activeBook.id] ?? [] : []);
   const assignedBookCategories = $derived(allBookCategories.filter((category) => assignedBookCategoryIds.includes(category.id)));
   const hasFolders = $derived(assignedBookCategories.length > 0);
+  // A book marked unread keeps its record, at its start.
+  const readingStarted = $derived(!!activeProgress && readPercent > 0);
   const primaryActionLabel = $derived.by(() => {
     if (previewLoading) return t("novelSources.loading.opening");
-    if (!activeProgress) return t("detail.actions.startReading");
+    if (!readingStarted) return t("detail.actions.startReading");
     if (currentSectionView) {
       if (usesPagesLabel) return t("bookDetail.continuePage", { page: currentSectionView.pageNumber ?? currentSectionView.sectionNumber });
       const title = sectionTitle(currentSectionView);
@@ -268,7 +270,7 @@
     return t("bookDetail.continueReading");
   });
   // The ribbon names the section the reader stopped in, or where an unread book starts.
-  const ribbonSection = $derived(currentSectionView ?? (activeProgress ? null : sectionViews[0] ?? null));
+  const ribbonSection = $derived(currentSectionView ?? (readingStarted ? null : sectionViews[0] ?? null));
   // A PDF's contents point at start pages, so each entry runs until the next one begins.
   const pdfSectionPageCounts = $derived.by(() => {
     const counts: Record<string, number> = {};
@@ -504,7 +506,7 @@
     if (!activeBook || !bookFileAvailable) return;
     closePreview();
     const pageNumber = activeBook.subtype === "pdf" ? section.pageNumber : null;
-    replaceBookProgress({
+    const picked: BookProgress = {
       bookId: activeBook.id,
       location: null,
       href: activeBook.subtype === "epub" ? section.href : null,
@@ -514,8 +516,31 @@
       totalPages: activeBook.subtype === "pdf" ? activeBook.pageCount ?? activeProgress?.totalPages ?? null : null,
       sectionLabel: section.label,
       renderer: activeBook.subtype,
-    });
+    };
+    // An earlier chapter opens there, but the book stays at the furthest place reached.
+    if (section.progressPercent < (activeProgress?.progressPercent ?? 0)) {
+      openBookReader(activeBook.id, picked);
+      return;
+    }
+    replaceBookProgress(picked);
     openBookReader(activeBook.id);
+  }
+
+  function markBookUnread() {
+    contentsMenuOpen = false;
+    if (!activeBook) return;
+    const now = Date.now();
+    replaceBookProgress({
+      bookId: activeBook.id,
+      location: null,
+      href: null,
+      progressPercent: 0,
+      lastReadAt: now,
+      pageIndex: activeBook.subtype === "pdf" ? 1 : null,
+      totalPages: activeBook.subtype === "pdf" ? activeBook.pageCount ?? activeProgress?.totalPages ?? null : null,
+      renderer: activeBook.subtype,
+      resetAt: now,
+    });
   }
 
   async function waitForPreviewHost() {
@@ -791,11 +816,11 @@
     summaryLabel={displaySectionCount > 0 ? activePresentation?.sectionCountLabel ?? null : null}
     chapterHeading={usesPagesLabel ? $_("bookDetail.pages") : $_("detail_contents")}
     {progressCaption}
-    continueEyebrow={activeProgress ? $_("home_whereYouStopped") : $_("library_status_notStarted")}
+    continueEyebrow={readingStarted ? $_("home_whereYouStopped") : $_("library_status_notStarted")}
     continueDetail={ribbonSection
       ? ribbonSectionLabel(ribbonSection)
       : activeBook.subtype === "pdf" && activeProgress?.pageIndex ? $_("bookDetail_pageNumber", { number: activeProgress.pageIndex }) : ""}
-    continueActionLabel={previewLoading ? primaryActionLabel : activeProgress ? $_("home_continueReading") : $_("detail_actions_startReading")}
+    continueActionLabel={previewLoading ? primaryActionLabel : readingStarted ? $_("home_continueReading") : $_("detail_actions_startReading")}
     onContinue={bookFileAvailable && !previewLoading ? openFullscreenReader : undefined}
   >
     {#snippet primaryAction()}
@@ -919,6 +944,9 @@
                 <p class="sort-section-label">{$_("bookDetail.sectionView", { section: previewHeading })}</p>
                 <button class="sort-option" class:active={viewMode === "list"} onclick={() => { viewMode = "list"; contentsMenuOpen = false; }}>{$_("detail.view.list")}</button>
                 <button class="sort-option" class:active={viewMode === "grid"} onclick={() => { viewMode = "grid"; contentsMenuOpen = false; }}>{$_("detail.view.grid")}</button>
+                {#if readPercent > 0}
+                  <button class="sort-option" onclick={markBookUnread}>{$_("detail_markAllUnread")}</button>
+                {/if}
               </div>
             {/if}
           </div>

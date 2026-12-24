@@ -1925,20 +1925,35 @@ pub fn apply_v4_records_to_desktop_books(doc: &mut Value, records: &[V4WireRecor
                             .filter(|ms| *ms > 0)
                             .unwrap_or(0);
                         row.insert("lastReadAt".into(), json!(read_at));
-                        // A pull can arrive before the local reading reaches the outbox.
-                        // A reset after that reading still invalidates the local position.
-                        let local_read = progress_map
-                            .get(book_id)
+                        // A pull can arrive before the local reading reaches the outbox, so a
+                        // position further into the book stays unless a later reset undid it.
+                        let local = progress_map.get(book_id);
+                        let local_read = local
                             .and_then(|p| p.get("lastReadAt"))
                             .and_then(Value::as_i64)
                             .unwrap_or(0);
+                        let further = |row: Option<&Value>| {
+                            row.and_then(Value::as_f64)
+                                .filter(|value| value.is_finite())
+                                .unwrap_or(0.0)
+                        };
+                        let local_is_further = further(local.and_then(|p| p.get("progressPercent")))
+                            .total_cmp(&further(rec.payload.get("progressPercent")))
+                            .then_with(|| local_read.cmp(&read_at))
+                            .is_gt();
                         let reset_at = rec
                             .payload
                             .pointer("/explicitResetHlc/tsMs")
                             .and_then(Value::as_i64)
                             .unwrap_or(0);
-                        if local_read > read_at && local_read > reset_at {
+                        if local_is_further && (reset_at == 0 || local_read > reset_at) {
+                            if let Some(local) = progress_map.get_mut(book_id) {
+                                local["lastReadAt"] = json!(local_read.max(read_at));
+                            }
                             continue;
+                        }
+                        if let Some(value) = local.and_then(|p| p.get("resetAt")) {
+                            row.insert("resetAt".into(), value.clone());
                         }
                         if let Some(value) = rec.payload.get("sectionLabel") {
                             row.insert("sectionLabel".into(), value.clone());
@@ -3508,16 +3523,29 @@ mod tests {
                 .unwrap();
             assert_eq!(reexport.payload["lastReadAtMs"], json!(expected));
 
-            // Pending desktop reading survives both a late older position and an undated replay.
+            // Pending desktop reading further into the book survives the record, whatever its date;
+            // only the time of the last read follows the later one.
             let mut local = doc.clone();
-            local["bookProgress"][0]["lastReadAt"] = json!(500);
-            local["bookProgress"][0]["progressPercent"] = json!(0.1);
+            local["bookProgress"][0]["lastReadAt"] = json!(300);
+            local["bookProgress"][0]["progressPercent"] = json!(0.6);
             apply_v4_records_to_desktop_books(&mut local, std::slice::from_ref(&wire));
-            assert_eq!(local["bookProgress"][0]["lastReadAt"], json!(500));
-            assert_eq!(local["bookProgress"][0]["progressPercent"], json!(0.1));
+            assert_eq!(
+                local["bookProgress"][0]["lastReadAt"],
+                json!(expected.max(300))
+            );
+            assert_eq!(local["bookProgress"][0]["progressPercent"], json!(0.6));
+
+            // A position behind the record gives way to it, even when it was read later.
+            let mut behind = doc.clone();
+            behind["bookProgress"][0]["lastReadAt"] = json!(5000);
+            behind["bookProgress"][0]["progressPercent"] = json!(0.1);
+            apply_v4_records_to_desktop_books(&mut behind, std::slice::from_ref(&wire));
+            assert_eq!(behind["bookProgress"][0]["progressPercent"], json!(0.25));
+
             wire.payload["explicitResetHlc"] = json!(Hlc::new(600, 0, "phone"));
             apply_v4_records_to_desktop_books(&mut local, &[wire]);
             assert_eq!(local["bookProgress"][0]["lastReadAt"], json!(expected));
+            assert_eq!(local["bookProgress"][0]["progressPercent"], json!(0.25));
         }
     }
 

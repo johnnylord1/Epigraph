@@ -524,6 +524,35 @@ describe("novel library state storage", () => {
     expect(state.progress[0]?.locator).toBe("scroll:chapter-992:0.250000");
   });
 
+  it("continues from the furthest chapter read when an earlier one is read again", () => {
+    const novelId = createNovelLibraryId("archiveofourown", "/works/1");
+    const chapters = Array.from({ length: 10 }, (_, index) => ({
+      ...createState().chapters[0]!,
+      id: `chapter:${index + 1}`,
+      title: `Chapter ${index + 1}`,
+      order: index,
+      chapterNumber: index + 1,
+      unread: index >= 6,
+    }));
+    const read = normalizeNovelLibraryState({ ...createState(), chapters, progress: [], history: [] }, SCOPE);
+    const visit = (state: typeof read, chapter: number, chapterProgress: number, updatedAt: number) => updateNovelReadingProgress(state, {
+      novelId, chapterId: `chapter:${chapter}`, chapterTitle: `Chapter ${chapter}`, chapterProgress, updatedAt,
+    });
+
+    const back = visit(read, 2, 0.5, 100);
+    expect(getNovelResumeChapter(back, novelId)?.id).toBe("chapter:6");
+    expect(getNovelReadStats(back, novelId).progressPercent).toBeCloseTo(0.6);
+
+    // The chapter that was being read keeps its place as the one to continue.
+    const midway = visit(visit(read, 7, 0.4, 90), 2, 0.5, 100);
+    expect(getNovelResumeChapter(midway, novelId)?.id).toBe("chapter:7");
+
+    // Marked unread, the novel starts over with the chapter read next.
+    const unread = setNovelChaptersRead(midway, novelId, chapters.map((chapter) => chapter.id), false);
+    expect(getNovelResumeChapter(visit(unread, 1, 0.3, 200), novelId)?.id).toBe("chapter:1");
+    expect(getNovelResumeChapter(visit(unread, 1, 1, 200), novelId)?.id).toBe("chapter:1");
+  });
+
   it("keeps a valid resume position when newer history refers to a missing chapter", () => {
     const fixture = createState();
     const novelId = fixture.entries[0]!.id;

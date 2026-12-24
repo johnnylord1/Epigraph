@@ -86,9 +86,9 @@ export function mergeCanonicalBookEntries(canonical: BookEntry, incoming: BookEn
 }
 
 function mergeCanonicalBookProgress(canonical: BookProgress, incoming: BookProgress): BookProgress {
-  if (incoming.lastReadAt > canonical.lastReadAt) return incoming;
-  if (incoming.lastReadAt < canonical.lastReadAt) return canonical;
-  return incoming.progressPercent >= canonical.progressPercent ? incoming : canonical;
+  if (incoming.progressPercent > canonical.progressPercent) return incoming;
+  if (incoming.progressPercent < canonical.progressPercent) return canonical;
+  return incoming.lastReadAt >= canonical.lastReadAt ? incoming : canonical;
 }
 
 export function reconcileBookIdentityState(

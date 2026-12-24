@@ -38,3 +38,38 @@ test.each(["epub", "pdf"])("keeps the missing %s file notice clear of the toolba
     store.books = previousBooks;
   }
 });
+
+test("marking a book unread takes it back to the start and offers to start it", async () => {
+  await page.viewport(1280, 800);
+  const previousBooks = store.books;
+  const previousProgress = store.bookProgress;
+  const previousId = store.activeBookId;
+  try {
+    const book = normalizeLoadedBook({
+      id: "read-book", title: "Read book", subtype: "pdf", assetPath: "C:/books/read.pdf", pageCount: 100,
+    });
+    store.books = [book];
+    store.bookProgress = [{
+      bookId: book.id, renderer: "pdf", progressPercent: 0.4, pageIndex: 40, totalPages: 100, lastReadAt: 1,
+      location: null, href: null,
+    }];
+    store.activeBookId = book.id;
+    const { container } = render(BookDetail);
+    const ribbonAction = () => container.querySelector(".focus-ribbon")?.textContent ?? "";
+    await expect.poll(ribbonAction).toContain("Continue reading");
+
+    await page.getByRole("button", { name: "Contents options" }).click();
+    await page.getByRole("button", { name: "Mark all unread" }).click({ timeout: 5000 });
+
+    const saved = store.bookProgress.find((progress) => progress.bookId === book.id);
+    expect(saved?.progressPercent).toBe(0);
+    expect(saved?.resetAt).toBeGreaterThan(0);
+    await expect.poll(ribbonAction).toContain("Start reading");
+    expect(ribbonAction()).not.toContain("Continue reading");
+  } finally {
+    cleanup();
+    store.activeBookId = previousId;
+    store.bookProgress = previousProgress;
+    store.books = previousBooks;
+  }
+});

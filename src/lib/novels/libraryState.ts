@@ -785,7 +785,30 @@ export function getNovelReadingHistory(state: PersistedNovelLibraryState): Novel
   return items;
 }
 
+/**
+ * The chapter "Continue reading" goes by. Rereading a chapter that was already read, here or on another
+ * device, does not take the novel back: the furthest chapter read stays the one to continue from.
+ */
 export function getNovelLastReadChapterId(
+  state: PersistedNovelLibraryState,
+  novelId: string,
+): string | null {
+  const latestId = getNovelLatestVisitedChapterId(state, novelId);
+  const chapters = getNovelLibraryChapters(state, novelId);
+  const latest = chapters.findIndex((chapter) => chapter.id === latestId);
+  if (latest < 0 || chapters[latest].unread) return latestId;
+  const furthest = chapters.findLastIndex((chapter) => !chapter.unread);
+  if (furthest <= latest) return latestId;
+  const next = chapters[furthest + 1];
+  const nextStarted = next && (getNovelPartialChapterFraction(next) !== null
+    || getNovelHistoryEntries(state, novelId).some((entry) => {
+      const fraction = entry.chapterId === next.id ? parseNovelScrollLocator(entry.locator, next.id) : null;
+      return fraction !== null && fraction > 0 && fraction < 1;
+    }));
+  return nextStarted ? next.id : chapters[furthest].id;
+}
+
+function getNovelLatestVisitedChapterId(
   state: PersistedNovelLibraryState,
   novelId: string,
 ): string | null {
@@ -843,7 +866,15 @@ export function getNovelReadStats(
   const total = chapters.length;
   const read = chapters.filter((entry) => !entry.unread).length;
   const unread = total - read;
-  const persistedProgress = getNovelProgressEntry(state, novelId)?.progressPercent ?? null;
+  const progress = getNovelProgressEntry(state, novelId);
+  const furthestId = getNovelLastReadChapterId(state, novelId);
+  const furthest = progress && furthestId !== progress.chapterId
+    ? chapters.findIndex((entry) => entry.id === furthestId)
+    : -1;
+  // Rereading an earlier chapter leaves the saved place there; the novel is as far along as its furthest chapter.
+  const persistedProgress = progress && furthest >= 0
+    ? Math.max(progress.progressPercent, (furthest + (chapters[furthest].unread ? 0 : 1)) / total)
+    : progress?.progressPercent ?? null;
   return {
     total,
     read,
