@@ -550,6 +550,52 @@ class V4SyncEngineTest {
     }
 
     @Test
+    fun `a position kept because it is further on is sent back in the same sync`() = runTest {
+        val store = SqlDelightV4SyncStore(createInMemoryDatabase())
+        store.saveState(V4SyncCursorState("srv-1", "main", serverSeq = 6L, initialSyncCompleted = true))
+        val sent = mutableListOf<String>()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                if (request.url.encodedPath == "/v4/deltas") {
+                    sent += okio.Buffer().also { request.body!!.writeTo(it) }.readUtf8()
+                    jsonResponse(request, 200, """{"serverSeq":8,"serverTimeMs":2000000,"acceptedCount":1,"mergedCount":0,"deduplicatedCount":0,"noopCount":0,"rejected":[]}""")
+                } else {
+                    jsonResponse(request, 200, """
+                        {"protocolVersion":4,"profileId":"main","serverSeq":7,"minReplayableSeq":0,
+                        "nextSeq":7,"hasMore":false,"serverTimeMs":2000000,"changes":[
+                        {"serverSeq":7,"domain":"books","entityType":"book.progress","entityKey":"book",
+                        "deleted":false,"originDeviceId":"pc","hlc":{"tsMs":2000000,"counter":2,"deviceId":"pc"},
+                        "payload":{"progressPercent":0.3}}]}
+                    """.trimIndent())
+                }
+            }
+            .build()
+        val bridge = object : V4DomainBridge {
+            override suspend fun exportLocalSnapshot(serverId: String, profileId: String, clock: V4HlcClock) = emptyList<V4OutgoingItem>()
+            override suspend fun digestSnapshot(serverId: String, profileId: String) = emptyList<V4DigestedItem>()
+            override suspend fun applyRemoteRecords(serverId: String, profileId: String, records: List<V4WireRecord>) = Unit
+            override suspend fun furtherThan(serverId: String, profileId: String, records: List<V4WireRecord>) =
+                records.map { V4ItemDraft("books", it.entityType, it.entityKey, buildJsonObject { put("progressPercent", JsonPrimitive(0.6)) }) }
+        }
+        val endpoint = "https://127.0.0.1:4777/".toHttpUrl()
+        val engine = V4SyncEngine(
+            "srv-1", "main", "android-1", store,
+            V4CoreHttpClient(client, endpoint, "0.1.0"), V4SseClient(client, endpoint, "0.1.0"), bridge,
+        )
+
+        val result = engine.syncOnce("tok-1") as V4SyncRunResult.Synced
+
+        assertEquals(1, result.uploadedCount)
+        assertEquals(0L, result.pendingOutboxCount)
+        val item = sent.single()
+        assertTrue("0.6" in item && "book.progress" in item)
+        // Dated after the record it answers.
+        val (tsMs, counter) = checkNotNull(Regex(""""tsMs":(\d+),"counter":(\d+)""").find(item)).destructured
+        assertTrue(V4Hlc(tsMs.toLong(), counter.toLong(), "android-1") > V4Hlc(2_000_000L, 2L, "pc"), item)
+    }
+
+    @Test
     fun `outbox keeps independent chapter patches`() {
         val store = SqlDelightV4SyncStore(createInMemoryDatabase(), wallClockMs = { 1_000_000L })
         store.enqueueOutbox("srv", "main", "comics", "comic.chapter", "1:/work|/ch",

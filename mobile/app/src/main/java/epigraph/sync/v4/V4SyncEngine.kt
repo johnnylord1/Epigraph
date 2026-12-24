@@ -201,7 +201,7 @@ internal class V4SyncEngine(
             persistClock(state, clock)
             return@locked uploadResult
         }
-        val uploadedCount = (uploadResult as V4SyncRunResult.Synced).uploadedCount
+        var uploadedCount = (uploadResult as V4SyncRunResult.Synced).uploadedCount
         val drainMs = (System.nanoTime() - drainStartNs) / 1_000_000
 
         // 3. Pull paginated remote changes since our cursor.
@@ -220,7 +220,10 @@ internal class V4SyncEngine(
                         page.changes.forEach { clock.observe(it.hlc) }
                         // The Core can merge other devices' state into a record attributed to us.
                         val applicable = enabled(page.changes)
-                        if (applicable.isNotEmpty()) applyRemoteRecordsWithBaseline(applicable, changeApplySession)
+                        if (applicable.isNotEmpty()) {
+                            applyRemoteRecordsWithBaseline(applicable, changeApplySession)
+                            uploadedCount += answerFurtherLocked(accessToken, state, applicable, clock)
+                        }
                         appliedCount += applicable.size
                     }
                     cursor = maxOf(cursor, page.nextSeq)
@@ -439,7 +442,10 @@ internal class V4SyncEngine(
                     if (page.changes.isNotEmpty()) {
                         page.changes.forEach { clock.observe(it.hlc) }
                         val applicable = enabled(page.changes)
-                        if (applicable.isNotEmpty()) applyRemoteRecordsWithBaseline(applicable, changeApplySession)
+                        if (applicable.isNotEmpty()) {
+                            applyRemoteRecordsWithBaseline(applicable, changeApplySession)
+                            uploadedCount += answerFurtherLocked(accessToken, state, applicable, clock)
+                        }
                         appliedCount += applicable.size
                     }
                     cursor = maxOf(cursor, page.nextSeq)
@@ -679,7 +685,7 @@ internal class V4SyncEngine(
                 is V4SseMessage.Delta -> {
                     val batch = collectDeltaBatch(inbox, msg)
                     pending = batch.next
-                    if (applyRealtimeDeltas(batch.records)) onBookWorkApplied?.invoke()
+                    if (applyRealtimeDeltas(accessToken, batch.records)) onBookWorkApplied?.invoke()
                 }
                 is V4SseMessage.BulkCommitted,
                 is V4SseMessage.CatchupRequired,
@@ -729,7 +735,7 @@ internal class V4SyncEngine(
      * Applies a batch of realtime deltas under one lock. Records at or below the cursor are skipped, so
      * the cursor only moves forward; it is persisted once, at the highest applied sequence.
      */
-    private suspend fun applyRealtimeDeltas(records: List<V4WireRecord>) = locked {
+    private suspend fun applyRealtimeDeltas(accessToken: String, records: List<V4WireRecord>) = locked {
         if (invalidated.get()) throw IOException("Engine invalidated")
         val cur = store.loadState(serverId, profileId)
         val clock = buildClock(cur)
@@ -743,7 +749,10 @@ internal class V4SyncEngine(
         }
         if (accepted.isEmpty()) return@locked false
         val applicable = enabled(accepted)
-        if (applicable.isNotEmpty()) applyRemoteRecordsWithBaseline(applicable)
+        if (applicable.isNotEmpty()) {
+            applyRemoteRecordsWithBaseline(applicable)
+            answerFurtherLocked(accessToken, cur, applicable, clock)
+        }
         persistClock(cur.copy(serverSeq = seq), clock)
         pruneDisabledDomains()
         applicable.any { it.domain == "books" && it.entityType == "book.work" && !it.deleted }
@@ -1250,6 +1259,24 @@ internal class V4SyncEngine(
         statusCode = statusCode,
         retryable = statusCode >= 500 || statusCode == 429,
     )
+
+    /** Sends back what [V4DomainBridge.furtherThan] keeps. What cannot go now waits for the next sync. */
+    private suspend fun answerFurtherLocked(
+        accessToken: String,
+        state: V4SyncCursorState,
+        records: List<V4WireRecord>,
+        clock: V4HlcClock,
+    ): Int {
+        val further = bridge.furtherThan(serverId, profileId, records)
+        if (further.isEmpty()) return 0
+        for (draft in further) {
+            store.enqueueOutbox(
+                serverId, profileId, draft.domain, draft.entityType, draft.entityKey,
+                deleted = false, hlc = clock.next(), payload = draft.payload,
+            )
+        }
+        return (drainOutboxLocked(accessToken, state) as? V4SyncRunResult.Synced)?.uploadedCount ?: 0
+    }
 
     private suspend fun drainOutboxLocked(
         accessToken: String,

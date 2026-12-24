@@ -849,15 +849,7 @@ class EpigraphReaderProgressRouter(
                 entityType = entityType,
                 entityKey = entityKey,
             ).executeAsOneOrNull()
-            // Calibrated to the Core clock like the sync engine's own records, so a skewed phone
-            // clock cannot discard progress other devices make after this reset.
-            var reset = V4Hlc(maxOf(1L, createdAt + state.clock_offset_ms), 0L, deviceId.value)
-            for (known in listOfNotNull(
-                V4Hlc(state.hlc_last_ts_ms, state.hlc_last_counter, deviceId.value),
-                previous?.let { V4Hlc(it.hlc_ts_ms, it.hlc_counter, deviceId.value) },
-            )) {
-                if (reset <= known) reset = known.copy(counter = known.counter + 1L)
-            }
+            val reset = nextV4Clock(state, previous, createdAt, deviceId)
             val hlc = reset.copy(counter = reset.counter + 1L)
             val payload = buildJsonObject {
                 put("workKey", workKey)

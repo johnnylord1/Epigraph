@@ -13,12 +13,16 @@ import epigraph.contract.SyncCommand
 import epigraph.contract.SyncCommandEnvelope
 import epigraph.contract.SyncEntityType
 import epigraph.contract.SyncScopeId
+import epigraph.sync.v4.V4Hlc
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import tachiyomi.data.Local_books
 
 data class BookBookmarkMutation(
     val bookmarkId: String,
@@ -173,8 +177,17 @@ class EpigraphBookMutationRouter(
      * [readAtEpochMillis] is when the reader moved to [locator]; without it, the time of this call.
      * It becomes the position's read time, so a write that reaches the database late cannot pass
      * a newer read from this device or from the Core.
+     *
+     * The furthest position stays: reading behind it only moves the time of the last read. [reset]
+     * is a deliberate mark, such as marking the book unread, which moves the position anywhere, here
+     * and on every paired device.
      */
-    suspend fun saveProgress(bookId: String, locator: ReaderLocator, readAtEpochMillis: Long? = null) {
+    suspend fun saveProgress(
+        bookId: String,
+        locator: ReaderLocator,
+        readAtEpochMillis: Long? = null,
+        reset: Boolean = false,
+    ) {
         val now = readAtEpochMillis ?: timestamp()
         require(now >= 0) { "progress read time must be epoch milliseconds" }
         val progression = locator.documentProgression()
@@ -187,23 +200,31 @@ class EpigraphBookMutationRouter(
                     "book progress locator does not belong to the local book"
                 }
                 val current = local_booksQueries.findProgress(bookId).executeAsOneOrNull()
-                // A newer read wins; the same read written again is not a new mutation.
-                if (current != null &&
-                    (current.updated_at > now || (current.updated_at == now && current.locator_json == locatorJson))
+                val behind = !reset && current != null && current.progression > progression
+                // Between equally far places the later read wins; the same read written again is
+                // not a new mutation.
+                if (!reset && current != null && current.progression >= progression &&
+                    (current.updated_at > now || (current.updated_at == now && (behind || current.locator_json == locatorJson)))
                 ) {
                     return@mutateLocalBatch LocalMutationResult(Unit, emptyList())
                 }
-                local_booksQueries.upsertProgress(
-                    bookId = bookId,
-                    locatorJson = locatorJson,
-                    progression = progression,
-                    updatedAt = now,
-                )
-                // Remembered so that a later position in another chapter can be told apart as foreign.
-                local_booksQueries.updateReadingLocator(
-                    localLocatorJson = locatorJson,
-                    bookId = bookId,
-                )
+                val readAt = if (reset) now else maxOf(now, current?.updated_at ?: 0L)
+                if (behind) {
+                    local_booksQueries.touchProgress(updatedAt = readAt, bookId = bookId)
+                } else {
+                    local_booksQueries.upsertConfirmedProgress(
+                        bookId = bookId,
+                        locatorJson = locatorJson,
+                        progression = progression,
+                        updatedAt = readAt,
+                    )
+                    // Remembered so that a later position in another chapter can be told apart as foreign.
+                    local_booksQueries.updateReadingLocator(
+                        localLocatorJson = locatorJson,
+                        bookId = bookId,
+                    )
+                }
+                queueV4Reset(book, now, reset)
                 // Intermediate reader positions that have never left this device are replaceable.
                 // Attempted rows remain immutable so acknowledgements still match their payload.
                 aethon_syncQueries.deleteUnattemptedMutationForEntity(
@@ -212,7 +233,12 @@ class EpigraphBookMutationRouter(
                     entityType = BOOK_PROGRESS.value,
                     entityId = bookId,
                 )
-                val command = SyncCommand.SetProgress(EpigraphEntityId(bookId), locator)
+                val kept = if (behind) {
+                    json.decodeFromString(ReaderLocator.serializer(), checkNotNull(current).locator_json)
+                } else {
+                    locator
+                }
+                val command = SyncCommand.SetProgress(EpigraphEntityId(bookId), kept)
                 LocalMutationResult(Unit, listOf(envelope(BOOK_PROGRESS, command)))
             }
         }
@@ -488,6 +514,49 @@ class EpigraphBookMutationRouter(
         }
     }
 
+    /**
+     * Queues the stored position for every paired Core as a mark that may move it back. Core keeps
+     * the furthest position any device reports, so an unread mark wins only with this reset clock,
+     * which sits one tick before the record so Core keeps the position the record carries. Reading
+     * on while a mark waits to be sent goes with it, or the mark would take the later reading away.
+     */
+    private fun yokai.data.Database.queueV4Reset(book: Local_books, now: Long, reset: Boolean) {
+        val stored = local_booksQueries.findProgress(book.book_id).executeAsOne()
+        for (state in v4_syncQueries.selectAllV4SyncStates().executeAsList()) {
+            val previous = v4_syncQueries.selectLastV4OutboxForEntity(
+                serverId = state.server_id,
+                profileId = state.profile_id,
+                entityType = V4_BOOK_PROGRESS,
+                entityKey = book.sha256,
+            ).executeAsOneOrNull()
+            val waiting = previous?.let { json.parseToJsonElement(it.payload_json) as? JsonObject }?.get("explicitResetHlc")
+            if (!reset && waiting == null) continue
+            val clock = nextV4Clock(state, previous, now, deviceId)
+            val hlc = if (reset) clock.copy(counter = clock.counter + 1L) else clock
+            val payload = buildJsonObject {
+                put("locator", json.parseToJsonElement(stored.locator_json))
+                put("progressPercent", stored.progression)
+                put("lastReadAtMs", stored.updated_at)
+                put("explicitResetHlc", if (reset) json.encodeToJsonElement(V4Hlc.serializer(), clock) else checkNotNull(waiting))
+            }
+            if (waiting != null) v4_syncQueries.deleteV4OutboxByMutationIds(listOf(checkNotNull(previous).client_mutation_id))
+            v4_syncQueries.enqueueV4Outbox(
+                clientMutationId = mutationIds.next().value,
+                serverId = state.server_id,
+                profileId = state.profile_id,
+                domain = "books",
+                entityType = V4_BOOK_PROGRESS,
+                entityKey = book.sha256,
+                deleted = 0L,
+                hlcTsMs = hlc.tsMs,
+                hlcCounter = hlc.counter,
+                hlcDeviceId = hlc.deviceId,
+                payloadJson = payload.toString(),
+                createdAtMs = now,
+            )
+        }
+    }
+
     private fun envelope(entityType: SyncEntityType, command: SyncCommand) = SyncCommandEnvelope(
         protocolVersion = EpigraphSyncProtocol.CURRENT_VERSION,
         deviceId = deviceId,
@@ -520,5 +589,6 @@ class EpigraphBookMutationRouter(
         val BOOK_PROGRESS = SyncEntityType("book.progress")
         val BOOK_BOOKMARK = SyncEntityType("book.bookmark")
         val BOOK_HIGHLIGHT = SyncEntityType("book.highlight")
+        const val V4_BOOK_PROGRESS = "book.progress"
     }
 }

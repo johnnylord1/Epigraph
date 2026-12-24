@@ -17,8 +17,11 @@ All notable changes to this project will be documented in this file.
 - Rotating the screen in the PDF reader's continuous mode keeps the same part of the page in the
   centre. The page indicator no longer advances by one page.
 - A book's page follows a reading position that arrives from another device while it is open, and
-  Continue opens at the newest position. Before, it could open at the old place and save that over
-  the newer one.
+  Continue opens there. Before, it could open at the old place and save that over the newer one.
+- The furthest place read in a book always wins, on the phone and between devices. Going back a few
+  chapters no longer takes the computer back too, and Continue opens at the furthest place; picking
+  an earlier chapter still opens it. Marking the book or its chapters as unread is how to go back,
+  and now takes every device back. Update the computer too.
 
 ## [1.10.5] - 2026-12-06
 

@@ -3891,6 +3891,7 @@ open class LibraryController(
                         localBookRepository.saveProgress(
                             book.bookId,
                             if (markRead) helper.end() else helper.startOf(0),
+                            reset = !markRead,
                         )
                     }
                 }

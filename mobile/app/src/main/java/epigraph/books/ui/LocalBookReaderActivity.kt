@@ -32,6 +32,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AlertDialog
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.viewModels
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
@@ -43,6 +44,7 @@ import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePaddingRelative
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat
 import androidx.viewpager.widget.ViewPager
@@ -62,6 +64,7 @@ import epigraph.books.reader.BOOK_ORIENTATION_TYPES
 import epigraph.books.reader.BookChapterMetrics
 import epigraph.books.reader.BookChapterProgress
 import epigraph.books.reader.BookReaderRouter
+import epigraph.books.reader.EpubProgressRecorder
 import epigraph.books.reader.BookStructureInspector
 import epigraph.books.reader.ChapterEndTracker
 import epigraph.books.reader.reconcileChapterState
@@ -166,6 +169,7 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
     private var requestedLocator: ReaderLocator? = null
     /** [requestedLocator] is a place the user picked now, not one replayed from Recents. */
     private var requestedLocatorIsJump = false
+    private val place by viewModels<Place>()
     /** Writes the PDF positions the reader moved to; created with the book. */
     private var pdfProgress: PdfProgressRecorder? = null
     private var opened: OpenedBookReader? = null
@@ -648,8 +652,9 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
             finishWithError(getString(MR.strings.book_reader_unavailable))
             return
         }
+        // Turning the screen stays on the page being read, which can be behind the furthest place.
         requestedLocator = if (savedInstanceState != null) {
-            null
+            place.locator
         } else {
             intent.getStringExtra(EXTRA_INITIAL_LOCATOR_JSON)
                 ?.takeIf(String::isNotBlank)
@@ -658,7 +663,7 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
                         .getOrNull()
                 }
         }
-        requestedLocatorIsJump = requestedLocator != null &&
+        requestedLocatorIsJump = savedInstanceState == null && requestedLocator != null &&
             (intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) { repository.find(bookId) }
@@ -682,6 +687,7 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(KEY_BOOK_MENU_VISIBLE, bookMenuVisible)
+        place.locator = latestReaderLocator
         super.onSaveInstanceState(outState)
     }
 
@@ -863,6 +869,7 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
                     locator.contentType == localBook.contentType
             }
             ?: progress
+        if (initialLocator === progress) place.epub.openedAt(progress as? ReaderLocator.Epub)
         try {
             val passwordProvider = if (localBook.contentType == ContentType.PDF) {
                 PdfPasswordProvider { attempt -> requestPassword(attempt) }
@@ -3554,7 +3561,17 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
     }
 
     private suspend fun persistProgress(localBook: LocalBook, locator: ReaderLocator) {
-        runCatching { repository.saveProgress(localBook.bookId, locator) }
+        runCatching {
+            if (locator is ReaderLocator.Epub) {
+                place.epub.save(
+                    locator,
+                    load = { repository.getProgress(localBook.bookId) },
+                    write = { repository.saveProgress(localBook.bookId, it) },
+                )
+            } else {
+                repository.saveProgress(localBook.bookId, locator)
+            }
+        }
             .onFailure { Logger.w { "Local book progress persistence failed" } }
     }
 
@@ -3638,6 +3655,12 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
         if (isFinishing) return
         android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
         finish()
+    }
+
+    /** Where this session is reading, kept while the screen turns. */
+    internal class Place : ViewModel() {
+        var locator: ReaderLocator? = null
+        val epub = EpubProgressRecorder()
     }
 
     companion object {

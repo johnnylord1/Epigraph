@@ -13,6 +13,8 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -301,6 +303,71 @@ class EpigraphBookMutationRouterTest {
         val stored = database.local_booksQueries.findProgress(BOOK_ID.value).executeAsOne()
         assertEquals(0.9, stored.progression)
         assertEquals(5_000L, stored.updated_at)
+    }
+
+    @Test
+    fun `going back in a book keeps the furthest position and only moves its read time`() = runTest {
+        router.publish(snapshot(), "/private/$BOOK_HASH.epub", coverPath = null)
+        router.saveProgress(BOOK_ID.value, ReaderLocator.Epub(BOOK_ID, "epubcfi(/6/8)", 0.8), readAtEpochMillis = 2_000)
+
+        router.saveProgress(BOOK_ID.value, ReaderLocator.Epub(BOOK_ID, "epubcfi(/6/2)", 0.2), readAtEpochMillis = 3_000)
+
+        val stored = database.local_booksQueries.findProgress(BOOK_ID.value).executeAsOne()
+        assertEquals(0.8, stored.progression)
+        assertEquals(3_000L, stored.updated_at)
+        val envelope = json.decodeFromString<SyncCommandEnvelope>(progressOutbox().single().payload_json)
+        val progress = assertInstanceOf(SyncCommand.SetProgress::class.java, envelope.command)
+        assertEquals("epubcfi(/6/8)", (progress.locator as ReaderLocator.Epub).cfi)
+    }
+
+    @Test
+    fun `a further position wins even when it was read earlier`() = runTest {
+        router.publish(snapshot(), "/private/$BOOK_HASH.epub", coverPath = null)
+        router.saveProgress(BOOK_ID.value, ReaderLocator.Epub(BOOK_ID, "epubcfi(/6/2)", 0.2), readAtEpochMillis = 3_000)
+
+        router.saveProgress(BOOK_ID.value, ReaderLocator.Epub(BOOK_ID, "epubcfi(/6/8)", 0.8), readAtEpochMillis = 2_000)
+
+        val stored = database.local_booksQueries.findProgress(BOOK_ID.value).executeAsOne()
+        assertEquals(0.8, stored.progression)
+        assertEquals(3_000L, stored.updated_at)
+    }
+
+    @Test
+    fun `only a mark as unread queues a reset, and reading on before it is sent goes with it`() = runTest {
+        database.v4_syncQueries.upsertV4SyncState(
+            serverId = "core", profileId = "main", serverSeq = 1, minReplayableSeq = 0, lastSnapshotEtag = null,
+            hlcLastTsMs = 4_000, hlcLastCounter = 3, clockOffsetMs = -1_000, initialSyncCompleted = 1, updatedAtMs = 1,
+        )
+        router.publish(snapshot(), "/private/$BOOK_HASH.epub", coverPath = null)
+        fun resets() = database.v4_syncQueries.selectV4OutboxDue(
+            serverId = "core", profileId = "main", domains = listOf("books"),
+            syncComics = 0, syncNovels = 0, reconcileComicRepositories = 0, reconcileComicExtensions = 0,
+            reconcileNovelRepositories = 0, reconcileNovelPlugins = 0, nowMs = Long.MAX_VALUE, limit = 10,
+        ).executeAsList()
+        fun place(cfi: String, progression: Double) = ReaderLocator.Epub(BOOK_ID, cfi, progression)
+
+        router.saveProgress(BOOK_ID.value, place("far", 0.8), readAtEpochMillis = 2_000)
+        router.saveProgress(BOOK_ID.value, place("back", 0.2), readAtEpochMillis = 3_000)
+        assertTrue(resets().isEmpty(), "reading is never a reset")
+
+        router.saveProgress(BOOK_ID.value, place("start", 0.0), readAtEpochMillis = 5_000, reset = true)
+        val mark = resets().single()
+        assertEquals("book.progress", mark.entity_type)
+        assertEquals(BOOK_HASH, mark.entity_key)
+        // 5_000 - 1_000 equals the last engine clock, so the counter moves past it.
+        assertEquals(4_000, mark.hlc_ts_ms)
+        assertEquals(5, mark.hlc_counter)
+        val sent = json.parseToJsonElement(mark.payload_json).jsonObject
+        assertEquals("0.0", sent["progressPercent"]!!.jsonPrimitive.content)
+        assertEquals("4", sent["explicitResetHlc"]!!.jsonObject["counter"]!!.jsonPrimitive.content)
+        assertEquals(0.0, database.local_booksQueries.findProgress(BOOK_ID.value).executeAsOne().progression)
+
+        router.saveProgress(BOOK_ID.value, place("reread", 0.1), readAtEpochMillis = 6_000)
+        val after = resets().single()
+        assertEquals(5_000, after.hlc_ts_ms)
+        val resent = json.parseToJsonElement(after.payload_json).jsonObject
+        assertEquals("0.1", resent["progressPercent"]!!.jsonPrimitive.content)
+        assertEquals(sent["explicitResetHlc"], resent["explicitResetHlc"])
     }
 
     @Test

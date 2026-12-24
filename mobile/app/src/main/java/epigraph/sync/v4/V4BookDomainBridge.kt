@@ -3,6 +3,7 @@ package epigraph.sync.v4
 import android.util.Log
 import epigraph.contract.EpigraphEntityId
 import epigraph.contract.ReaderLocator
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -37,6 +38,18 @@ internal class V4BookDomainBridge(
 
     override suspend fun digestAffected(serverId: String, profileId: String, records: List<V4WireRecord>): List<V4DigestedItem> =
         if (records.none { it.domain == "books" }) emptyList() else digestSnapshot(serverId, profileId)
+
+    override suspend fun furtherThan(serverId: String, profileId: String, records: List<V4WireRecord>): List<V4ItemDraft> {
+        val sent = records.filter { it.entityType == PROGRESS && !it.deleted }
+            .associate { it.entityKey to it.payload.progressPercent() }
+        if (sent.isEmpty()) return emptyList()
+        return handler.await(inTransaction = true) { buildBookDrafts() }.filter { draft ->
+            draft.entityType == PROGRESS && sent[draft.entityKey]?.let { draft.payload.progressPercent() > it } == true
+        }
+    }
+
+    private fun JsonElement.progressPercent(): Double =
+        ((this as? JsonObject)?.get("progressPercent") as? JsonPrimitive)?.doubleOrNull ?: 0.0
 
     /** Side-effect free: hashes the same drafts the export stamps. */
     override suspend fun digestSnapshot(serverId: String, profileId: String): List<V4DigestedItem> =
@@ -162,7 +175,11 @@ internal class V4BookDomainBridge(
                                         categoriesQueries.findAllBooks().executeAsList()
                                             .firstOrNull { it.name.trim().lowercase() == folderKey }?._id
                                     } else null
-                                    applyBookChild(record, payload, book, folderId)
+                                    if (record.entityType == PROGRESS) {
+                                        applyProgress(serverId, profileId, record, payload, book)
+                                    } else {
+                                        applyBookChild(record, payload, book, folderId)
+                                    }
                                 }
                             }
                             book.book_id
@@ -278,6 +295,61 @@ internal class V4BookDomainBridge(
         return id.toString()
     }
 
+    /**
+     * The furthest position wins, as in Core. Only a mark as unread made after the last read here
+     * takes the position back, and one still waiting to be sent from here outranks what arrives.
+     */
+    private fun Database.applyProgress(
+        serverId: String,
+        profileId: String,
+        record: V4WireRecord,
+        payload: JsonObject,
+        book: Local_books,
+    ) {
+        val query = local_booksQueries
+        val id = book.book_id
+        if (record.deleted) {
+            query.deleteProgress(id)
+            return
+        }
+        val progress = payload.progressPercent()
+        require(progress.isFinite() && progress in 0.0..1.0)
+        // Compare read times, not the time at which the record was delivered.
+        val lastRead = payload.long("lastReadAtMs")?.takeIf { it > 0L } ?: 0L
+        val reset = payload.resetClock()
+        val waiting = v4_syncQueries.selectLastV4OutboxForEntity(serverId, profileId, PROGRESS, record.entityKey)
+            .executeAsOneOrNull()
+            ?.let { json.parseToJsonElement(it.payload_json) as? JsonObject }
+            ?.resetClock()
+        if (waiting != null && (reset == null || reset <= waiting)) return
+        val place = locator(payload, "locator", book)
+        val current = query.findProgress(id).executeAsOneOrNull()
+        // The reset is on the Core clock and the local read on this device's.
+        val offset = v4_syncQueries.selectV4SyncState(serverId, profileId).executeAsOneOrNull()?.clock_offset_ms ?: 0L
+        if (reset != null && current != null && current.updated_at <= reset.tsMs - offset) {
+            query.upsertConfirmedProgress(id, place, progress, lastRead)
+            if (progress < current.progression) {
+                // The chapters marked read here belong to the reading the mark took back.
+                query.deleteReadingState(id)
+                query.clearChapterReadOverrides(System.currentTimeMillis(), id)
+                query.deleteEmptyChapterStates(id)
+            }
+        } else if (current != null && progress != current.progression) {
+            // A position on either side of the local one still says when the book was last read.
+            if (progress > current.progression) {
+                query.upsertConfirmedProgress(id, place, progress, maxOf(lastRead, current.updated_at))
+            } else {
+                query.touchProgress(updatedAt = lastRead, bookId = id)
+            }
+        } else {
+            query.upsertProgress(id, place, progress, lastRead)
+        }
+    }
+
+    private fun JsonObject.resetClock(): V4Hlc? = (this["explicitResetHlc"] as? JsonObject)
+        ?.let { json.decodeFromJsonElement(V4Hlc.serializer(), it) }
+        ?.takeIf { it.tsMs > 0L }
+
     private fun Database.applyBookChild(record: V4WireRecord, payload: JsonObject, book: Local_books, category: Long?) {
         val query = local_booksQueries
         val id = book.book_id
@@ -285,16 +357,6 @@ internal class V4BookDomainBridge(
         val updated = payload.long("updatedAtMs") ?: record.updatedAtMs
         val created = payload.long("createdAtMs") ?: updated
         when (record.entityType) {
-            PROGRESS -> if (record.deleted) {
-                query.deleteProgress(id)
-            } else {
-                val progress = (payload["progressPercent"] as? JsonPrimitive)?.doubleOrNull ?: 0.0
-                require(progress.isFinite() && progress in 0.0..1.0)
-                // A read can still be pending locally when the phone receives a Core record.
-                // Compare read times, not the time at which the record was delivered.
-                val lastRead = payload.long("lastReadAtMs")?.takeIf { it > 0L } ?: 0L
-                query.upsertProgress(id, locator(payload, "locator", book), progress, lastRead)
-            }
             BOOKMARK -> if (record.deleted) {
                 query.deleteBookmark(child)
             } else {

@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -237,7 +238,7 @@ class V4BookDomainBridgeTest {
     }
 
     @Test
-    fun `book progress applies by last read time, not the wire clock or percentage`(@TempDir root: File) = runTest {
+    fun `book progress keeps the furthest position until a mark as unread made after the last read here`(@TempDir root: File) = runTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             Database.Schema.create(driver)
             val db = Database(driver, Chapters.Adapter(memoColumnAdapter), Mangas.Adapter(memoColumnAdapter))
@@ -248,7 +249,7 @@ class V4BookDomainBridgeTest {
                 buildJsonObject { put("subtype", "epub"); put("title", "Example") }, 1,
             )
             val localRead = 20_000L
-            fun remoteProgress(seq: Long, readAt: Long?, progress: Double, position: String): V4WireRecord {
+            fun remoteProgress(seq: Long, readAt: Long?, progress: Double, position: String, resetAt: Long? = null): V4WireRecord {
                 val wireTime = 30_000L + seq
                 val payload = buildJsonObject {
                     put("locator", V4CoreHttpClient.DEFAULT_JSON.encodeToJsonElement(
@@ -258,6 +259,9 @@ class V4BookDomainBridgeTest {
                     put("progressPercent", progress)
                     put("updatedAtMs", wireTime)
                     if (readAt != null) put("lastReadAtMs", readAt)
+                    if (resetAt != null) {
+                        put("explicitResetHlc", buildJsonObject { put("tsMs", resetAt); put("counter", 0); put("deviceId", "desktop") })
+                    }
                 }
                 return V4WireRecord(
                     seq, "books", "book.progress", hash, false, V4Hlc(wireTime, 0, "desktop"),
@@ -282,18 +286,58 @@ class V4BookDomainBridgeTest {
                 ReaderLocator.serializer(),
                 ReaderLocator.Epub(EpigraphEntityId(book.book_id), "local-current", 0.6, "chapter.xhtml"),
             )
-            db.local_booksQueries.upsertProgress(book.book_id, localLocator, 0.6, localRead)
+            db.local_booksQueries.upsertConfirmedProgress(book.book_id, localLocator, 0.6, localRead)
 
-            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(3, 19_000L, 0.9, "older")))
-            assertProgress(localRead, 0.6, "local-current")
-            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(4, null, 0.95, "unknown")))
-            assertProgress(localRead, 0.6, "local-current")
-            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(5, 0L, 0.97, "unknown-zero")))
-            assertProgress(localRead, 0.6, "local-current")
+            // Behind the local position, a later read only moves the time of the last one, and the
+            // Core hears of the local position again.
+            val behind = listOf(remoteProgress(3, 21_000L, 0.3, "behind"))
+            bridge.applyRemoteRecords("core", "main", behind)
+            assertProgress(21_000L, 0.6, "local-current")
+            val answer = bridge.furtherThan("core", "main", behind).single()
+            assertEquals(hash, answer.entityKey)
+            assertEquals("0.6", (answer.payload as JsonObject)["progressPercent"].toString())
+            assertEquals("21000", (answer.payload as JsonObject)["lastReadAtMs"].toString())
+            // Further on, it wins whatever its read time.
+            val further = listOf(remoteProgress(4, 19_000L, 0.7, "further"))
+            bridge.applyRemoteRecords("core", "main", further)
+            assertEquals(emptyList<V4ItemDraft>(), bridge.furtherThan("core", "main", further))
+            assertProgress(21_000L, 0.7, "further")
+            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(5, null, 0.75, "unknown")))
+            assertProgress(21_000L, 0.75, "unknown")
+            // Equally far, the later read wins.
+            db.local_booksQueries.upsertConfirmedProgress(book.book_id, localLocator, 0.8, localRead)
+            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(6, 19_000L, 0.8, "tie-older")))
+            assertProgress(localRead, 0.8, "local-current")
+            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(7, 21_000L, 0.8, "tie-newer")))
+            assertProgress(21_000L, 0.8, "tie-newer")
 
-            // Rereading an earlier section still wins when its read time is later.
-            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(6, 21_000L, 0.3, "newer")))
-            assertProgress(21_000L, 0.3, "newer")
+            // A mark as unread made before the last read here loses; one made after it wins.
+            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(8, 20_500L, 0.0, "unread-before", 20_500L)))
+            assertProgress(21_000L, 0.8, "tie-newer")
+            db.local_booksQueries.upsertReadingState(book.book_id, 2, null)
+            db.local_booksQueries.upsertChapterRead(book.book_id, 3, true, 1)
+            db.local_booksQueries.upsertChapterBookmark(book.book_id, 1, true, 1)
+            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(9, 22_000L, 0.0, "unread", 22_000L)))
+            assertProgress(22_000L, 0.0, "unread")
+            // The chapters read before it are unread too; their bookmarks stay.
+            assertEquals(null, db.local_booksQueries.findReadingState(book.book_id).executeAsOneOrNull())
+            val chapter = db.local_booksQueries.findChapterStates(book.book_id).executeAsOne()
+            assertEquals(1L, chapter.chapter_index)
+            assertEquals(null, chapter.read_override)
+            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(10, 23_000L, 0.2, "reread", 22_000L)))
+            assertProgress(23_000L, 0.2, "reread")
+
+            // A mark made here and not sent yet outranks a position that is not newer than it.
+            db.v4_syncQueries.enqueueV4Outbox(
+                clientMutationId = "mark", serverId = "core", profileId = "main", domain = "books",
+                entityType = "book.progress", entityKey = hash, deleted = 0, hlcTsMs = 24_000, hlcCounter = 1,
+                hlcDeviceId = "phone",
+                payloadJson = """{"explicitResetHlc":{"tsMs":24000,"counter":0,"deviceId":"phone"}}""",
+                createdAtMs = 24_000,
+            )
+            db.local_booksQueries.upsertConfirmedProgress(book.book_id, localLocator, 0.0, 24_000L)
+            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(11, 24_500L, 0.9, "echo", 22_000L)))
+            assertProgress(24_000L, 0.0, "local-current")
         }
     }
 

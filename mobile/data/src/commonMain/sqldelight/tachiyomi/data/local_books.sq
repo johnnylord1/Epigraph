@@ -197,6 +197,7 @@ findProgress:
 SELECT * FROM local_book_progress
 WHERE book_id = :bookId;
 
+-- The furthest position wins; between equally far ones, the later read.
 upsertProgress:
 INSERT INTO local_book_progress(book_id, locator_json, progression, updated_at)
 VALUES(:bookId, :locatorJson, :progression, :updatedAt)
@@ -204,7 +205,16 @@ ON CONFLICT(book_id) DO UPDATE SET
     locator_json = excluded.locator_json,
     progression = excluded.progression,
     updated_at = excluded.updated_at
-WHERE excluded.updated_at >= local_book_progress.updated_at;
+WHERE excluded.progression > local_book_progress.progression
+    OR (
+        excluded.progression = local_book_progress.progression
+        AND excluded.updated_at >= local_book_progress.updated_at
+    );
+
+-- Moves when a book was last read without moving its position.
+touchProgress:
+UPDATE local_book_progress SET updated_at = :updatedAt
+WHERE book_id = :bookId AND updated_at < :updatedAt;
 
 -- Used only after the Core replica has passed the causal mutation shield. The server revision,
 -- rather than a device wall clock, establishes authority for this write, so an older timestamp
@@ -237,6 +247,11 @@ ON CONFLICT(book_id) DO UPDATE SET
 updateReadingLocator:
 UPDATE local_book_reading_state
 SET local_locator_json = :localLocatorJson
+WHERE book_id = :bookId;
+
+-- The book derives which chapters are read from its position again.
+deleteReadingState:
+DELETE FROM local_book_reading_state
 WHERE book_id = :bookId;
 
 findChapterStates:

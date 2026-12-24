@@ -276,7 +276,9 @@ class LocalBookDetailsController(bundle: Bundle? = null) :
         }
         val helper = chapterProgress
         menu.findItem(R.id.action_mark_all_as_read)?.isVisible = helper != null && helper.unreadCount(chapterState) > 0
-        menu.findItem(R.id.action_mark_all_as_unread)?.isVisible = helper != null && helper.anyRead(chapterState)
+        // Also the way back to the start, so a book read partway into its first chapter offers it.
+        menu.findItem(R.id.action_mark_all_as_unread)?.isVisible =
+            helper != null && (helper.anyRead(chapterState) || helper.currentChapter(progress) != null)
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -304,7 +306,7 @@ class LocalBookDetailsController(bundle: Bundle? = null) :
             .setPositiveButton(context.getString(if (read) MR.strings.mark_as_read else MR.strings.mark_as_unread)) { _, _ ->
                 mutate {
                     repository.resetChaptersRead(bookId, if (read) helper.chapterCount else 0)
-                    repository.saveProgress(bookId, if (read) helper.end() else helper.startOf(0))
+                    repository.saveProgress(bookId, if (read) helper.end() else helper.startOf(0), reset = !read)
                 }
             }
             .setNegativeButton(AR.string.cancel, null)
@@ -997,7 +999,7 @@ class LocalBookDetailsController(bundle: Bundle? = null) :
         val target = helper.positionAfterMarking(chapters, read, marked, progress)
         mutate {
             repository.setChaptersRead(bookId, chapters.associateWith { read })
-            target?.let { repository.saveProgress(bookId, it) }
+            target?.let { repository.saveProgress(bookId, it, reset = !read) }
         }
     }
 
@@ -1033,7 +1035,7 @@ class LocalBookDetailsController(bundle: Bundle? = null) :
                 val moved = progress != previous
                 mutate {
                     repository.setChaptersRead(bookId, mapOf(index to previousChoice))
-                    if (moved) repository.saveProgress(bookId, previous ?: helper.startOf(0))
+                    if (moved) repository.saveProgress(bookId, previous ?: helper.startOf(0), reset = true)
                 }
             }
         }

@@ -28,6 +28,13 @@ internal interface V4DomainBridge {
         records: List<V4WireRecord>,
     )
 
+    /**
+     * Local positions still further on than the ones [records] just brought, which this device keeps
+     * and the Core has to hear of again, or the devices would stay apart until the next reading.
+     */
+    suspend fun furtherThan(serverId: String, profileId: String, records: List<V4WireRecord>): List<V4ItemDraft> =
+        emptyList()
+
     /** A sync-scoped apply adapter. Implementations may retain small indexes across page transactions. */
     fun remoteApplySession(serverId: String, profileId: String): V4RemoteApplySession =
         V4RemoteApplySession { records ->
@@ -135,6 +142,9 @@ internal class CompositeV4DomainBridge(private vararg val bridges: V4DomainBridg
     override suspend fun applyRemoteRecords(serverId: String, profileId: String, records: List<V4WireRecord>) {
         for (bridge in bridges) bridge.applyRemoteRecords(serverId, profileId, records)
     }
+
+    override suspend fun furtherThan(serverId: String, profileId: String, records: List<V4WireRecord>) =
+        bridges.flatMap { it.furtherThan(serverId, profileId, records) }
 
     override fun remoteApplySession(serverId: String, profileId: String): V4RemoteApplySession {
         val sessions = bridges.map { it.remoteApplySession(serverId, profileId) }

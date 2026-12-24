@@ -29,8 +29,16 @@ interface LocalBookRepository {
 
     suspend fun remove(bookId: String, removeFile: Boolean)
 
-    /** [readAtEpochMillis] is when the reader moved there; null means now. */
-    suspend fun saveProgress(bookId: String, locator: ReaderLocator, readAtEpochMillis: Long? = null)
+    /**
+     * [readAtEpochMillis] is when the reader moved there; null means now. The furthest position is
+     * kept unless [reset] says the user moved it on purpose, such as marking the book unread.
+     */
+    suspend fun saveProgress(
+        bookId: String,
+        locator: ReaderLocator,
+        readAtEpochMillis: Long? = null,
+        reset: Boolean = false,
+    )
 
     /** Persists reader-derived structure metadata without creating a sync mutation. */
     suspend fun saveStructure(bookId: String, chapterCount: Int?, pageCount: Int?)
