@@ -492,6 +492,19 @@ SELECT DISTINCT mangas.source FROM aethon_content_identity AS identity
 JOIN mangas ON mangas._id = CAST(identity.local_reference AS INTEGER)
 WHERE identity.content_type = 'NOVEL';
 
+-- What a paired device said about the plugins of the novels it sent, for those not installed here.
+selectNovelSourcePluginPayloads:
+SELECT DISTINCT mangas.source, plugin.payload_json
+FROM v4_sync_state AS state
+CROSS JOIN aethon_portable_work_binding AS binding
+JOIN v4_entity_map AS plugin
+    ON plugin.server_id = state.server_id
+    AND plugin.profile_id = state.profile_id
+    AND plugin.entity_type = 'extension.installed'
+    AND plugin.entity_key = 'novel:' || binding.plugin_id
+JOIN mangas ON mangas._id = CAST(binding.local_reference AS INTEGER)
+WHERE binding.ecosystem = 'LNREADER' AND plugin.deleted = 0 AND plugin.payload_json IS NOT NULL;
+
 deleteIdentityByEntityId:
 DELETE FROM aethon_content_identity WHERE entity_id = :entityId;
 

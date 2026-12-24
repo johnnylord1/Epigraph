@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixes
+- Changing between the light and dark theme no longer leaves a washed-out strip over the top of the
+  screen.
+- A novel that arrives from another device shows its source's name when that plugin is not installed
+  on the phone, and opening it says which one to install. Before, it showed a long number and said
+  the source was still loading.
 - Comics from sources such as MANGA Plus, whose addresses differ only after the `#`, sync as
   separate works. Before, they shared one record: only one arrived, and removing one could remove
   another. Works already mixed up are separated on the first sync. The computer needs the update

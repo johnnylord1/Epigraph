@@ -41,6 +41,10 @@ import epigraph.novel.source.NovelSource
 // NOVEL <--
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KClass
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import yokai.data.DatabaseHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +53,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -119,6 +124,11 @@ class SourceManager(
                 novelPluginManager.installedSourcesFlow,
             ) { synced, plugins -> synced.toSet() + plugins.map { it.id } }
                 .collect(::rememberNovelSources)
+        }
+        scope.launch {
+            databaseHandler.subscribeToList { aethon_syncQueries.selectNovelSourcePluginPayloads() }
+                .distinctUntilChanged()
+                .collect { plugins -> rememberSourceNames(syncedPluginNames(plugins.map { it.source to it.payload_json })) }
         }
 
         scope.launch {
@@ -544,5 +554,14 @@ class SourceManager(
     }
     // EXH <--
 }
+
+/** Names of the plugins a paired device reported, by the local source their novels use. */
+internal fun syncedPluginNames(plugins: List<Pair<Long, String?>>): Map<Long, String> =
+    plugins.mapNotNull { (source, payload) ->
+        val name = runCatching {
+            payload?.let { Json.parseToJsonElement(it).jsonObject["name"]?.jsonPrimitive?.contentOrNull }
+        }.getOrNull()?.trim()
+        name?.takeIf(String::isNotEmpty)?.let { source to it }
+    }.toMap()
 
 class SourceNotFoundException(message: String, val id: Long) : Exception(message)
