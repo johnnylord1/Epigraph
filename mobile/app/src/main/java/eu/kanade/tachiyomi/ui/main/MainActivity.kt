@@ -40,7 +40,6 @@ import androidx.core.content.getSystemService
 import androidx.core.graphics.ColorUtils
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.children
@@ -122,7 +121,9 @@ import eu.kanade.tachiyomi.util.manga.MangaShortcutManager
 import eu.kanade.tachiyomi.util.showNotificationPermissionPrompt
 import eu.kanade.tachiyomi.util.system.contextCompatDrawable
 import eu.kanade.tachiyomi.util.system.dpToPx
+import eu.kanade.tachiyomi.util.system.drawBehindSystemBars
 import eu.kanade.tachiyomi.util.system.e
+import eu.kanade.tachiyomi.util.system.fitStatusBarScrim
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.hasSideNavBar
 import eu.kanade.tachiyomi.util.system.ignoredSystemInsets
@@ -528,7 +529,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             .distinctUntilChanged()
             .onEach { downloadStatusChanged(it.first, it.second) }
             .launchIn(lifecycleScope)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.drawBehindSystemBars()
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayShowCustomEnabled(true)
 
@@ -538,9 +539,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         content.doOnApplyWindowInsetsCompat { v, insets, _ ->
             setNavBarColor(insets)
             val systemInsets = insets.ignoredSystemInsets
-            binding.statusBarScrim.updateLayoutParams<ViewGroup.LayoutParams> {
-                height = systemInsets.top
-            }
+            binding.statusBarScrim.fitStatusBarScrim(systemInsets.top)
             val contextView = window?.decorView?.findViewById<View>(appcompatR.id.action_mode_bar)
             contextView?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 leftMargin = systemInsets.left

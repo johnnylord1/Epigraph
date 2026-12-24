@@ -147,6 +147,7 @@ import eu.kanade.tachiyomi.util.system.ThemeUtil
 import eu.kanade.tachiyomi.util.system.contextCompatColor
 import eu.kanade.tachiyomi.util.system.contextCompatDrawable
 import eu.kanade.tachiyomi.util.system.dpToPx
+import eu.kanade.tachiyomi.util.system.drawBehindSystemBars
 import eu.kanade.tachiyomi.util.system.e
 import eu.kanade.tachiyomi.util.system.getBottomGestureInsets
 import eu.kanade.tachiyomi.util.system.getResourceColor
@@ -3907,7 +3908,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
          * Sets the fullscreen reading mode (immersive) according to [enabled].
          */
         private fun setFullscreen(enabled: Boolean) {
-            WindowCompat.setDecorFitsSystemWindows(window, !enabled || isSplitScreen)
+            if (enabled && !isSplitScreen) {
+                window.drawBehindSystemBars()
+            } else {
+                WindowCompat.setDecorFitsSystemWindows(window, true)
+            }
             wic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             binding.root.rootWindowInsetsCompat?.let { setNavColor(it) }
         }
