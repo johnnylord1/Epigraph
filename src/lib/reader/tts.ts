@@ -57,7 +57,23 @@ function normalizeText(value: string | null | undefined): string {
   return (value ?? "").replace(/\s+/g, " ").trim();
 }
 
-export function createDomTtsTextProvider(root: HTMLElement, selector = "p, li, blockquote, h1, h2, h3, h4, h5, h6"): TtsTextProvider {
+const READABLE_BLOCKS = "p, li, blockquote, h1, h2, h3, h4, h5, h6";
+
+function centerInView(node: HTMLElement) {
+  node.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+/** Where a paged column must scroll to show the page `offset` falls on, without stopping between pages. */
+export function pagedScrollPosition(offset: number, pageWidth: number): number {
+  return pageWidth > 0 ? Math.floor(offset / pageWidth) * pageWidth : offset;
+}
+
+/** `reveal` brings the paragraph being read on screen; the default scrolls it to the middle. */
+export function createDomTtsTextProvider(
+  root: HTMLElement,
+  selector = READABLE_BLOCKS,
+  reveal: (node: HTMLElement) => void = centerInView,
+): TtsTextProvider {
   let active: HTMLElement | null = null;
   const primary = Array.from(root.querySelectorAll<HTMLElement>(selector))
     .filter((node) => normalizeText(node.textContent).length > 0);
@@ -79,7 +95,7 @@ export function createDomTtsTextProvider(root: HTMLElement, selector = "p, li, b
       active = nodes[index] ?? null;
       if (!active) return;
       active.classList.add("tts-active-segment");
-      if (scroll) active.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (scroll) reveal(active);
     },
     clearHighlight() {
       active?.classList.remove("tts-active-segment");

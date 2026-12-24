@@ -10,7 +10,7 @@ const { fetchPages, writes, storedPage, preloadBlobUrls, warmResolvedMediaUrl, i
   imageDelay: { ms: 0 },
   fetchPages: vi.fn(),
   storedPage: vi.fn(async (_chapterId: number) => 0),
-  writes: [] as Array<{ ids: number[]; lastPageRead: number; isRead: boolean }>,
+  writes: [] as Array<{ ids: number[]; lastPageRead?: number; isRead?: boolean; isBookmarked?: boolean }>,
   preloadBlobUrls: vi.fn(async (_urls: string[], _priorityIndex?: number) => [] as string[]),
   warmResolvedMediaUrl: vi.fn(async () => ""),
 }));
@@ -787,5 +787,30 @@ describe("manga reader progress lifecycle", () => {
     await fireEvent.contextMenu(image, { clientX: 300, clientY: 300 });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  test("toggling a bookmark in the comic reader persists isBookmarked to Suwayomi both ways", async () => {
+    render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(10));
+
+    key("m");
+    await waitFor(() => expect(writes.some((w) => w.ids.includes(81) && w.isBookmarked === true)).toBe(true));
+    expect(store.activeChapter?.isBookmarked).toBe(true);
+
+    key("m");
+    await waitFor(() => expect(writes.some((w) => w.ids.includes(81) && w.isBookmarked === false)).toBe(true));
+    expect(store.activeChapter?.isBookmarked).toBe(false);
+  });
+
+  test("recognizes a remote chapter bookmark placed on another device and removes it on toggle", async () => {
+    store.activeChapter = { ...store.activeChapter!, isBookmarked: true };
+    store.activeChapterList = store.activeChapterList.map((ch) => ch.id === 81 ? { ...ch, isBookmarked: true } : ch);
+
+    render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(10));
+
+    key("m");
+    await waitFor(() => expect(writes.some((w) => w.ids.includes(81) && w.isBookmarked === false)).toBe(true));
+    expect(store.activeChapter?.isBookmarked).toBe(false);
   });
 });

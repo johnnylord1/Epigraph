@@ -639,4 +639,30 @@ describe("SeriesDetail linking the same series", () => {
     await fireEvent.click(within(dialog).getByRole("button", { name: /Retry/ }));
     expect(await within(dialog).findByRole("button", { name: /Same series elsewhere/ })).toBeTruthy();
   });
+
+  test("bookmarks and unbookmarks a chapter from its context menu and clears any local page marker", async () => {
+    store.bookmarks = [{
+      mangaId: 7,
+      mangaTitle: "Offline series",
+      thumbnailUrl: "",
+      chapterId: 1,
+      chapterName: "Arrival",
+      pageNumber: 4,
+      auto: false,
+      savedAt: Date.now(),
+    }];
+    render(SeriesDetail);
+    const row = await screen.findByText("Arrival");
+    await fireEvent.contextMenu(row, { clientX: 120, clientY: 120 });
+
+    const menu = await screen.findByRole("menu");
+    await fireEvent.click(within(menu).getByRole("menuitem", { name: "Remove bookmark" }));
+    await waitFor(() => expect(gqlMock).toHaveBeenCalledWith("UPDATE_CHAPTERS_PROGRESS", { ids: [1], isBookmarked: false }));
+    expect(store.bookmarks.some((b) => b.chapterId === 1)).toBe(false);
+
+    await fireEvent.contextMenu(row, { clientX: 120, clientY: 120 });
+    const menu2 = await screen.findByRole("menu");
+    await fireEvent.click(within(menu2).getByRole("menuitem", { name: "Bookmark chapter" }));
+    await waitFor(() => expect(gqlMock).toHaveBeenCalledWith("UPDATE_CHAPTERS_PROGRESS", { ids: [1], isBookmarked: true }));
+  });
 });

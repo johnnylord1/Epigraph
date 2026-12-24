@@ -6,16 +6,16 @@
   import { BookmarkSimple, Check, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, CaretDown, ArrowsClockwise, ArrowsLeftRight, FolderSimplePlus, Target, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak } from "phosphor-svelte";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import { _ } from "../../lib/i18n/runtime";
-  import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTER_READ, MARK_CHAPTERS_READ, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_LIBRARY_CHAPTER_COUNTS, GET_CATEGORIES, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
+  import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTER_READ, MARK_CHAPTERS_READ, UPDATE_CHAPTERS_PROGRESS, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_LIBRARY_CHAPTER_COUNTS, GET_CATEGORIES, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
   import { fetchSourceMangaChapters } from "../../lib/manga/runtime";
-  import { cache, CACHE_KEYS, recordSourceAccess } from "../../lib/cache";
-  import { getCategoryDisplayName, isCompletedCategory, normalizeCategories } from "../../lib/library/categories";
+  import { cache, CACHE_GROUPS, CACHE_KEYS, recordSourceAccess } from "../../lib/cache";
+  import { getCategoryDisplayName, isCompletedCategory, normalizeCategories, withCategoryMember } from "../../lib/library/categories";
   import { dedupeMangaById, dedupeMangaByTitle } from "../../lib/util";
   import { buildReaderChapterList, effectiveScanlator, listScanlators, normalizeMangaReaderPreference, resolveReaderChapterTarget } from "../../lib/reader/scanlator";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { hasSettledSeriesDownload } from "../../lib/manga/downloadQueue";
   import { nextChaptersInReadingOrder } from "../../lib/library/nextChapters";
-  import { store, addToast, updateSettings, openReader, setActiveManga, setSettingsOpen, openSearchBrowseFeatured, linkManga, unlinkManga, checkAndMarkCompleted as storeCheckAndMarkCompleted, syncLibraryMangaFromDetail } from "../../store/state.svelte";
+  import { store, addToast, updateSettings, openReader, setActiveManga, setCategories, setSettingsOpen, openSearchBrowseFeatured, linkManga, unlinkManga, removeBookmark, checkAndMarkCompleted as storeCheckAndMarkCompleted, syncLibraryMangaFromDetail } from "../../store/state.svelte";
   import type { Manga, Chapter, Category, DownloadStatus, Tracker, TrackRecord } from "../../lib/types";
   import { mangaLibraryTimes } from "../../lib/library/sortTimes";
   import ContextMenu from "../shared/ContextMenu.svelte";
@@ -768,6 +768,19 @@
     }
   }
 
+  async function toggleChapterBookmark(ch: Chapter) {
+    const mangaId = store.activeManga?.id;
+    const isBookmarked = !(ch.isBookmarked || bookmarkedChapterIds.has(ch.id));
+    const saved = await gql(UPDATE_CHAPTERS_PROGRESS, { ids: [ch.id], isBookmarked }).then(() => true, (error) => { console.error(error); return false; });
+    if (!saved) return;
+    if (!isBookmarked) removeBookmark(ch.id);
+    requestProgressMirror({ mangaIds: mangaId ? [mangaId] : [], chapterIds: [ch.id], byHand: true });
+    chapters = chapters.map(c => c.id === ch.id ? { ...c, isBookmarked } : c);
+    if (mangaId) {
+      chapterStore.set(mangaId, { data: chapters, fetchedAt: Date.now() });
+    }
+  }
+
   async function markBulk(ids: number[], isRead: boolean) {
     if (!ids.length) return;
     const mangaId = store.activeManga?.id;
@@ -830,8 +843,10 @@
 
   function buildCtxItems(ch: Chapter, idx: number): MenuEntry[] {
     const above = sortedChapters.slice(0, idx + 1), below = sortedChapters.slice(idx), last = sortedChapters.length - 1;
+    const bookmarked = ch.isBookmarked || bookmarkedChapterIds.has(ch.id);
     return [
       { label: ch.isRead ? translate("ui_markAsUnread") : translate("ui_markAsRead"), icon: ch.isRead ? Circle : CheckCircle, onClick: () => markRead(ch.id, !ch.isRead) },
+      { label: bookmarked ? translate("detail_actions_removeBookmark") : translate("reader_more_bookmarkChapter"), icon: BookmarkSimple, onClick: () => toggleChapterBookmark(ch) },
       { separator: true },
       { label: translate("ui_markAboveAsRead"),   icon: CheckCircle, onClick: () => markAboveRead(idx),   disabled: above.filter(c => !c.isRead).length === 0 },
       { label: translate("ui_markAboveAsUnread"), icon: Circle,      onClick: () => markAboveUnread(idx), disabled: above.filter(c => c.isRead).length === 0 },
@@ -888,6 +903,7 @@
       await gql(UPDATE_MANGA_CATEGORIES, { mangaId: store.activeManga.id, addTo: [cat.id], removeFrom: [] });
       allCategories   = normalizeCategories([...allCategories, cat]);
       mangaCategories = normalizeCategories([...mangaCategories, cat]);
+      syncShelves([...store.categories, cat], cat.id, true);
     } catch (e) { console.error(e); }
     folderNewName = ""; folderCreating = false;
   }
@@ -906,7 +922,15 @@
           ? mangaCategories.filter(c => c.id !== cat.id)
           : [...mangaCategories, cat]
       );
+      syncShelves(store.categories, cat.id, !inCat);
     } catch (e) { console.error(e); }
+  }
+
+  /** The sidebar and the Library count the works of each shelf from the shared list. */
+  function syncShelves(categories: Category[], categoryId: number, member: boolean) {
+    if (!manga) return;
+    setCategories(normalizeCategories(withCategoryMember(categories, categoryId, manga, member)));
+    cache.clearGroup(CACHE_GROUPS.LIBRARY);
   }
 
   // Paired devices change read state through Core while this page is open; coming back to the window shows it.
@@ -1104,8 +1128,8 @@
     onContinue={continueChapter ? () => openChapterReader(continueChapter.chapter) : undefined}
     metrics={peekNotInLibrary ? [] : [
       { label: $_("detail.stats.chapters"), value: metricValue(totalCount) },
-      { label: $_("detail.stats.unread"), value: metricValue(unreadCount) },
-      { label: $_("detail.stats.downloaded"), value: metricValue(downloadedCount) },
+      { label: unreadCount === 1 ? $_("books_unread") : $_("detail.stats.unread"), value: metricValue(unreadCount) },
+      { label: downloadedCount === 1 ? $_("detail_stats_downloadedOne") : $_("detail.stats.downloaded"), value: metricValue(downloadedCount) },
     ]}
     summaryLabel={peekNotInLibrary && totalCount > 0
       ? totalCount === 1 ? $_("preview.chapterCountOne") : $_("detail.chapterCount", { count: totalCount })

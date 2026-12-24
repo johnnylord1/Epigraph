@@ -310,8 +310,9 @@
     const current = chapterItems.findIndex((item) => item.current);
     return current >= 0 ? `${current + 1} / ${chapterItems.length}` : $_("detail_chapterCount", { count: chapterItems.length });
   });
+  const chaptersLeft = $derived(chapterItems.filter((item) => !item.read && !item.current).length);
   const chapterFootMeta = $derived(chapterFooterLabel
-    ?? $_("reader_panel_unread", { count: chapterItems.filter((item) => !item.read && !item.current).length }));
+    ?? (chaptersLeft === 1 ? $_("commandPalette_unreadOne") : $_("reader_panel_unread", { count: chaptersLeft })));
   const MIN_BRIGHTNESS = 0.2;
   const MAX_BRIGHTNESS = 1;
   const BRIGHTNESS_STEP = 0.05;

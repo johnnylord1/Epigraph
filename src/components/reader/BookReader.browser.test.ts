@@ -239,6 +239,31 @@ describe("EPUB", () => {
     await waitFor(() => expect(scroller().scrollLeft).toBe(start));
   });
 
+  test("reading aloud in page view turns to whole pages, never between two", async () => {
+    vi.spyOn(window.speechSynthesis, "speak").mockImplementation(() => {});
+    store.settings = { ...store.settings, bookReaderFlow: "paginated" };
+    await waitFor(() => expect(scroller()?.scrollWidth).toBeGreaterThan(scroller().clientWidth * 3), { timeout: 5_000 });
+    await settle(500);
+    await page.getByRole("button", { name: "Reader", exact: true }).click();
+    await page.getByRole("button", { name: "Voice", exact: true }).click();
+    const voice = page.elementLocator(document.querySelector<HTMLElement>(".reader-settings-popover")!);
+    await voice.getByRole("button", { name: "Play reading aloud" }).click();
+    const start = scroller().scrollLeft;
+    for (let paragraph = 0; paragraph < 12; paragraph += 1) {
+      await voice.getByRole("button", { name: "Next paragraph" }).click();
+      await settle(60);
+      expect(scroller().scrollLeft % scroller().clientWidth).toBe(0);
+    }
+    expect(scroller().scrollLeft).toBeGreaterThan(start);
+    vi.restoreAllMocks();
+  });
+
+  test("search in book opens ready to type", async () => {
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByText("Search in book", { exact: true }).click();
+    await waitFor(() => expect(document.activeElement).toBe(document.querySelector(".reader-book-search input")));
+  });
+
   test("stays on the passage being read through a run of window sizes", async () => {
     // Several scroll events, as the wheel sends: epub.js skips the first one after placing the page itself.
     for (let top = 300; top <= 1800; top += 300) {

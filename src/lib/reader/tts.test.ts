@@ -3,6 +3,7 @@ import {
   createDomTtsTextProvider,
   createTtsController,
   groupPdfTextItems,
+  pagedScrollPosition,
   type TtsTextProvider,
 } from "./tts";
 
@@ -210,6 +211,21 @@ describe("tts extraction helpers", () => {
     expect(provider.getSegmentCount()).toBe(2);
     expect(provider.getSegmentText(1)).toBe("Two");
     expect(root.querySelectorAll(".tts-active-segment")).toHaveLength(1);
+  });
+
+  it("leaves bringing the paragraph on screen to the reader when it asks to", () => {
+    document.body.innerHTML = "<article><p>One</p><p>Two</p></article>";
+    const shown: string[] = [];
+    const provider = createDomTtsTextProvider(document.querySelector("article")!, "p", (node) => shown.push(node.textContent!));
+    provider.highlightSegment(1);
+    provider.highlightSegment(0, false);
+    expect(shown).toEqual(["Two"]);
+  });
+
+  it("scrolls a paged column to whole pages only", () => {
+    expect(pagedScrollPosition(71, 760)).toBe(0);
+    expect(pagedScrollPosition(831, 760)).toBe(760);
+    expect(pagedScrollPosition(-689, 760)).toBe(-760);
   });
 
   it("groups PDF text items into readable line segments", () => {

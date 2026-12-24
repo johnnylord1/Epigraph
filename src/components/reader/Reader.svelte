@@ -18,7 +18,8 @@
   import { getCurrentWindow } from "../../lib/bridge/window";
   import { getServerAuthHeader, getServerUrl, gql, thumbUrl } from "../../lib/client";
   import { acquireResolvedMediaUrl, preloadBlobUrls, resetImageCache, resolvedImage, warmResolvedMediaUrl } from "../../lib/imageCache";
-  import { ENQUEUE_DOWNLOAD, ENQUEUE_CHAPTERS_DOWNLOAD } from "../../lib/queries";
+  import { ENQUEUE_DOWNLOAD, ENQUEUE_CHAPTERS_DOWNLOAD, UPDATE_CHAPTERS_PROGRESS } from "../../lib/queries";
+  import { requestProgressMirror } from "../../lib/syncdProgressMirror";
   import { fetchSourceChapterPages } from "../../lib/manga/runtime";
   import { toSuwayomiWebViewUrl } from "../../lib/suwayomiWebView";
   import { openChapterPage } from "../../lib/reader/chapterPage";
@@ -53,7 +54,7 @@
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
   import { settleReaderOperation } from "../../lib/reader/closeOperation";
   import { storedChapterPage } from "../../lib/reader/storedChapterPage";
-  import { chapterHeading, chapterHeadingLine, chapterHeadingParts } from "../../lib/reader/readerLabels";
+  import { chapterHeadingLine, chapterHeadingParts } from "../../lib/reader/readerLabels";
   import { setReading } from "../../lib/discord";
   import { resolvePerformanceSettings } from "../../lib/runtimeSettings";
   import { queueReadingAheadDownloads } from "../../lib/downloads/readingDownloads";
@@ -476,7 +477,7 @@
   }
 
   const currentBookmark = $derived(displayChapter ? store.bookmarks.find(b => !b.auto && b.chapterId === displayChapter!.id) : undefined);
-  const isBookmarked = $derived(!!currentBookmark && currentBookmark.pageNumber === store.pageNumber);
+  const isBookmarked = $derived(currentBookmark ? currentBookmark.pageNumber === store.pageNumber : Boolean(displayChapter?.isBookmarked));
   // the chapter in view (in a strip, the one on screen) and its page on the source site, for the comments panel
   const commentsTarget = $derived.by(() => {
     const chapter = displayChapter;
@@ -644,10 +645,9 @@
     return chapter.name || $_("detail_chapterNumber", { value: chapter.chapterNumber });
   }
 
-  /** The chapter a transition screen leads to, numbered: "Chapter 46 · The Bell Beneath the River". */
+  /** The chapter a transition screen leads to, named as in the bar: "Chapter 46 · The Bell Beneath the River". */
   function chapterHeadingOf(chapter: { name?: string | null; chapterNumber?: number | null }) {
-    return chapterHeading(chapter.name, chapter.chapterNumber, (value) => $_("detail_chapterNumber", { value }))
-      || $_("reader_chapterFallback");
+    return chapterBarTitle(chapter) || $_("reader_chapterFallback");
   }
 
   const visibleChunkLastPage = $derived.by(() => {
@@ -1811,15 +1811,35 @@
 
   const notDownloadedLabel = (count: number) => count === 1 ? $_("ui_notYetDownloadedOne") : $_("ui_notYetDownloaded", { count });
 
+  function applyLocalChapterBookmark(chapterId: number, bookmarked: boolean) {
+    const patch = (chapter: typeof store.activeChapter) => chapter && chapter.id === chapterId && chapter.isBookmarked !== bookmarked
+      ? { ...chapter, isBookmarked: bookmarked }
+      : chapter;
+    const nextList = store.activeChapterList.map((chapter) => patch(chapter)!);
+    if (nextList.some((chapter, index) => chapter !== store.activeChapterList[index])) store.activeChapterList = nextList;
+    store.activeChapter = patch(store.activeChapter);
+  }
+
   function toggleBookmark() {
     const ch    = displayChapter;
     const manga = store.activeManga;
     if (!ch || !manga) return;
-    if (isBookmarked) {
+    const nextBookmarked = !isBookmarked;
+    if (!nextBookmarked) {
       removeBookmark(ch.id);
       resumeVisible = false;
     } else {
       addBookmark({ mangaId: manga.id, mangaTitle: manga.title, thumbnailUrl: manga.thumbnailUrl, chapterId: ch.id, chapterName: ch.name, pageNumber: store.pageNumber });
+    }
+    applyLocalChapterBookmark(ch.id, nextBookmarked);
+    if (ch.id > 0) {
+      void gql(UPDATE_CHAPTERS_PROGRESS, { ids: [ch.id], isBookmarked: nextBookmarked })
+        .then(() => {
+          if (!isDetachedReaderWindow()) {
+            requestProgressMirror({ mangaIds: [manga.id], chapterIds: [ch.id], byHand: true });
+          }
+        })
+        .catch(console.error);
     }
   }
 
@@ -2903,6 +2923,7 @@
     gap: 8px;
     width: 120px;
     margin-top: 16px;
+    white-space: nowrap;
     font-size: 11.5px;
     color: var(--ep-ink-3);
     font-variant-numeric: tabular-nums;

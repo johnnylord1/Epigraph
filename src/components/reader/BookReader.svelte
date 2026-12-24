@@ -73,7 +73,7 @@
   import type { ReaderChapterItem } from "./ReaderChapterSheet.svelte";
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
   import { settleReaderOperation } from "../../lib/reader/closeOperation";
-  import { createDomTtsTextProvider, createTtsController } from "../../lib/reader/tts";
+  import { createDomTtsTextProvider, createTtsController, pagedScrollPosition } from "../../lib/reader/tts";
   import { captureScrollAnchor, restoreScrollAnchor, type ScrollAnchor } from "../../lib/reader/scrollAnchor";
   import { clampReaderPage, registerReaderCloseGuard, selectDominantReaderPage, type VisibleReaderPage } from "../../lib/reader/runtime";
   import { resolveReaderRuntimeSettings } from "../../lib/reader/readerRuntimeSettings";
@@ -209,6 +209,20 @@
       if (rendition === currentRendition && continueAtHref === target) continueAtHref = null;
     });
   });
+  /** In page flow the paragraph's page comes up whole; centering it would leave the column between two pages. */
+  function showEpubParagraph(node: HTMLElement) {
+    const container = hostEl?.querySelector<HTMLElement>(".epub-container");
+    const frame = node.ownerDocument.defaultView?.frameElement;
+    if (store.settings.bookReaderFlow !== "paginated" || !container || !frame) {
+      node.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    // A pixel in, so rounding never picks the page before.
+    const offset = container.scrollLeft + frame.getBoundingClientRect().left - container.getBoundingClientRect().left
+      + node.getBoundingClientRect().left + 1;
+    container.scrollLeft = pagedScrollPosition(offset, container.clientWidth);
+  }
+
   let lastDiscordTtsPlaying = false;
   let lastDiscordBookId: string | null = null;
   let lastDiscordPrivacySignature: string | null = null;
@@ -1478,7 +1492,7 @@
       const doc = contents?.document;
       if (!doc?.body || doc === spokenDocument) return;
       spokenDocument = doc;
-      const provider = createDomTtsTextProvider(doc.body);
+      const provider = createDomTtsTextProvider(doc.body, undefined, showEpubParagraph);
       tts.setProvider({
         ...provider,
         highlightSegment(index, scroll = true) {
@@ -2824,6 +2838,7 @@
           <label class="rp-field">
             <MagnifyingGlass size={13} />
             <input type="search" aria-label={$_("reader_panel_searchBook")} placeholder={$_("reader_panel_searchBook")} bind:value={findQuery} maxlength={180}
+              {@attach (field: HTMLInputElement) => field.focus({ preventScroll: true })}
               oninput={() => { findRun += 1; findStatus = "idle"; findMatches = []; }} />
           </label>
           <button class="rp-field-go" type="submit" disabled={!findQuery.trim() || loading}>{$_("shell_search")}</button>
@@ -3108,6 +3123,10 @@
     display: block;
     background: var(--component-reader-core-pdf-page-bg);
     border-radius: var(--component-reader-core-pdf-page-radius);
+  }
+
+  /* Inverted with the page in dark mode, the page shadow would glow gray around the canvas. */
+  .book-viewer:not(.pdf-dark) .pdf-stage canvas {
     box-shadow: var(--component-reader-core-pdf-page-shadow);
   }
 
@@ -3318,6 +3337,9 @@
     display: block;
     background: var(--component-reader-core-pdf-page-bg);
     border-radius: var(--component-reader-core-pdf-page-radius);
+  }
+
+  .book-viewer:not(.pdf-dark) :global(.pdf-page-wrapper canvas) {
     box-shadow: var(--component-reader-core-pdf-page-compact-shadow);
   }
 </style>
