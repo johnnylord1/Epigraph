@@ -218,7 +218,7 @@
   .comic[data-paper="gray"] { --paper: color-mix(in oklab, gray 60%, transparent); }
   .comic[data-paper="white"] { --paper: color-mix(in oklab, white 30%, transparent); }
   .comic[data-paper="auto"] { --paper: color-mix(in oklab, var(--ep-accent) 12%, transparent); }
-  .window { --w: 118px; position: relative; display: block; width: var(--w); height: 177px; clip-path: inset(0 0 -24px); }
+  .window { --w: 118px; position: relative; display: block; width: var(--w); height: 177px; overflow-x: clip; }
   .window.is-double { width: calc(var(--w) * 2); }
   .window.is-strip { --w: 124px; height: 214px; clip-path: none; overflow: hidden; mask: linear-gradient(transparent, black 18%, black 82%, transparent); }
   .roll { position: absolute; top: 0; left: 0; display: flex; animation: turn 9s cubic-bezier(0.6, 0, 0.2, 1) infinite; --step: calc(var(--w) * -1); }

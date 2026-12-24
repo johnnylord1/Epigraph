@@ -13,6 +13,7 @@
     type BooksLibrarySortMode,
     normalizeBooksCategorySelection,
   } from "../../lib/library/booksSection";
+  import { orderBooksWall } from "../../lib/library/booksWallOrder";
   import { buildNovelShelf } from "../../lib/novels/libraryShelf";
   import { getHardcoverUserBooks, loadHardcoverState, type HardcoverNovelTrackRecord } from "../../lib/novels/hardcover";
   import type { BookEntry } from "../../lib/books/types";
@@ -1388,6 +1389,19 @@
       ? standardFilteredNovelEntries.filter((entry) => genreListMatches(entry.tags, activeLibraryGenre))
       : standardFilteredNovelEntries,
   );
+  // One kind alone already comes in order.
+  const booksWallOrder = $derived(
+    genreFilteredBooks.length > 0 && genreFilteredNovelEntries.length > 0
+      ? orderBooksWall({
+          books: genreFilteredBooks,
+          novels: genreFilteredNovelEntries,
+          progressByBookId: bookProgressByBookId,
+          progressByNovelId: novelProgressByNovelId,
+          sortMode: bookSortMode,
+          sortDir: bookSortDir,
+        })
+      : null,
+  );
   const genreFilteredBooksTotal = $derived(genreFilteredBooks.length + genreFilteredNovelEntries.length);
   const booksBodyViewKey = $derived(
     `${booksViewKey}|standard:${activeBooksStandardFilter}|novels:${novelsLibraryState.updatedAtMs ?? 0}:${genreFilteredNovelEntries.length}|recent:${libraryRecent.id ?? "none"}`,
@@ -1543,7 +1557,8 @@
           title: candidate.title,
           coverSrc: featuredCoverSrc(candidate),
           chapterLabel: chapterLabel(entry?.chapterName) || $_("home_continueReading"),
-          unreadLabel: candidate.unreadCount ? $_("activity_newCount", { values: { count: candidate.unreadCount } }) : undefined,
+          unreadLabel: !candidate.unreadCount ? undefined
+            : candidate.unreadCount === 1 ? $_("shell_recentNewOne") : $_("activity_newCount", { values: { count: candidate.unreadCount } }),
           onOpen: () => openMangaDetail(candidate),
         };
       });
@@ -1616,7 +1631,7 @@
               id: `novel:${entry.id}`,
               title: entry.title,
               coverSrc: entry.coverUrl,
-              chapterLabel: getNovelResumeChapter(novelsLibraryState, entry.id)?.title ?? $_("home_continueReading"),
+              chapterLabel: chapterLabel(getNovelResumeChapter(novelsLibraryState, entry.id)?.title) || $_("home_continueReading"),
               unreadLabel: undefined,
               onOpen: () => openNovelCard(entry.id),
             },
@@ -1629,13 +1644,15 @@
     };
     if (novel && (!local || novelAt > localAt)) {
       const chapter = getNovelResumeChapter(novelsLibraryState, novel.id);
+      const { total = 0, read = 0 } = novelsShelf.cardContext.readCounts.get(novel.id) ?? {};
+      const stopped = total > 0 ? $_("home_whereYouStoppedProgress", { values: { read, total } }) : $_("home_whereYouStopped");
       return {
         id: novel.id,
         title: novel.title,
         author: novel.author ?? "",
         coverSrc: novel.coverUrl,
-        eyebrow: novelAt > 0 && chapter ? $_("library.hero.whereStoppedChapter", { chapter: chapter.chapterNumber ?? chapter.order }) : $_("home.inYourLibrary"),
-        detail: novelAt > 0 ? (chapter?.title ?? "") : "",
+        eyebrow: novelAt > 0 ? stopped : $_("home.inYourLibrary"),
+        detail: novelAt > 0 ? chapterLabel(chapter?.title) : "",
         started: novelAt > 0,
         alsoReading: buildAlsoReading(null, novel.id),
         onResume: () => resumeNovel(novel.id),
@@ -2938,6 +2955,7 @@
         books={genreFilteredBooks}
         totalBooks={genreFilteredBooksTotal}
         timeline={booksTimeline}
+        cardOrder={booksWallOrder}
         viewKey={booksBodyViewKey}
         viewMode={displaySettings.viewMode}
         preferredColumns={displaySettings.preferredColumns}

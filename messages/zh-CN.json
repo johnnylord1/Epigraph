@@ -579,6 +579,7 @@
   "detail_stats_chapters": "章节",
   "detail_stats_unread": "未读",
   "detail_stats_downloaded": "已下载",
+  "detail_stats_downloadedOne": "已下载",
   "detail_folders_loading": "加载书架",
   "detail_folders_emptyTitle": "还没有书架",
   "detail_folders_emptyBody": "在“设置”中创建一个书架来组织本系列。",
@@ -1492,6 +1493,8 @@
   "settings_inline_newCategoryName": "新书架名称…",
   "settings_inline_loadingCategories": "正在加载书架",
   "settings_categories_loadError": "无法加载书架",
+  "settings_categories_changeError": "无法更改书架",
+  "settings_category_nameTaken": "已有名为“{name}”的书架。",
   "settings_categories_serverAwayBody": "服务器响应后会显示漫画书架。",
   "settings_inline_moveUp": "上移",
   "settings_inline_down": "下移",
@@ -3157,7 +3160,6 @@
   "library_refresh_checkingProgress": "正在检查 {current}/{total}",
   "library_addFiles": "添加文件",
   "library_empty": "书库为空",
-  "library_hero_whereStoppedChapter": "上次读到 · {chapter}",
   "library_hero_whereStoppedPercent": "上次读到 · {percent}%",
   "library_hero_mangaFallback": "漫画 {id}",
   "library_hero_restoredTitle": "已恢复 {title}",
@@ -3600,5 +3602,6 @@
   "home_leftUnitOne": "章未读",
   "settings_security_flareBuiltin": "内置",
   "settings_security_socksAddressInvalid": "请使用类似 127.0.0.1:1080 的地址。",
-  "settings_security_flareBuiltinHint": "由 Epigraph 处理，无需安装。"
+  "settings_security_flareBuiltinHint": "由 Epigraph 处理，无需安装。",
+  "detail_actions_removeBookmark": "移除书签"
 }

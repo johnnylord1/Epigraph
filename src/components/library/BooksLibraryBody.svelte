@@ -64,6 +64,8 @@
     onClearFilters?: () => void;
     /** An open recent: shows its books and novels in its order, with day rails and captions. */
     timeline?: LibraryTimeline | null;
+    /** Card ids of books and novels in the order the sort asks for; without it books come first. */
+    cardOrder?: string[] | null;
   };
 
   let {
@@ -88,6 +90,7 @@
     filtersActive = false,
     onClearFilters,
     timeline = null,
+    cardOrder = null,
   }: Props = $props();
 
   const win = getCurrentWindow();
@@ -164,18 +167,19 @@
     return hasStarted ? "In progress" : "Not started";
   }
 
-  // In a recent the cards follow its order instead of books first, then novels.
+  // In a recent the cards follow its order instead of the sort's.
   const timelineCardIds = $derived(
     timeline
       ? timeline.entries.map((entry) => entry.cardId).filter((cardId) => bookByCardId.has(cardId) || novelByCardId.has(cardId))
       : null,
   );
+  const orderedCardIds = $derived(timelineCardIds ?? cardOrder);
   const timelineEntryByCardId = $derived(
     timeline ? new Map(timeline.entries.map((entry) => [entry.cardId, entry])) : null,
   );
   const timelineDayLabels = $derived(timeline && timelineCardIds ? libraryTimelineDayLabels(timelineCardIds, timeline) : null);
   const timelineEmptyCopy = $derived(timeline ? libraryRecentEmptyCopy(timeline.recent, store.settings) : null);
-  const totalCardCount = $derived(timelineCardIds ? timelineCardIds.length : books.length + novelEntries.length);
+  const totalCardCount = $derived(orderedCardIds ? orderedCardIds.length : books.length + novelEntries.length);
   const layout = $derived(
     computeLibraryLayout({
       availableWidth: contentWidth,
@@ -260,8 +264,8 @@
   }
 
   function getRawCardAt(index: number): LibraryCardVM | null {
-    if (timelineCardIds) {
-      const cardId = timelineCardIds[index];
+    if (orderedCardIds) {
+      const cardId = orderedCardIds[index];
       const timedBook = cardId ? bookByCardId.get(cardId) : undefined;
       const timedNovel = cardId && !timedBook ? novelByCardId.get(cardId) : undefined;
       const card = timedBook ? buildRawBookCard(timedBook) : timedNovel ? buildRawNovelCard(timedNovel) : null;
@@ -286,7 +290,7 @@
   }
 
   function getCardIdAt(index: number): string {
-    if (timelineCardIds) return timelineCardIds[index] ?? String(index);
+    if (orderedCardIds) return orderedCardIds[index] ?? String(index);
     const book = books[index];
     if (book) return createBookLibraryCardId(book.id);
     const novel = novelEntries[index - books.length];

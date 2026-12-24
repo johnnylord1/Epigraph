@@ -838,8 +838,8 @@
     progressPercent={(readStats && activeDetail.inLibrary ? readStats.progressPercent : novelCounts.progressPercent) * 100}
     metrics={peekNotInLibrary ? [] : [
       { label: $_("detail.stats.chapters"), value: String(novelCounts.total) },
-      { label: $_("detail.stats.unread"), value: String(novelCounts.unread) },
-      { label: $_("detail.stats.downloaded"), value: String(downloadedCount) },
+      { label: novelCounts.unread === 1 ? $_("books_unread") : $_("detail.stats.unread"), value: String(novelCounts.unread) },
+      { label: downloadedCount === 1 ? $_("detail_stats_downloadedOne") : $_("detail.stats.downloaded"), value: String(downloadedCount) },
     ]}
     summaryLabel={peekNotInLibrary && novelCounts.total > 0
       ? novelCounts.total === 1 ? $_("preview.chapterCountOne") : $_("detail.chapterCount", { count: novelCounts.total })

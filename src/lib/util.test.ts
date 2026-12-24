@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Source } from "./types";
-import { createNsfwFilter, filterBrowseLanguages, dedupeSources, preferredSourceLanguage, shouldHideNsfw, visibleManga } from "./util";
+import { createNsfwFilter, filterBrowseLanguages, dedupeSources, matchPreferredLanguage, preferredSourceLanguage, shouldHideNsfw, visibleManga } from "./util";
 
 const source = (id: string, name: string, lang: string): Source => ({
   id,
@@ -34,6 +34,23 @@ describe("dedupeSources", () => {
   it("matches a regional variant by its base language", () => {
     expect(dedupeSources(sources, "pt").map((entry) => entry.id)).toEqual(["mp-pt", "other"]);
     expect(dedupeSources(sources, "pt-BR").map((entry) => entry.id)).toEqual(["mp-pt", "other"]);
+  });
+
+  it("prefers an exact regional match ignoring case over a bare base-language source", () => {
+    const regional = [
+      source("md-pt", "MangaDex", "pt"),
+      source("md-pt-br", "MangaDex", "pt-br"),
+      source("md-en", "MangaDex", "en"),
+    ];
+    expect(dedupeSources(regional, "pt-BR").map((entry) => entry.id)).toEqual(["md-pt-br"]);
+  });
+});
+
+describe("matchPreferredLanguage", () => {
+  it("matches exact codes ignoring case before falling back to base language", () => {
+    expect(matchPreferredLanguage(["en", "pt", "pt-br"], "pt-BR")).toBe("pt-br");
+    expect(matchPreferredLanguage(["en", "pt"], "pt-BR")).toBe("pt");
+    expect(matchPreferredLanguage(["en", "ja"], "pt-BR")).toBeNull();
   });
 });
 

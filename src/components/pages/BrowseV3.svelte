@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { translate } from "../../lib/i18n/runtime";
+  import { appliedAppLanguage, translate } from "../../lib/i18n/runtime";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { SvelteMap } from "svelte/reactivity";
@@ -26,7 +26,7 @@
   import { setNavigationPresence, setSearchingPresence } from "../../lib/discord";
   import { cache, CACHE_GROUPS, CACHE_KEYS, DEFAULT_TTL_MS, getPageSet } from "../../lib/cache";
   import { loadLibrarySnapshot } from "../../lib/library/snapshot";
-  import { filterBrowseLanguages, dedupeSources, dedupeMangaById, dedupeMangaByTitle, normalizeTitle, visibleManga, shouldHideSource } from "../../lib/util";
+  import { filterBrowseLanguages, dedupeSources, dedupeMangaById, dedupeMangaByTitle, matchPreferredLanguage, normalizeTitle, preferredSourceLanguage, visibleManga, shouldHideSource } from "../../lib/util";
   import { store, updateSettings, setSearchPrefill, disengageSearch, setExtensionsPanelHint, addToast, setSearchTabHint, setSearchBrowseHint, setSearchSourcesPaneHint, setActiveNovelDetail, setActiveBookId, setActiveManga, openMangaDetail, openReader, setNavPage, setSettingsOpen, setRuntimeSettingsTab, showProgressToast, finishProgressToast, clearProgressToast } from "../../store/state.svelte";
   import type { Chapter, Manga, Source, Tracker, TrackRecord, TrackSearch } from "../../lib/types";
   import NocturneState from "../shared/NocturneState.svelte";
@@ -647,12 +647,16 @@
       buckets.set(nameKey, bucket);
     }
 
+    const preferredLower = preferredLang.toLowerCase();
+    const preferredBase = preferredLower.split(/[-_]/)[0];
     const preferredLanguageRank = (source: BrowseSourceEntry) => {
       if (src_selectedLang !== "all") return source.lang === src_selectedLang ? 0 : 1;
-      if (source.lang === preferredLang) return 0;
-      if (source.lang === "en") return 1;
-      if (source.lang === "pt" || source.lang === "pt-BR") return 2;
-      return 3;
+      const lang = source.lang.toLowerCase();
+      if (lang === preferredLower) return 0;
+      if (preferredBase && lang.split(/[-_]/)[0] === preferredBase) return 1;
+      if (lang === "en") return 2;
+      if (lang === "pt" || lang === "pt-br") return 3;
+      return 4;
     };
 
     for (const bucket of buckets.values()) {
@@ -785,7 +789,9 @@
   let discoverSelectedTracker = $state<number | null>(null);
   let genreMode = $state<TagMode>("AND");
   let selectedGenres = $state<string[]>([]);
-  let preferredLang = store.settings?.preferredExtensionLang ?? "";
+  const preferredLang = $derived(
+    preferredSourceLanguage(store.settings?.preferredExtensionLang, appliedAppLanguage()),
+  );
   let catalogFeed: CatalogFeed = $state("popular");
   const includeNsfwSources = $derived(store.settings.showNsfw);
   let includeInLibrary = $state(true);
@@ -1489,8 +1495,10 @@
 
   $effect(() => {
     if (store.searchTabHint) {
-      activeBrowseTab = store.searchTabHint === "sources" ? "source" : store.searchTabHint;
+      const tab: SearchTab = store.searchTabHint === "sources" ? "source" : store.searchTabHint;
       setSearchTabHint(null);
+      // Sources and Browse share the title line's field, but not what is typed in it.
+      if (tab !== activeBrowseTab) untrack(() => selectBrowseTab(tab));
     }
     // The sidebar marks Browse or Sources from this, however the tab was opened (click, shortcut, link).
     if (presentation === "page") store.searchSection = activeBrowseTab === "source" ? "sources" : "browse";
@@ -1859,9 +1867,9 @@
 
   $effect(() => {
     if (allSources.length) {
-      const available = new Set(allSources.map((s) => s.lang));
-      kw_selectedLangs = available.has(preferredLang)
-        ? new Set([preferredLang])
+      const matched = matchPreferredLanguage(availableLangs, preferredLang);
+      kw_selectedLangs = matched
+        ? new Set([matched])
         : new Set(availableLangs.slice(0, 1));
     }
   });
@@ -5209,7 +5217,7 @@
     if (!src_catalogSources.length) return;
     const langs = new Set(src_catalogSources.map((s) => s.lang));
     if (src_selectedLang !== "all" && !langs.has(src_selectedLang)) {
-      src_selectedLang = langs.has(preferredLang) ? preferredLang : "all";
+      src_selectedLang = matchPreferredLanguage(langs, preferredLang) ?? "all";
     }
   });
 
@@ -5224,6 +5232,7 @@
     if (src_selectedLang !== "all") {
       return sources.filter((s) => s.lang === src_selectedLang || s.contentKind === "hardcover");
     }
+    const preferredMatch = matchPreferredLanguage(sources.map((s) => s.lang), preferredLang);
     const map = new Map<string, BrowseSourceEntry>();
     for (const source of sources) {
       const key = source.name;
@@ -5232,7 +5241,10 @@
         map.set(key, source);
         continue;
       }
-      if (source.lang === preferredLang || (existing.lang !== preferredLang && source.lang < existing.lang)) {
+      if (
+        (preferredMatch && source.lang === preferredMatch)
+        || (existing.lang !== preferredMatch && source.lang < existing.lang)
+      ) {
         map.set(key, source);
       }
     }

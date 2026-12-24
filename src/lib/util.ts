@@ -172,10 +172,11 @@ export function dedupeSources(sources: Source[], preferredLang: string): Source[
     if (!byName.has(src.name)) byName.set(src.name, []);
     byName.get(src.name)!.push(src);
   }
+  const preferredLower = preferredLang.trim().toLowerCase();
   const preferredBase = baseLanguage(preferredLang);
   const picked: Source[] = [];
   for (const group of byName.values()) {
-    const preferred = group.find((s) => s.lang === preferredLang)
+    const preferred = (preferredLower !== "" ? group.find((s) => s.lang.toLowerCase() === preferredLower) : undefined)
       ?? group.find((s) => preferredBase !== "" && baseLanguage(s.lang) === preferredBase);
     picked.push(preferred ?? group.sort((a, b) => a.lang.localeCompare(b.lang))[0]);
   }
@@ -184,6 +185,23 @@ export function dedupeSources(sources: Source[], preferredLang: string): Source[
 
 function baseLanguage(lang: string | null | undefined): string {
   return (lang ?? "").trim().toLowerCase().split(/[-_]/)[0];
+}
+
+/**
+ * Picks the source language code that best matches `preferredLang`: exact match ignoring case
+ * ("pt-br" for "pt-BR") before falling back to the base language ("pt").
+ */
+export function matchPreferredLanguage(available: Iterable<string>, preferredLang: string | null | undefined): string | null {
+  const target = (preferredLang ?? "").trim().toLowerCase();
+  if (!target) return null;
+  const targetBase = baseLanguage(target);
+  let baseMatch: string | null = null;
+  for (const code of available) {
+    const lower = code.toLowerCase();
+    if (lower === target) return code;
+    if (!baseMatch && targetBase && baseLanguage(lower) === targetBase) baseMatch = code;
+  }
+  return baseMatch;
 }
 
 /**

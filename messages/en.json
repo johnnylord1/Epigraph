@@ -579,6 +579,7 @@
   "detail_stats_chapters": "Chapters",
   "detail_stats_unread": "Unread",
   "detail_stats_downloaded": "Downloaded",
+  "detail_stats_downloadedOne": "Downloaded",
   "detail_folders_loading": "Loading shelves",
   "detail_folders_emptyTitle": "No shelves yet",
   "detail_folders_emptyBody": "Create a shelf in Settings to organize this series.",
@@ -1492,6 +1493,8 @@
   "settings_inline_newCategoryName": "New shelf name…",
   "settings_inline_loadingCategories": "Loading shelves",
   "settings_categories_loadError": "Couldn't load shelves",
+  "settings_categories_changeError": "Couldn't change the shelves",
+  "settings_category_nameTaken": "There's already a shelf called {name}.",
   "settings_categories_serverAwayBody": "Comic shelves show up once it answers.",
   "settings_inline_moveUp": "Move up",
   "settings_inline_down": "Down",
@@ -3157,7 +3160,6 @@
   "library_refresh_checkingProgress": "Checking {current} of {total}",
   "library_addFiles": "Add files",
   "library_empty": "Empty library",
-  "library_hero_whereStoppedChapter": "Where you stopped · {chapter}",
   "library_hero_whereStoppedPercent": "Where you stopped · {percent}%",
   "library_hero_mangaFallback": "Comic {id}",
   "library_hero_restoredTitle": "Restored {title}",
@@ -3600,5 +3602,6 @@
   "home_leftUnitOne": "left",
   "settings_security_flareBuiltin": "Built in",
   "settings_security_socksAddressInvalid": "Use an address like 127.0.0.1:1080.",
-  "settings_security_flareBuiltinHint": "Epigraph solves it. Nothing to install."
+  "settings_security_flareBuiltinHint": "Epigraph solves it. Nothing to install.",
+  "detail_actions_removeBookmark": "Remove bookmark"
 }

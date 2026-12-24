@@ -579,6 +579,7 @@
   "detail_stats_chapters": "章",
   "detail_stats_unread": "未読",
   "detail_stats_downloaded": "ダウンロード済み",
+  "detail_stats_downloadedOne": "ダウンロード済み",
   "detail_folders_loading": "本棚の読み込み中",
   "detail_folders_emptyTitle": "まだ本棚がありません",
   "detail_folders_emptyBody": "このシリーズを整理するには、[設定] で本棚を作成します。",
@@ -1492,6 +1493,8 @@
   "settings_inline_newCategoryName": "新しい本棚名…",
   "settings_inline_loadingCategories": "本棚を読み込み中",
   "settings_categories_loadError": "本棚を読み込めませんでした",
+  "settings_categories_changeError": "本棚を変更できませんでした",
+  "settings_category_nameTaken": "「{name}」という本棚はすでにあります。",
   "settings_categories_serverAwayBody": "応答があるとコミックの本棚が表示されます。",
   "settings_inline_moveUp": "上へ移動",
   "settings_inline_down": "下へ",
@@ -3157,7 +3160,6 @@
   "library_refresh_checkingProgress": "全{total}件中{current}件を確認中",
   "library_addFiles": "ファイルを追加",
   "library_empty": "ライブラリは空です",
-  "library_hero_whereStoppedChapter": "前回の続き · {chapter}",
   "library_hero_whereStoppedPercent": "前回の続き · {percent}%",
   "library_hero_mangaFallback": "コミック {id}",
   "library_hero_restoredTitle": "{title}を復元しました",
@@ -3600,5 +3602,6 @@
   "home_leftUnitOne": "章残り",
   "settings_security_flareBuiltin": "内蔵",
   "settings_security_socksAddressInvalid": "127.0.0.1:1080 のように入力してください。",
-  "settings_security_flareBuiltinHint": "Epigraph が処理します。インストール不要。"
+  "settings_security_flareBuiltinHint": "Epigraph が処理します。インストール不要。",
+  "detail_actions_removeBookmark": "しおりを外す"
 }

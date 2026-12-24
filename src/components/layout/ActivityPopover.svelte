@@ -613,7 +613,7 @@
   <header class="ep-actp__head">
     <strong class="ep-actp__title">{$_("activity_title")}</strong>
     {#if unseenCount > 0}
-      <span class="ep-actp__new">{$_("activity_newCount", { values: { count: unseenCount } })}</span>
+      <span class="ep-actp__new">{unseenCount === 1 ? $_("shell_recentNewOne") : $_("activity_newCount", { values: { count: unseenCount } })}</span>
     {/if}
     {#if hasVisibleItems}
       <button

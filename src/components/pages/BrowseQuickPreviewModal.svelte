@@ -12,7 +12,7 @@
   } from "../../lib/library/workFolders";
   import { cache, CACHE_GROUPS } from "../../lib/cache";
   import { comicSourceName } from "../../lib/library/comicFilters";
-  import { getCategoryDisplayName, normalizeCategories } from "../../lib/library/categories";
+  import { getCategoryDisplayName, normalizeCategories, withCategoryMember } from "../../lib/library/categories";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { fetchSourceMangaChapters, fetchSourceMangaDetails } from "../../lib/manga/runtime";
   import { genreDisplayLabel } from "../../lib/recommendations/genreLabels";
@@ -248,14 +248,7 @@
       if (!(await ensureInLibrary())) return;
       const holds = folderHolds(category);
       await setMangaFolders(manga.id, holds ? [] : [category.id], holds ? [category.id] : []);
-      setCategories(store.categories.map((entry) => {
-        if (entry.id !== category.id) return entry;
-        const nodes = entry.mangas?.nodes ?? [];
-        return {
-          ...entry,
-          mangas: { nodes: holds ? nodes.filter((node) => node.id !== manga.id) : [...nodes, { ...manga, inLibrary: true }] },
-        };
-      }));
+      setCategories(withCategoryMember(store.categories, category.id, manga, !holds));
       cache.clearGroup(CACHE_GROUPS.LIBRARY);
       void loadFolders();
     } catch (error) {

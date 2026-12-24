@@ -1301,6 +1301,13 @@
   function close() { setSettingsOpen(false); }
   function onKey(e: KeyboardEvent) {
     if (e.key !== "Escape" || e.defaultPrevented || listeningKey || themeEditor || syncDialog || themeToDelete || (advStorageOpen && storageAdvancedSource === "backup")) return;
+    if (selectOpen) {
+      e.preventDefault();
+      // The option that had the focus goes away with its list.
+      document.activeElement?.closest(".select-wrap")?.querySelector<HTMLElement>("button")?.focus();
+      selectOpen = null;
+      return;
+    }
     if (tab === "reader" && readerPage !== "main") {
       e.preventDefault();
       openReaderPage("main");
@@ -3192,6 +3199,18 @@
   };
   let catsLoading:    boolean      = $state(false);
   let catsError: OperationFailure | null  = $state(null);
+  let catsLoadFailed = $state(false);
+  let catNameTaken = $state<{ domain: "comics" | "books"; name: string } | null>(null);
+  /** The server refuses a second comic shelf with the same name, and two equal names tell nobody apart. */
+  function refuseTakenShelfName(name: string, exceptId: string | number | null = null): boolean {
+    const shelves: { id: string | number; name: string }[] = categoryDomain === "books"
+      ? store.settings.booksCategories
+      : store.categories.filter((c) => c.id !== 0);
+    const key = name.trim().toLocaleLowerCase();
+    const taken = shelves.some((c) => c.id !== exceptId && c.name.trim().toLocaleLowerCase() === key);
+    catNameTaken = taken ? { domain: categoryDomain, name: name.trim() } : null;
+    return taken;
+  }
   let categoryDomain: "comics" | "books" = $state("comics");
   let newFolderName   = $state("");
   let editingId: string | number | null = $state(null);
@@ -3249,7 +3268,7 @@
     };
   });
   async function loadCategories(includeMembers = false) {
-    catsLoading = true; catsError = null;
+    catsLoading = true; catsError = null; catsLoadFailed = false;
     try {
       const res = await gql<{ categories: { nodes: Category[] } }>(includeMembers ? GET_CATEGORIES_WITH_MANGA_IDS : GET_CATEGORIES);
       const zeroCat = store.categories.filter(c => c.id === 0);
@@ -3260,12 +3279,13 @@
       });
       setCategories([...zeroCat, ...merged]);
     } catch (e: any) {
+      catsLoadFailed = true;
       catsError = operationFailure(e, "outcomes.failed");
     } finally { catsLoading = false; }
   }
   async function createFolder() {
     const name = newFolderName.trim();
-    if (!name) return;
+    if (!name || refuseTakenShelfName(name)) return;
     if (categoryDomain === "books") {
       const nextCategory = createBooksCategory(store.settings.booksCategories, name);
       updateSettings({
@@ -3282,7 +3302,8 @@
   }
   function startEdit(id: string | number, name: string) { editingId = id; editingName = name; }
   async function commitEdit() {
-    if (editingId !== null && editingName.trim()) {
+    // A refused name keeps the old one, with the reason under the list.
+    if (editingId !== null && editingName.trim() && !refuseTakenShelfName(editingName, editingId)) {
       if (categoryDomain === "books") {
         updateSettings({
           booksCategories: renameBooksCategory(
@@ -6371,9 +6392,14 @@
               class="settings-cat-inline-row__input"
               placeholder={$_("settings_category_namePlaceholder")}
               bind:value={catNewName[domain]}
-              onkeydown={(event) => { if (event.key === "Enter") void addCategory(domain); if (event.key === "Escape") catNewName[domain] = ""; }}
+              aria-invalid={catNameTaken?.domain === domain || undefined}
+              oninput={() => { if (catNameTaken?.domain === domain) catNameTaken = null; }}
+              onkeydown={(event) => { if (event.key === "Enter") void addCategory(domain); if (event.key === "Escape" && catNewName[domain]) { event.stopPropagation(); catNewName[domain] = ""; catNameTaken = null; } }}
             />
           </label>
+          {#if catNameTaken?.domain === domain}
+            <p class="settings-mini-row__hint settings-cat-taken" role="alert">{$_("settings_category_nameTaken", { name: catNameTaken.name })}</p>
+          {/if}
         {/snippet}
         <section
           class="settings-pane"
@@ -6391,7 +6417,7 @@
                 {#if catsError && serverAway(catsError)}
                   <NocturneState layout="compact" tone="warning" icon="plug" title={$_("firstRun_shell_serverUnavailable")} body={$_("settings_categories_serverAwayBody")} actions={[{ label: $_("setup_retry"), onClick: () => void loadCategories() }]} />
                 {:else if catsError}
-                  <NocturneState layout="compact" tone="danger" icon="warning" title={$_("settings_categories_loadError")} body={presentOperationFailure(catsError, $_)} actions={[{ label: $_("setup_retry"), onClick: () => void loadCategories() }]} />
+                  <NocturneState layout="compact" tone="danger" icon="warning" title={catsLoadFailed ? $_("settings_categories_loadError") : $_("settings_categories_changeError")} body={presentOperationFailure(catsError, $_)} actions={[{ label: $_("setup_retry"), onClick: () => void loadCategories() }]} />
                 {:else if catsLoading && !store.categories.some((c) => c.id !== 0)}
                   <p class="settings-card__intro" role="status">{$_("settings_inline_loadingCategories")}</p>
                 {/if}
@@ -8182,6 +8208,7 @@
   .settings-page:not(.settings-page--first-run) .settings-cat-inline-row--add.settings-cat-inline-row { margin-top: 4px; box-shadow: var(--ep-field-line); cursor: text; }
   .settings-page:not(.settings-page--first-run) .settings-cat-inline-row--add.settings-cat-inline-row:focus-within { box-shadow: var(--ep-field-line-focus); }
   .settings-page:not(.settings-page--first-run) .settings-cat-inline-row--add .settings-cat-handle { cursor: text; }
+  .settings-page:not(.settings-page--first-run) .settings-cat-taken { margin: 6px 0 0 27px; color: var(--ep-danger); }
   .settings-page:not(.settings-page--first-run) .settings-cat-inline-row--add .settings-cat-inline-row__input { height: 100%; box-shadow: none; }
   .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__ask { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ep-ink-2); font-size: 12.5px; }
   .settings-page:not(.settings-page--first-run) .sr-only {

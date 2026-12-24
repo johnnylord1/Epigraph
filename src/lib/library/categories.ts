@@ -1,4 +1,4 @@
-import type { Category } from "../types";
+import type { Category, Manga } from "../types";
 
 export const COMPLETED_CATEGORY_NAME = "Completed";
 export const COMPLETED_CATEGORY_LABEL = "Finished";
@@ -11,6 +11,7 @@ export function isCompletedCategory(category: Pick<Category, "name"> | null | un
   return normalizeCategoryToken(category?.name) === normalizeCategoryToken(COMPLETED_CATEGORY_NAME);
 }
 
+/** Each shelf once, in the order the user gave them: the server lists them by id. */
 export function normalizeCategories<T extends Category>(cats: T[]): T[] {
   const seenIds = new Set<number>();
   let sawCompleted = false;
@@ -24,6 +25,15 @@ export function normalizeCategories<T extends Category>(cats: T[]): T[] {
 
     sawCompleted = true;
     return true;
+  }).sort((a, b) => a.order - b.order);
+}
+
+/** The shelf list after a work went into a shelf or out of it, so counts change without another read. */
+export function withCategoryMember(categories: Category[], categoryId: number, manga: Manga, member: boolean): Category[] {
+  return categories.map((category) => {
+    if (category.id !== categoryId) return category;
+    const others = (category.mangas?.nodes ?? []).filter((node) => node.id !== manga.id);
+    return { ...category, mangas: { nodes: member ? [...others, { ...manga, inLibrary: true }] : others } };
   });
 }
 

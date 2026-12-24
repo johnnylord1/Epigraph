@@ -939,6 +939,37 @@ describe("Settings", () => {
     expect(store.settingsOpen).toBe(settingsOpen);
   });
 
+  test("a shelf name already in use says so instead of failing to load the shelves", async () => {
+    const { container } = renderSettings();
+    Object.assign(store.settings, { booksCategories: [{ id: "books-category:1", name: "Classics", order: 1, includeInUpdate: "UNSET" }] });
+    await fireEvent.click(screen.getByRole("button", { name: "Shelves" }));
+    const input = [...container.querySelectorAll<HTMLInputElement>(".settings-cat-inline-row--add input")][1];
+    await fireEvent.input(input, { target: { value: " classics " } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(container.querySelector(".settings-cat-taken")?.textContent).toBe("There's already a shelf called classics.");
+    expect(store.settings.booksCategories).toHaveLength(1);
+    expect(input.value).toBe(" classics ");
+    await fireEvent.input(input, { target: { value: "Poetry" } });
+    expect(container.querySelector(".settings-cat-taken")).toBeNull();
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(store.settings.booksCategories.map((c) => c.name)).toEqual(["Classics", "Poetry"]);
+  });
+
+  test("Escape closes an open list, then the Settings page", async () => {
+    const { container } = renderSettings();
+    await fireEvent.click(screen.getByRole("button", { name: "General" }));
+    const settingsOpen = store.settingsOpen = true;
+    const trigger = container.querySelector<HTMLElement>("#general-app-language .select-btn")!;
+    await fireEvent.click(trigger);
+    container.querySelector<HTMLElement>("#general-app-language .select-option")!.focus();
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(container.querySelector("#general-app-language .select-menu")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(store.settingsOpen).toBe(settingsOpen);
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(store.settingsOpen).toBe(false);
+  });
+
   test("refuses a downloads folder inside the current one before the server switches to it", async () => {
     const baseInvoke = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation((async (command: string, args?: Record<string, any>) => {

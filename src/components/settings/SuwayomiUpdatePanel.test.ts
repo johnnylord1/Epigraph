@@ -156,6 +156,31 @@ describe("SuwayomiUpdatePanel", () => {
     await expectNoUpdateActions();
   });
 
+  test("keeps loading the runtime status when a cached blocked check already exists on mount", async () => {
+    recordSuwayomiUpdateCheck({
+      status: "blocked",
+      currentVersion: null,
+      latestCompatibleVersion: null,
+      releaseTag: null,
+      releaseUrl: null,
+      updateAllowed: false,
+      blockReason: "Could not prove Epigraph owns the local server.",
+      notes: null,
+      releaseNotes: null,
+    });
+    getSuwayomiRuntimeStatusMock.mockResolvedValue(runtime({
+      mode: "managed-bundled",
+      version: "v2.1.1867",
+      updateAllowed: true,
+    }));
+
+    render(SuwayomiUpdatePanel);
+
+    await waitFor(() => expect(screen.getByText("Version v2.1.1867")).toBeTruthy());
+    expect(screen.getByText("Managed by Epigraph")).toBeTruthy();
+    expect(screen.queryByText("checking")).toBeNull();
+  });
+
   test("keeps a blocked managed runtime blocked when a cached check reports an available update", async () => {
     const blockReason = "Suwayomi updates are temporarily disabled for this bundled runtime.";
     getSuwayomiRuntimeStatusMock.mockResolvedValue(runtime({

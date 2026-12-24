@@ -1648,7 +1648,7 @@
                 </span>
                 {#if Number(item.metadata?.unread ?? 0) > 0}
                   <span class="search-palette__result-hint">
-                    <span class="search-palette__fresh">{$_("activity_newCount", { count: item.metadata?.unread })}</span>
+                    <span class="search-palette__fresh">{Number(item.metadata?.unread) === 1 ? $_("shell_recentNewOne") : $_("activity_newCount", { count: item.metadata?.unread })}</span>
                     {#if activeHomeIndex === idx}<kbd>Enter</kbd>{/if}
                   </span>
                 {:else if activeHomeIndex === idx}

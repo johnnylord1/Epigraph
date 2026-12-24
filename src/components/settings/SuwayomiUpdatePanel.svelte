@@ -43,6 +43,7 @@
   let detailsOpen = $state(false);
   let changelogOpen = $state(false);
   let operationSerial = 0;
+  let runtimeRefreshSerial = 0;
   let lastAppliedCachedCheckKey = "";
 
   const busy = $derived(["checking", "downloading", "installing", "restarting", "rollingBack"].includes(uiState));
@@ -178,15 +179,20 @@
   }
 
   async function refreshRuntime() {
+    const refresh = ++runtimeRefreshSerial;
     const operation = nextOperation();
     uiState = "checking";
     message = $_("suwayomi.update.checkingRuntime");
     try {
       const status = await getSuwayomiRuntimeStatus();
-      if (!isCurrentOperation(operation)) return;
+      if (refresh !== runtimeRefreshSerial) return;
       applyRuntimeStatus(status);
+      // A cached check from startup can land while runtime status is still loading; reapply it once an updatable runtime is known.
+      if (status.updateAllowed && checkResult && (isCurrentOperation(operation) || !checkResult.updateAllowed || checkResult.status === "blocked")) {
+        applyCheckResult(checkResult);
+      }
     } catch (error) {
-      if (!isCurrentOperation(operation)) return;
+      if (refresh !== runtimeRefreshSerial) return;
       fail(error);
     }
   }

@@ -19,6 +19,21 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
+- Bookmarking a comic chapter in the reader or from its chapter menu now saves the bookmark to the server and syncs it with paired phones and computers, and bookmarks placed on another device show in the reader too.
+- Browse now starts on the app's language (such as Portuguese from Brazil) when no other preferred source language was chosen, matching Home.
+- Books and novels in the Books tab now sort together as one list, and the Books hero shows how many chapters of a novel are read instead of a bare number.
+- Settings › About no longer stays stuck on "checking" with an unknown Suwayomi version when a background update check finished before About opened.
+- Importing several books at once with a phone or another computer paired no longer loses some of them. Edits made here while a change arrives from another device, to a book, a novel or a shelf, are now kept together with it.
+- Reading a novel no longer overwrites library changes that arrived from another device while the chapter was open.
+- Novel sources that ask for the new LNReader error helper, such as AllNovelFull 2.4, load again.
+- Novel sources behind a Cloudflare check work with Epigraph's built-in solver when a title is opened, not only in search.
+- Reading an EPUB aloud in page view keeps the text column in place. Search in book is ready to type when it opens, and a dark PDF page no longer has a gray glow around it.
+- The sidebar lists shelves in your order and updates their counts as soon as a work is filed from its own page.
+- Escape closes an open list in Settings before it leaves Settings, and the reader settings no longer slide sideways.
+- Creating a shelf with a name already in use says so.
+- Storage no longer counts the covers of library works as downloads.
+- The end of a comic or novel chapter names it as the rest of the reader does ("Chapter 2" instead of "Ch.2"), and counts of one read "1 new" and "1 unread" in every language.
+- What you type in the Sources search no longer shows up in Browse's search.
 - Comics from sources such as MANGA Plus, whose addresses differ only after the `#`, sync as separate works. Before, they shared one record: only one reached the phone, and removing one could remove another. Works already mixed up are separated on the first sync. Update the phone too; until then its older version leaves these works out of sync.
 - Removing a comic on the phone no longer marks its chapters unread on the computer.
 - Chapter dates from earlier years are no longer cut off in the chapter lists of comics and novels.

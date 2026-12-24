@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Category } from "../types";
-import { completedCategoryCleanupPlan, loadCategoriesWithMembers } from "./categories";
+import type { Category, Manga } from "../types";
+import { completedCategoryCleanupPlan, loadCategoriesWithMembers, normalizeCategories, withCategoryMember } from "./categories";
 
 function category(id: number, name: string, memberIds?: number[]): Category {
   return {
@@ -30,6 +30,23 @@ describe("completedCategoryCleanupPlan", () => {
       keep: null,
       duplicates: [],
     });
+  });
+});
+
+describe("the shelf list", () => {
+  it("follows the order the user set, not the ids the server lists by", () => {
+    const shelves = [category(0, "Default"), { ...category(1, "Favorites"), order: 2 }, { ...category(2, "To read"), order: 1 }];
+    expect(normalizeCategories(shelves).map(({ name }) => name)).toEqual(["Default", "To read", "Favorites"]);
+  });
+
+  it("counts a work once when it goes into a shelf, and drops it when it leaves", () => {
+    const work = { id: 10, inLibrary: true } as Manga;
+    const ids = (categories: Category[]) => categories.map((entry) => entry.mangas?.nodes.map(({ id }) => id));
+    const shelves = [category(1, "Favorites", [10, 11]), category(2, "To read")];
+
+    expect(ids(withCategoryMember(shelves, 2, work, true))).toEqual([[10, 11], [10]]);
+    expect(ids(withCategoryMember(shelves, 1, work, true))).toEqual([[11, 10], undefined]);
+    expect(ids(withCategoryMember(shelves, 1, work, false))).toEqual([[11], undefined]);
   });
 });
 
