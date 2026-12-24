@@ -38,6 +38,9 @@ interface LocalBookRepository {
 
     suspend fun getProgress(bookId: String): ReaderLocator?
 
+    /** The saved position now and each time it changes, on this device or through sync. */
+    fun observeProgress(bookId: String): Flow<ReaderLocator?>
+
     /** Books with a reading position saved after [readAfter], most recently read first. */
     suspend fun recentlyRead(readAfter: Long): List<LocalBookRecentRead>
 

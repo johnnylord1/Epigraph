@@ -16,6 +16,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -450,6 +451,11 @@ class LocalBookRepositoryImpl(
     override suspend fun getProgress(bookId: String): ReaderLocator? =
         handler.awaitOneOrNull { local_booksQueries.findProgress(bookId) }
             ?.let { decodeLocator(it.locator_json, bookId) }
+
+    override fun observeProgress(bookId: String): Flow<ReaderLocator?> =
+        handler.subscribeToOneOrNull { local_booksQueries.findProgress(bookId) }
+            .map { row -> row?.let { decodeLocator(it.locator_json, bookId) } }
+            .distinctUntilChanged()
 
     override suspend fun recentlyRead(readAfter: Long): List<LocalBookRecentRead> =
         handler.awaitList { local_booksQueries.findRecentlyRead(readAfter) }.mapNotNull { row ->

@@ -16,6 +16,9 @@ All notable changes to this project will be documented in this file.
   device.
 - Rotating the screen in the PDF reader's continuous mode keeps the same part of the page in the
   centre. The page indicator no longer advances by one page.
+- A book's page follows a reading position that arrives from another device while it is open, and
+  Continue opens at the newest position. Before, it could open at the old place and save that over
+  the newer one.
 
 ## [1.10.5] - 2026-12-06
 

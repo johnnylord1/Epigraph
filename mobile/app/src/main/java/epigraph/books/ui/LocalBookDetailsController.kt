@@ -112,6 +112,8 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.forEach
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.ItemTouchHelper
 import com.google.android.material.snackbar.Snackbar
 import epigraph.books.reader.BookChapterProgress
@@ -238,6 +240,7 @@ class LocalBookDetailsController(bundle: Bundle? = null) :
             updateFab()
             activity?.invalidateOptionsMenu()
             setTitle()
+            followProgress()
         }
     }
 
@@ -625,6 +628,14 @@ class LocalBookDetailsController(bundle: Bundle? = null) :
         viewScope.launch { reloadChapterState() }
     }
 
+    /** Shows a position that sync brings while the page is open; the reader covers it otherwise. */
+    private suspend fun followProgress() {
+        val lifecycle = (activity as? AppCompatActivity)?.lifecycle ?: return
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            repository.observeProgress(bookId).collect { reloadChapterState() }
+        }
+    }
+
     private suspend fun reloadChapterState() {
         val helper = chapterProgress ?: return
         val (currentProgress, currentState) = withContext(Dispatchers.IO) {
@@ -773,9 +784,22 @@ class LocalBookDetailsController(bundle: Bundle? = null) :
     }
 
     private fun readNextChapter() {
-        val helper = chapterProgress ?: return
-        val next = helper.nextChapter(chapterState, progress) ?: return
-        openReader(if (next == helper.resumableChapter(chapterState, progress)) null else helper.startOf(next))
+        openChapter { helper -> helper.nextChapter(chapterState, progress) }
+    }
+
+    /**
+     * Opens the chapter from [pick], resuming the saved position when it is in that chapter. The
+     * position is read again first: opening at one that sync has replaced would save the old place
+     * over the newer one.
+     */
+    private fun openChapter(pick: (BookChapterProgress) -> Int?) {
+        viewScope.launch {
+            reloadChapterState()
+            val helper = chapterProgress ?: return@launch
+            val chapter = pick(helper) ?: return@launch
+            val resumes = helper.resumableChapter(chapterState, progress) == chapter
+            openReader(if (resumes) null else helper.startOf(chapter))
+        }
     }
 
     /**
@@ -1035,11 +1059,7 @@ class LocalBookDetailsController(bundle: Bundle? = null) :
                     markChapters(range, read = mode == ChapterRangeMode.MarkRead)
                 }
             }
-            else -> {
-                val helper = chapterProgress ?: return
-                val resumes = helper.resumableChapter(chapterState, progress) == index
-                openReader(if (resumes) null else helper.startOf(index))
-            }
+            else -> openChapter { index }
         }
     }
 
