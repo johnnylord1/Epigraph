@@ -463,6 +463,61 @@ fn restarted_book_keys(previous: Option<&Value>, next: &Value) -> HashSet<String
         .collect()
 }
 
+/// Read chapters the user marked unread in this save. Core keeps a chapter read once any device
+/// read it, so only these may take it back; a stale save that merely lost the mark may not.
+fn restarted_novel_chapter_keys(
+    previous: Option<&Value>,
+    next: &Value,
+    device_id: &str,
+    now: i64,
+) -> HashSet<String> {
+    let rows = |doc: &Value| -> HashMap<String, (bool, i64)> {
+        doc.get("chapters")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|row| {
+                Some((
+                    row.get("id")?.as_str()?.to_owned(),
+                    (
+                        row.get("unread").and_then(Value::as_bool).unwrap_or(true),
+                        row.get("resetAt").and_then(Value::as_i64).unwrap_or(0),
+                    ),
+                ))
+            })
+            .collect()
+    };
+    let before = previous.map(rows).unwrap_or_default();
+    let restarted = next
+        .get("chapters")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|row| {
+            let id = row.get("id").and_then(Value::as_str).unwrap_or_default();
+            let reset_at = row.get("resetAt").and_then(Value::as_i64).unwrap_or(0);
+            row.get("unread").and_then(Value::as_bool).unwrap_or(true)
+                && before
+                    .get(id)
+                    .is_some_and(|(unread, reset_before)| !unread && reset_at > *reset_before)
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    if restarted.is_empty() {
+        return HashSet::new();
+    }
+    let entries = next.get("entries").or_else(|| next.get("novels"));
+    export_desktop_novels_to_v4(
+        &json!({ "entries": entries, "chapters": restarted }),
+        device_id,
+        now,
+    )
+    .into_iter()
+    .filter(|item| item.entity_type == "novel.chapter")
+    .map(|item| item.entity_key)
+    .collect()
+}
+
 fn enqueue_stamped_diff(
     app: Option<&AppHandle>,
     shared_book_scope_is_local: bool,
@@ -584,13 +639,19 @@ fn enqueue_stamped_diff(
         (work_type, loaded)
     });
     let mut items = diff_v4_items_with_work_delete_gate(previous, next, &device_id, now, gate);
-    let restarted_books = if domain == DOC_BOOKS {
-        restarted_book_keys(previous_doc.as_ref(), &next_doc)
-    } else {
-        HashSet::new()
+    let (restarted_type, restarted) = match domain {
+        DOC_BOOKS => (
+            "book.progress",
+            restarted_book_keys(previous_doc.as_ref(), &next_doc),
+        ),
+        DOC_NOVELS => (
+            "novel.chapter",
+            restarted_novel_chapter_keys(previous_doc.as_ref(), &next_doc, &device_id, now),
+        ),
+        _ => ("", HashSet::new()),
     };
     for item in &mut items {
-        if item.entity_type == "book.progress" && restarted_books.contains(&item.entity_key) {
+        if item.entity_type == restarted_type && restarted.contains(&item.entity_key) {
             // One tick before the record, so Core drops every older position but keeps this one.
             let reset = next_profile_hlc(profile_id, &device_id, now);
             if let Some(payload) = item.payload.as_object_mut() {
@@ -1354,7 +1415,7 @@ fn carry_sync_only_novel_chapter_fields(next: &mut Value, previous: &Value) {
         let Some(stored) = previous_by_id.get(id.as_str()) else {
             continue;
         };
-        for field in ["chapterNumber", "progress"] {
+        for field in ["chapterNumber", "progress", "resetAt"] {
             if !chapter.contains_key(field) {
                 if let Some(value) = stored.get(field) {
                     chapter.insert(field.to_owned(), value.clone());
@@ -4886,6 +4947,95 @@ mod tests {
         );
         let merged = merge_record(Some(&phone), state(later.payload, later.hlc)).state;
         assert_eq!(merged.payload["progressPercent"], json!(0.1));
+    }
+
+    #[test]
+    fn only_marking_a_novel_chapter_unread_by_hand_takes_the_read_mark_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let _state = crate::syncd_desktop::DesktopStateDirTestGuard::override_with(dir.path());
+        let doc = |unread: bool, fraction: f64, reset_at: Option<i64>| {
+            let chapter = |index: i64| {
+                json!({
+                    "id": format!("chapter-{index}"), "novelId": "novel-1",
+                    "path": format!("/novel/1/{index}"), "title": format!("Chapter {index}"),
+                    "order": index, "unread": unread
+                })
+            };
+            let mut doc = json!({
+                "version": 1,
+                "entries": [{
+                    "id": "novel-1", "path": "/novel/1", "title": "Novel",
+                    "source": {"pluginId": "plugin.test", "lang": "en"}, "addedAt": 1, "updatedAt": 1
+                }],
+                "chapters": [chapter(1), chapter(2)],
+                "progress": [{
+                    "novelId": "novel-1", "chapterId": "chapter-1", "progressPercent": fraction / 2.0,
+                    "locator": format!("scroll:chapter-1:{fraction:.6}"), "updatedAt": 50
+                }],
+                "bookmarks": [], "history": []
+            });
+            if let Some(reset_at) = reset_at {
+                doc["chapters"][0]["resetAt"] = json!(reset_at);
+            }
+            doc.to_string()
+        };
+        let queued = |profile: &str, after: &str| {
+            queued_profile(profile);
+            enqueue_stamped_diff(
+                None,
+                false,
+                profile,
+                DOC_NOVELS,
+                Some(&doc(false, 1.0, None)),
+                after,
+            )
+            .unwrap();
+            let mut chapters = outbox::batch(profile, "novels", 10)
+                .unwrap()
+                .into_iter()
+                .filter(|item| item.entity_type == "novel.chapter")
+                .collect::<Vec<_>>();
+            chapters.sort_by(|a, b| a.entity_key.cmp(&b.entity_key));
+            chapters
+        };
+
+        // A save that merely lost the read marks must not undo what another device read.
+        let stale = queued("test-novel-stale", &doc(true, 1.0, None));
+        assert_eq!(stale.len(), 2);
+        assert!(stale
+            .iter()
+            .all(|item| item.payload.get("explicitResetHlc").is_none()));
+
+        // Only chapter 1 was marked by hand.
+        let marked = queued("test-novel-reset", &doc(true, 0.0, Some(300)));
+        let clock: Hlc =
+            serde_json::from_value(marked[0].payload["explicitResetHlc"].clone()).unwrap();
+        assert!(clock < marked[0].hlc);
+        assert!(marked[1].payload.get("explicitResetHlc").is_none());
+
+        // The Core keeps chapter 1 unread at its top, and chapter 2 read.
+        use crate::syncd::v4::merge::{merge_record, StoredRecordState};
+        let merged = |item: &V4IncomingItem| {
+            let state = |payload: Value, hlc: Hlc| StoredRecordState {
+                domain: "novels".into(),
+                entity_type: "novel.chapter".into(),
+                entity_key: item.entity_key.clone(),
+                payload,
+                deleted: false,
+                origin_device_id: hlc.device_id.clone(),
+                hlc,
+            };
+            let phone = state(
+                json!({"isRead": true, "progressPercent": 1.0}),
+                Hlc::new(90, 0, "phone"),
+            );
+            merge_record(Some(&phone), state(item.payload.clone(), item.hlc.clone()))
+                .state
+                .payload
+        };
+        assert_eq!(merged(&marked[0])["isRead"], json!(false));
+        assert_eq!(merged(&marked[0])["progressPercent"], json!(0.0));
+        assert_eq!(merged(&marked[1])["isRead"], json!(true));
     }
 
     #[test]

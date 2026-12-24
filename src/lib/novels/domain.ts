@@ -85,6 +85,8 @@ export interface PersistedNovelChapterEntry {
   releaseTime: number | null;
   unread: boolean;
   updatedAt?: number | null;
+  /** When the chapter was last marked unread by hand; sync only lets a read chapter go back with it. */
+  resetAt?: number;
 }
 
 export interface PersistedNovelLibraryState {

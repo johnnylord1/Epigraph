@@ -701,8 +701,23 @@ describe("novel library state storage", () => {
 
     const unread = setNovelChaptersRead(read, novelId, ["chapter:2"], false);
     expect(unread.chapters.map((chapter) => chapter.unread)).toEqual([false, true]);
+    expect(unread.progress).toEqual(state.progress);
     expect(setNovelChaptersRead(unread, novelId, ["chapter:2"], false)).toBe(unread);
     expect(setNovelChaptersRead(unread, "other-novel", ["chapter:2"], true)).toBe(unread);
+  });
+
+  it("starts a finished chapter over when it is marked unread, and records that for sync", () => {
+    const novelId = createNovelLibraryId("archiveofourown", "/works/1");
+    const finished = markNovelChapterRead(createState(), { novelId, chapterId: "chapter:1", chapterTitle: "Chapter 1" });
+    expect(finished.chapters[0]?.resetAt).toBeUndefined();
+
+    const unread = setNovelChaptersRead(finished, novelId, ["chapter:1"], false);
+    expect(unread.chapters[0]).toMatchObject({ unread: true, progress: 0, resetAt: expect.any(Number) });
+    expect(parseNovelScrollLocator(unread.progress[0]?.locator, "chapter:1")).toBe(0);
+    expect(unread.history).toEqual(finished.history);
+
+    // Saving, loading and refreshing the source keep the mark until the sync took it.
+    expect(normalizeNovelLibraryState(unread, SCOPE).chapters[0]?.resetAt).toBe(unread.chapters[0]?.resetAt);
   });
 
   it("accepts legacy chapter-only locators", () => {

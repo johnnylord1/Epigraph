@@ -100,6 +100,7 @@ function normalizeChapterEntry(value: unknown): PersistedNovelChapterEntry | nul
     releaseTime: typeof record.releaseTime === "number" ? record.releaseTime : null,
     unread: record.unread !== false,
     updatedAt: typeof record.updatedAt === "number" ? record.updatedAt : null,
+    ...(typeof record.resetAt === "number" ? { resetAt: record.resetAt } : {}),
   };
 }
 
@@ -591,6 +592,7 @@ export function upsertNovelInLibrary(
       releaseTime: chapter.releaseTime,
       unread: existingChapter?.unread ?? chapter.unread,
       updatedAt: existingChapter?.updatedAt ?? null,
+      ...(existingChapter?.resetAt == null ? {} : { resetAt: existingChapter.resetAt }),
     } satisfies PersistedNovelChapterEntry;
   });
   const incomingChapterIds = new Map<string, string>();
@@ -1043,7 +1045,10 @@ export function updateNovelReadingProgress(
   };
 }
 
-/** Marks chapters read or unread by hand; reading progress and history stay as the reader left them. */
+/**
+ * Marks chapters read or unread by hand. A read chapter marked unread starts over from its top;
+ * otherwise reading progress and history stay as the reader left them.
+ */
 export function setNovelChaptersRead(
   state: PersistedNovelLibraryState,
   novelId: string,
@@ -1051,13 +1056,24 @@ export function setNovelChaptersRead(
   read: boolean,
 ): PersistedNovelLibraryState {
   const ids = new Set(chapterIds);
-  let changed = false;
+  const now = Date.now();
+  const changed = new Set<string>();
   const chapters = state.chapters.map((entry) => {
     if (entry.novelId !== novelId || !ids.has(entry.id) || entry.unread === !read) return entry;
-    changed = true;
-    return { ...entry, unread: !read };
+    changed.add(entry.id);
+    return read ? { ...entry, unread: false } : { ...entry, unread: true, progress: 0, resetAt: now };
   });
-  return changed ? { ...state, chapters, updatedAtMs: Date.now() } : state;
+  if (!changed.size) return state;
+  const novelChapters = getNovelLibraryChapters(state, novelId);
+  const progress = read ? state.progress : state.progress.map((entry) => {
+    if (entry.novelId !== novelId || !changed.has(entry.chapterId)) return entry;
+    return {
+      ...entry,
+      progressPercent: novelChapters.findIndex((chapter) => chapter.id === entry.chapterId) / novelChapters.length,
+      locator: createNovelScrollLocator(entry.chapterId, 0),
+    };
+  });
+  return { ...state, chapters, progress, updatedAtMs: now };
 }
 
 export function buildNovelDetailRecordFromLibrary(

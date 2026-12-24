@@ -31,6 +31,7 @@ All notable user-facing changes to Epigraph are documented here.
 - Canceling a tracker sign-in in Settings closes its login window.
 - A computer that joined another one now shows it in the title bar and in Sync details, instead of "No device paired".
 - A tracker sign-in that is refused says so under that tracker, instead of "Could not load trackers".
+- Marking novel chapters unread on the computer stays that way when a phone or another computer is paired. Before, sync could bring them back as read. A finished chapter marked unread also starts from its top.
 - An EPUB that arrived from another device lists its chapters. Some stayed at "No readable sections" for good.
 - Importing something that is not a book, or opening one whose file is missing, says what happened in plain words.
 - Pausing all downloads shows as paused sooner, resuming right after no longer flips back to paused, and "Chapter downloaded" is only announced for chapters that really finished.

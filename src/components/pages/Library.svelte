@@ -1582,17 +1582,23 @@
     return $_("detail_actions_startReading");
   }
 
+  /** When a book in progress was last read; 0 at its start, as after it is marked unread. */
+  function bookReadAt(bookId: string): number {
+    const progress = bookProgressByBookId.get(bookId);
+    return progress && progress.progressPercent > 0 ? progress.lastReadAt : 0;
+  }
+
   const featuredBook = $derived.by(() => {
-    const local = [...genreFilteredBooks].sort((left, right) => (bookProgressByBookId.get(right.id)?.lastReadAt ?? 0) - (bookProgressByBookId.get(left.id)?.lastReadAt ?? 0))[0];
+    const local = [...genreFilteredBooks].sort((left, right) => bookReadAt(right.id) - bookReadAt(left.id))[0];
     const novel = [...genreFilteredNovelEntries].sort((left, right) => (novelProgressByNovelId.get(right.id)?.updatedAt ?? 0) - (novelProgressByNovelId.get(left.id)?.updatedAt ?? 0))[0];
-    const localAt = local ? bookProgressByBookId.get(local.id)?.lastReadAt ?? 0 : 0;
+    const localAt = local ? bookReadAt(local.id) : 0;
     const novelAt = novel ? novelProgressByNovelId.get(novel.id)?.updatedAt ?? 0 : 0;
     const buildAlsoReading = (excludeBookId: string | null, excludeNovelId: string | null) => {
       const candidates = [
         ...genreFilteredBooks
-          .filter((book) => book.id !== excludeBookId && !isFinishedBook(book.id) && (bookProgressByBookId.get(book.id)?.lastReadAt ?? 0) > 0)
+          .filter((book) => book.id !== excludeBookId && !isFinishedBook(book.id) && bookReadAt(book.id) > 0)
           .map((book) => ({
-            readAt: bookProgressByBookId.get(book.id)?.lastReadAt ?? 0,
+            readAt: bookReadAt(book.id),
             item: {
               id: `book:${book.id}`,
               title: book.title,
@@ -1638,15 +1644,14 @@
       };
     }
     if (!local) return null;
-    const progress = bookProgressByBookId.get(local.id);
     return {
       id: local.id,
       title: local.title,
       author: local.author ?? "",
       coverSrc: BookAssetResolver.resolveCoverSrc(local),
-      eyebrow: progress?.lastReadAt ? $_("home_whereYouStopped") : $_("home.inYourLibrary"),
-      detail: progress?.lastReadAt ? bookPlaceLabel(local) : "",
-      started: Boolean(progress?.lastReadAt),
+      eyebrow: localAt > 0 ? $_("home_whereYouStopped") : $_("home.inYourLibrary"),
+      detail: localAt > 0 ? bookPlaceLabel(local) : "",
+      started: localAt > 0,
       alsoReading: buildAlsoReading(local.id, null),
       onResume: () => { setActiveBookId(local.id); store.openBookReader(local.id); },
       onDetails: () => { setActiveBookId(local.id); },
