@@ -193,9 +193,11 @@ export function createBookSectionSnapshot(
 }
 
 export function needsBookSectionBackfill(
-  book: Pick<BookEntry, "toc" | "spine" | "sectionsSummary" | "sectionCount" | "tocCount" | "spineCount">,
+  book: Pick<BookEntry, "toc" | "spine" | "sectionsSummary" | "sectionCount" | "tocCount" | "spineCount"> & Partial<Pick<BookEntry, "subtype">>,
 ): boolean {
   if (!Array.isArray(book.sectionsSummary)) return true;
+  // An EPUB always has a section, so an empty list was saved before its file was read.
+  if (book.subtype === "epub" && !book.sectionsSummary.length) return true;
   if (typeof book.sectionCount !== "number") return true;
   if (typeof book.tocCount !== "number") return true;
   if (typeof book.spineCount !== "number") return true;

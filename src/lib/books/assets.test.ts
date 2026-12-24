@@ -429,6 +429,36 @@ describe("BookAssetResolver.ensureCanonicalBookEntry", () => {
     expect(patch?.sectionCount).toBe(2);
   });
 
+  it("reads the sections of a synced EPUB saved with an empty list before its file was read", async () => {
+    const synced = makeBook({
+      coverUrl: undefined,
+      toc: undefined,
+      spine: undefined,
+      sectionsSummary: [],
+      sectionCount: 0,
+      tocCount: 0,
+      spineCount: 0,
+    });
+    expect(needsCanonicalBookMigration(synced)).toBe(true);
+
+    // A file with no sections changes nothing, so saving the book does not start this again.
+    expect(await BookAssetResolver.ensureCanonicalBookEntry(synced)).toBeNull();
+
+    mockedParseEpubArchive.mockImplementationOnce(async (_buffer: ArrayBuffer, fallbackTitle: string) => ({
+      title: fallbackTitle,
+      author: null,
+      description: null,
+      genres: [],
+      isbns: [],
+      cover: null,
+      toc: [{ id: "t1", label: "Chapter 1", href: "OEBPS/ch1.xhtml", depth: 0 }],
+      spine: [{ id: "s1", label: "ch1.xhtml", href: "OEBPS/ch1.xhtml" }],
+    }));
+    const patch = await BookAssetResolver.ensureCanonicalBookEntry(synced);
+    expect(patch?.sectionsSummary?.map((item) => item.label)).toEqual(["Chapter 1"]);
+    expect(needsCanonicalBookMigration({ ...synced, ...patch })).toBe(false);
+  });
+
   it("migrates a legacy local book into the canonical asset model in one pass", async () => {
     const patch = await BookAssetResolver.ensureCanonicalBookEntry(
       makeBook({

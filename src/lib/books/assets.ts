@@ -176,7 +176,8 @@ async function buildCanonicalPatch(book: BookEntry): Promise<CanonicalBookPatch 
     // section list, so the contents come from the file itself.
     try {
       const parsed = await getParsedEpub();
-      Object.assign(patch, createBookSectionSnapshot(parsed.toc, parsed.spine));
+      const snapshot = createBookSectionSnapshot(parsed.toc, parsed.spine);
+      if (snapshot.sectionCount || !Array.isArray(book.sectionsSummary)) Object.assign(patch, snapshot);
     } catch {
       // Unreadable asset: keep the stored counts rather than blocking the book.
     }
