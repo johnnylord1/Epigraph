@@ -96,14 +96,15 @@ export function applyNovelReaderChanges(state: PersistedNovelLibraryState, chang
   }, state);
 }
 
-/** Main window: applies a reader window's changes to the current library and saves it. */
-export function saveNovelReaderChanges(scope: NovelRepositoryScopeInput, changes: NovelReaderChange[]): Promise<void> {
+/** Main window: applies a reader's changes to the current library and saves it. */
+export function saveNovelReaderChanges(scope: NovelRepositoryScopeInput, changes: NovelReaderChange[]): Promise<PersistedNovelLibraryState> {
   const operation = saveChain.then(async () => {
     const current = await loadNovelLibraryState(scope);
     const saved = await saveNovelLibraryState(applyNovelReaderChanges(current, changes), scope);
     try {
       globalThis.dispatchEvent?.(new CustomEvent(NOVEL_READER_CHANGES_SAVED_EVENT, { detail: { scopeKey: saved.scopeKey } }));
     } catch {}
+    return saved;
   });
   saveChain = operation.catch(() => {});
   return operation;

@@ -2,7 +2,7 @@
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
   import {
-    chapterHeading, chapterHeadingLine, chapterHeadingParts, chapterMinutesLeft,
+    chapterHeadingLine, chapterHeadingParts, chapterMinutesLeft,
     repeatsChapterHeading, type ChapterHeadingParts,
   } from "../../lib/reader/readerLabels";
   import ProsePanel from "./ProsePanel.svelte";
@@ -36,7 +36,7 @@
     toggleNovelChapterBookmark,
     updateNovelReadingProgress,
   } from "../../lib/novels/libraryState";
-  import { chunkNovelReaderChanges, coalesceNovelReaderChanges, loadNovelChapterContent, relayNovelReaderChanges, type NovelReaderChange } from "../../lib/novels/readerData";
+  import { chunkNovelReaderChanges, coalesceNovelReaderChanges, loadNovelChapterContent, relayNovelReaderChanges, saveNovelReaderChanges, type NovelReaderChange } from "../../lib/novels/readerData";
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
   import { openChapterPage } from "../../lib/reader/chapterPage";
   import { settleReaderOperation } from "../../lib/reader/closeOperation";
@@ -332,7 +332,7 @@
     return { start, length: Math.max(0, viewerEl.scrollHeight - viewerEl.clientHeight - start - end) };
   }
 
-  function queueDetachedChange(change: NovelReaderChange) {
+  function queueReaderChange(change: NovelReaderChange) {
     unsentChanges = coalesceNovelReaderChanges([...unsentChanges, change]);
   }
 
@@ -353,7 +353,7 @@
     if (version === persistedProgressVersion) return progressSaveChain;
     const snapshot = libraryState;
     const requestScope = { ...scopeInput };
-    const changes = isDetachedReaderWindow() ? coalesceNovelReaderChanges(unsentChanges.splice(0)) : [];
+    const changes = coalesceNovelReaderChanges(unsentChanges.splice(0));
     const operation = progressSaveChain.catch(() => {}).then(async () => {
       let saved: typeof libraryState;
       if (isDetachedReaderWindow()) {
@@ -372,8 +372,16 @@
             }
           }
         }
-      } else {
+      } else if (changes.length === 0) {
         saved = await saveNovelLibraryState(snapshot, requestScope);
+      } else {
+        // Only the changes: sync may have updated the library since this reader opened.
+        try {
+          saved = await saveNovelReaderChanges(requestScope, changes);
+        } catch (saveError) {
+          unsentChanges = coalesceNovelReaderChanges([...changes, ...unsentChanges]);
+          throw saveError;
+        }
       }
       persistedProgressVersion = version;
       if (version === progressVersion) libraryState = saved;
@@ -403,7 +411,7 @@
       markReadAt,
     };
     libraryState = updateNovelReadingProgress(libraryState, change);
-    if (isDetachedReaderWindow()) queueDetachedChange({ kind: "progress", ...change });
+    queueReaderChange({ kind: "progress", ...change });
     progressVersion += 1;
     syncActiveDetail(libraryState);
     bumpContentSetupVersion();
@@ -948,9 +956,7 @@
       locator: activeReader.chapterId,
     };
     libraryState = toggleNovelChapterBookmark(libraryState, bookmark);
-    if (isDetachedReaderWindow()) {
-      queueDetachedChange({ kind: "bookmark", ...bookmark, bookmarked: isNovelChapterBookmarked(libraryState, bookmark) });
-    }
+    queueReaderChange({ kind: "bookmark", ...bookmark, bookmarked: isNovelChapterBookmarked(libraryState, bookmark) });
     progressVersion += 1;
     try { await flushNovelProgress(); }
     catch (saveError) { reportProgressSaveError(saveError); return; }
@@ -994,9 +1000,9 @@
     void openChapter(direction === "prev" ? previousChapter : nextChapter);
   }
 
-  /** The chapter an edge leads to, numbered unless its title already is: "Chapter 8 · Station Nine". */
+  /** The chapter an edge leads to, named as in the bar: "Chapter 8 · Station Nine". */
   function edgeHeading(chapter: { title?: string | null; chapterNumber?: number | null }) {
-    return chapterHeading(chapter.title, chapter.chapterNumber, (value) => $_("detail_chapterNumber", { value }));
+    return chapterHeadingLine(chapterHeadingParts(chapter.title, chapter.chapterNumber, (value) => $_("detail_chapterNumber", { value })));
   }
 
   function chapterEdgeLabel(edge: "start" | "end") {

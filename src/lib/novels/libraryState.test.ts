@@ -352,6 +352,27 @@ describe("novel library state storage", () => {
     }));
   });
 
+  it("saves the edit on top of what sync wrote when the first write is refused as stale", async () => {
+    const known = createState();
+    const novelId = known.entries[0]!.id;
+    const remote = { ...createState(), __diskRevision: 2, bookmarks: [{ novelId, chapterId: "c-remote", chapterTitle: "Remote", locator: null, label: null, savedAt: 9 }] };
+    invokeMock.mockResolvedValueOnce(JSON.stringify({ ...known, __diskRevision: 1 }));
+    const loaded = await loadNovelLibraryState(SCOPE);
+    invokeMock.mockReset();
+    invokeMock
+      .mockRejectedValueOnce("LIBRARY_STATE_STALE")
+      .mockResolvedValueOnce(JSON.stringify(remote))
+      .mockResolvedValueOnce("ok");
+
+    const edited = { ...loaded, entries: loaded.entries.map((entry) => ({ ...entry, title: "Renamed here" })) };
+    const saved = await saveNovelLibraryState(edited, SCOPE);
+
+    expect(saved.entries[0]?.title).toBe("Renamed here");
+    expect(saved.bookmarks).toHaveLength(1);
+    expect(invokeMock).toHaveBeenNthCalledWith(3, "write_novel_library_state", expect.objectContaining({ expectedRevision: 2 }));
+    expect(JSON.parse(invokeMock.mock.calls[2]![1].contents).bookmarks).toHaveLength(1);
+  });
+
   it("can persist source hydration locally without publishing a V4 delta", async () => {
     invokeMock.mockResolvedValueOnce("C:/Profiles/test/novels/library-state.json");
     await saveNovelLibraryState(createState(), SCOPE, { publishToV4: false });

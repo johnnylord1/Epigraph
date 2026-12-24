@@ -1,10 +1,11 @@
 import { isTauri } from "../bridge";
+import { mergeLocalFields, mergeLocalRecord, mergeLocalRows } from "../library/localEdits";
 import { invoke } from "../tauri/invoke";
 
 import { reconcileBookIdentityState } from "./identity";
 import { extractIsbns } from "./isbn";
 import { toPersistedBookEntry } from "./persisted";
-import { normalizeBookBookmark, normalizeBookProgress } from "./progress";
+import { mergeBookProgress, normalizeBookBookmark, normalizeBookProgress } from "./progress";
 import type { BookBookmarkEntry, BookEntry, BookProgress } from "./types";
 
 const BOOK_LIBRARY_STATE_VERSION = 1 as const;
@@ -248,6 +249,40 @@ export function normalizeBookLibraryState(value: unknown): PersistedBookLibraryS
   };
 }
 
+/** Adopts `remote`, the file as it is now, keeping what this window changed since `base`. */
+export function mergeLocalBookEdits(
+  base: PersistedBookLibraryState,
+  local: PersistedBookLibraryState,
+  remote: PersistedBookLibraryState,
+): PersistedBookLibraryState {
+  const books = mergeLocalRows(base.books, local.books, remote.books, { key: (book) => book.id });
+  const bookIds = new Set(books.map((book) => book.id));
+  const known = new Set([...base.books, ...local.books].map((book) => book.id));
+  // Progress and bookmarks follow a book removed on either side.
+  const stays = (row: { bookId: string }) => bookIds.has(row.bookId) || !known.has(row.bookId);
+  return {
+    ...remote,
+    books,
+    bookProgress: mergeLocalRows(base.bookProgress, local.bookProgress, remote.bookProgress, {
+      key: (progress) => progress.bookId,
+      both: (mine, theirs) => mergeBookProgress(theirs, mine),
+    }).filter(stays),
+    bookBookmarks: mergeLocalRows(base.bookBookmarks, local.bookBookmarks, remote.bookBookmarks, {
+      key: (bookmark) => `${bookmark.bookId}|${bookmark.bookmarkId ?? bookmark.savedAt}`,
+    }).filter(stays),
+    booksCategories: mergeLocalRows(base.booksCategories, local.booksCategories, remote.booksCategories, {
+      key: (category) => category.id,
+      added: "last",
+    }),
+    booksCategoryAssignments: mergeLocalRecord(
+      base.booksCategoryAssignments,
+      local.booksCategoryAssignments,
+      remote.booksCategoryAssignments,
+    ),
+    booksLibraryUi: mergeLocalFields(base.booksLibraryUi, local.booksLibraryUi, remote.booksLibraryUi),
+  };
+}
+
 export function peekBookLibraryState(): PersistedBookLibraryState {
   return bookLibraryStateCache.get(bookLibraryStateCacheKey())
     ?? createEmptyState();
@@ -311,7 +346,7 @@ export async function loadBookLibraryStateForRestore(scope: BookLibraryStateScop
   } catch { throw Error("RESTORE_BOOKS_DESTINATION_CORRUPT"); }
 }
 
-export async function reloadBookLibraryState(scope: BookLibraryStateScope = {}, options: { strict?: boolean } = {}): Promise<PersistedBookLibraryState> {
+export async function reloadBookLibraryState(scope: BookLibraryStateScope = {}, options: { strict?: boolean; throwOnError?: boolean } = {}): Promise<PersistedBookLibraryState> {
   if (options.strict) return persistBookLibraryStateCache(await loadBookLibraryStateForRestore(scope), scope);
   const key = bookLibraryStateCacheKey(scope);
   bookLibraryStateCache.delete(key);
@@ -320,13 +355,17 @@ export async function reloadBookLibraryState(scope: BookLibraryStateScope = {}, 
     return persistBookLibraryStateCache(createEmptyState(), scope);
   }
 
-  const raw = await invoke<string | null>("read_book_library_state", { profileId: key }).catch(() => null);
+  const raw = await invoke<string | null>("read_book_library_state", { profileId: key }).catch((error) => {
+    if (options.throwOnError) throw error;
+    return null;
+  });
   if (raw) {
     try {
       const parsed = JSON.parse(raw);
       recordBookLibraryRevision(key, parsed);
       return persistBookLibraryStateCache(normalizeBookLibraryState(parsed), scope);
-    } catch {
+    } catch (error) {
+      if (options.throwOnError) throw error;
       return persistBookLibraryStateCache(createEmptyState(), scope);
     }
   }

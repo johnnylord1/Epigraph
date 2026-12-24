@@ -27,10 +27,15 @@ import {
   canUseDesktopBookStorage,
   loadBookLibraryState,
   loadBookLibraryStateForRestore,
+  mergeLocalBookEdits,
+  normalizeBookLibraryState,
   normalizeLoadedBook,
   peekBookLibraryState,
+  reloadBookLibraryState,
   saveBookLibraryState,
+  type PersistedBookLibraryState,
 } from "../lib/books/libraryState";
+import { isStaleLibraryWrite } from "../lib/library/localEdits";
 import { needsCanonicalBookMigration, toPersistedBookEntry } from "../lib/books/persisted";
 import {
   createBookBookmark,
@@ -2030,6 +2035,10 @@ class Store {
   /** Books state as last written to or read back from disk; see queuePersistBooksLibraryState. */
   private booksStateDiskSignature: string | null = null;
   private booksStateDiskAdoptGeneration = 0;
+  /** The same state in full, so a reload can tell this window's unsaved edits from the file's. */
+  private booksStateDiskBase: PersistedBookLibraryState | null = null;
+  /** Moves when a save starts and ends, so a read that overlapped one is taken again. */
+  private booksStateSaveTicks = 0;
 
   // ── Shared category list ──────────────────────────────────────────────────
   // Single source of truth for the category list, shared between Library and
@@ -2109,6 +2118,7 @@ class Store {
     this.booksStateHydrated = false;
     this.booksLibraryHydrated = false;
     this.booksStateDiskSignature = null;
+    this.booksStateDiskBase = null;
 
     const adoptGenerationBeforeLoad = this.booksStateDiskAdoptGeneration;
 
@@ -2135,6 +2145,7 @@ class Store {
         this.activeBookReaderId = null;
       }
       this.booksStateDiskSignature = this.booksPersistSignature();
+      this.booksStateDiskBase = this.booksPersistSnapshot();
     } finally {
       if (this.booksStateScopeKey === profileId) {
         this.booksStateHydrated = true;
@@ -2142,6 +2153,19 @@ class Store {
         this.queueCanonicalBookMigration();
       }
     }
+  }
+
+  private booksPersistSnapshot(): PersistedBookLibraryState {
+    return untrack(() => $state.snapshot({
+      version: 1 as const,
+      books: this.books.map(toPersistedBookEntry),
+      bookProgress: this.bookProgress,
+      bookBookmarks: this.bookBookmarks,
+      booksCategories: this.settings.booksCategories,
+      booksCategoryAssignments: this.settings.booksCategoryAssignments,
+      booksLibraryUi: this.settings.booksLibraryUi,
+      updatedAtMs: Date.now(),
+    })) as PersistedBookLibraryState;
   }
 
   private booksPersistSignature(): string {
@@ -2175,16 +2199,23 @@ class Store {
         while (this.booksStatePersistQueued) {
           this.booksStatePersistQueued = false;
           this.booksStateDiskSignature = this.booksPersistSignature();
-          await saveBookLibraryState({
-            version: 1 as const,
-            books: this.books.map(toPersistedBookEntry),
-            bookProgress: this.bookProgress,
-            bookBookmarks: this.bookBookmarks,
-            booksCategories: this.settings.booksCategories,
-            booksCategoryAssignments: this.settings.booksCategoryAssignments,
-            booksLibraryUi: this.settings.booksLibraryUi,
-            updatedAtMs: Date.now(),
-          }, { profileId: this.booksStateScopeKey ?? this.runtimeResolvedLocalProfileId ?? resolveSettingsProfileId(this.settings) });
+          const profileId = this.booksStateScopeKey ?? this.runtimeResolvedLocalProfileId ?? resolveSettingsProfileId(this.settings);
+          const adoptGeneration = this.booksStateDiskAdoptGeneration;
+          const snapshot = this.booksPersistSnapshot();
+          this.booksStateSaveTicks += 1;
+          try {
+            await saveBookLibraryState(snapshot, { profileId });
+            if (adoptGeneration === this.booksStateDiskAdoptGeneration && this.booksStateScopeKey === profileId) {
+              this.booksStateDiskBase = snapshot;
+            }
+          } catch (error) {
+            if (!isStaleLibraryWrite(error)) throw error;
+            // Sync wrote the file first. Take its version and save this window's edits on top of it.
+            this.booksStateSaveTicks += 1;
+            await this.reloadBooksStateFromDisk(profileId);
+          } finally {
+            this.booksStateSaveTicks += 1;
+          }
         }
       } catch (error) {
         this.booksStateDiskSignature = null;
@@ -2715,12 +2746,38 @@ class Store {
     this.queueCanonicalBookMigration();
   }
 
-  /** Adopts the books state Syncd replication just wrote, without echoing it back to disk. */
+  /**
+   * Adopts the books state Syncd replication just wrote, without echoing it back to disk. Edits made
+   * here and not saved yet stay and are saved after it.
+   */
   replaceBooksStateFromDisk(snapshot: BooksRestoreHydrationInput) {
+    const base = this.booksStateDiskBase;
     this.booksStateDiskAdoptGeneration += 1;
     this.booksStatePersistQueued = false;
-    this.replaceBooksState(snapshot);
-    this.booksStateDiskSignature = this.booksPersistSignature();
+
+    const disk = normalizeBookLibraryState({ ...snapshot, booksLibraryUi: snapshot.booksLibraryUi ?? this.settings.booksLibraryUi });
+    const merged = base ? mergeLocalBookEdits(base, this.booksPersistSnapshot(), disk) : disk;
+    this.replaceBooksState(merged);
+    if (JSON.stringify(merged) === JSON.stringify(disk)) {
+      this.booksStateDiskSignature = this.booksPersistSignature();
+      this.booksStateDiskBase = this.booksPersistSnapshot();
+      return;
+    }
+    this.booksStateDiskSignature = null;
+    this.booksStateDiskBase = disk;
+    this.queuePersistBooksLibraryState();
+  }
+
+  /** Reads the books file again after another writer changed it. */
+  async reloadBooksStateFromDisk(profileId: string | null) {
+    for (;;) {
+      const ticks = this.booksStateSaveTicks;
+      const snapshot = await reloadBookLibraryState({ profileId }, { throwOnError: true });
+      // A save that overlapped the read leaves it without knowing whether the read includes it.
+      if (ticks !== this.booksStateSaveTicks) continue;
+      this.replaceBooksStateFromDisk(snapshot);
+      return;
+    }
   }
 
   replaceAppReadingState(snapshot: {
@@ -3452,6 +3509,7 @@ export function addBookBookmark(entry: Omit<BookBookmarkEntry, "savedAt">, label
 export function removeBookBookmark(bookId: string)                      { store.removeBookBookmark(bookId); }
 export function replaceBooksState(snapshot: BooksRestoreHydrationInput) { store.replaceBooksState(snapshot); }
 export function replaceBooksStateFromDisk(snapshot: BooksRestoreHydrationInput) { store.replaceBooksStateFromDisk(snapshot); }
+export function reloadBooksStateFromDisk(profileId: string | null) { return store.reloadBooksStateFromDisk(profileId); }
 /** Restore must observe persistence failure rather than relying on the UI autosave effect. */
 export function persistRestoredAppReadingState(snapshot?: Parameters<typeof normalizeAppReadingRestore>[0]) {
   const candidate = normalizeAppReadingRestore(snapshot ?? { history: store.history, readLog: store.readLog, readingStats: store.readingStats });

@@ -460,6 +460,24 @@ describe("novel reader progress lifecycle", () => {
     await waitFor(() => expect(viewer.scrollTop).toBeGreaterThan(0));
   });
 
+  test("keeps what sync wrote to the library while the chapter was open", async () => {
+    const { container } = render(NovelReader);
+    await screen.findByText("Reading paragraph 0. A quiet afternoon in the library.");
+    const viewer = container.querySelector<HTMLElement>(".novel-viewer")!;
+
+    disk.state = {
+      ...disk.state,
+      entries: [...disk.state.entries, { ...disk.state.entries[0], id: "from-phone", title: "Added on the phone", path: "/from-phone" }],
+      bookmarks: [{ novelId: "novel", chapterId: "chapter-1", chapterTitle: "Chapter 2", locator: "chapter-1", label: null, savedAt: 5 }],
+    };
+    await reloadNovelLibraryState({ profileId: "test" });
+
+    await scrollTo(viewer, 0.5);
+    await waitFor(() => expect(disk.state.progress).toHaveLength(1), { timeout: 3000 });
+    expect(disk.state.entries.map((entry: { id: string }) => entry.id)).toEqual(["novel", "from-phone"]);
+    expect(disk.state.bookmarks).toHaveLength(1);
+  });
+
   test("recovers a failed save and persists subsequent reading", async () => {
     const { container } = render(NovelReader);
     await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Reading paragraph"));

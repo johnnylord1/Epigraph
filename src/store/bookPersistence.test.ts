@@ -1,7 +1,9 @@
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BookEntry } from "../lib/books/types";
-const { saved, loadBookLibraryStateMock } = vi.hoisted(() => ({
-  saved: [] as unknown[],
+const { saved, saveMock, reloadMock, loadBookLibraryStateMock } = vi.hoisted(() => ({
+  saved: [] as any[],
+  saveMock: vi.fn(async (_snapshot: any) => {}),
+  reloadMock: vi.fn(),
   loadBookLibraryStateMock: vi.fn(),
 }));
 vi.mock("../lib/books/libraryState", async (original) => {
@@ -9,7 +11,8 @@ vi.mock("../lib/books/libraryState", async (original) => {
   return {
     ...actual,
     loadBookLibraryState: loadBookLibraryStateMock,
-    saveBookLibraryState: async (snapshot: unknown) => { saved.push(snapshot); },
+    reloadBookLibraryState: reloadMock,
+    saveBookLibraryState: async (snapshot: any) => { await saveMock(snapshot); saved.push(snapshot); },
   };
 });
 import { store } from "./state.svelte";
@@ -79,12 +82,12 @@ it("lets a picked chapter replace a precise position that a reader fallback coul
   expect(store.getBookProgress("epub-jump")).toMatchObject({ location: null, href: "ch1.xhtml", progressPercent: 0.1 });
 });
 
-it("cancels a queued persist when replaceBooksStateFromDisk adopts a remote update", async () => {
+it("keeps an unsaved shelf edit when a remote update is adopted, and saves both", async () => {
   const queuePersist = () => (store as unknown as { queuePersistBooksLibraryState(): void }).queuePersistBooksLibraryState();
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   const before = saved.length;
 
-  store.updateSettings({ booksCategoryAssignments: { "book:stale": ["shelf"] } });
+  store.updateSettings({ booksCategoryAssignments: { ...store.settings.booksCategoryAssignments, "book:local": ["shelf"] } });
   queuePersist();
 
   store.replaceBooksStateFromDisk({
@@ -96,7 +99,10 @@ it("cancels a queued persist when replaceBooksStateFromDisk adopts a remote upda
   });
 
   await settle();
-  expect(saved.length).toBe(before);
+  const both = { "book:remote": ["remote"], "book:local": ["shelf"] };
+  expect(store.settings.booksCategoryAssignments).toEqual(both);
+  expect(saved.length).toBe(before + 1);
+  expect(saved.at(-1).booksCategoryAssignments).toEqual(both);
 });
 
 it("hydrateBookLibraryState sets booksStateDiskSignature and does not clobber concurrent replaceBooksStateFromDisk", async () => {
@@ -193,4 +199,70 @@ it("keeps backend-owned cover and metadata fields when adopting books from disk"
   queuePersist();
   await settle();
   expect(saved.length).toBe(before);
+});
+
+describe("books imported while sync writes the library", () => {
+  const book = (id: string, extra: Partial<BookEntry> = {}): BookEntry => ({
+    id, assetFingerprint: `sha256:${id}`, title: id, author: null, description: null, coverPath: null,
+    subtype: "epub", pageCount: null, createdAt: 1, updatedAt: 1, importPath: null, assetPath: `C:/books/${id}.epub`, ...extra,
+  } as BookEntry);
+  const disk = (books: BookEntry[]) => ({ books, bookProgress: [], bookBookmarks: [], booksCategories: [], booksCategoryAssignments: {} });
+  const queuePersist = () => (store as unknown as { queuePersistBooksLibraryState(): void }).queuePersistBooksLibraryState();
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const titles = (books: BookEntry[]) => books.map((entry) => entry.id).sort();
+
+  it("keeps a book that is not on disk yet and saves it with the cover the backend filled in", async () => {
+    store.replaceBooksStateFromDisk(disk([]));
+    store.books = [book("one")];
+    queuePersist();
+    await settle();
+    const before = saved.length;
+
+    store.books = [book("two"), ...store.books];
+    store.replaceBooksStateFromDisk(disk([book("one", { hasCover: true, coverAssetSha256: "a".repeat(64) })]));
+    await settle();
+
+    expect(titles(store.books)).toEqual(["one", "two"]);
+    expect(saved.length).toBe(before + 1);
+    expect(titles(saved.at(-1).books)).toEqual(["one", "two"]);
+    expect(saved.at(-1).books.find((entry: BookEntry) => entry.id === "one").hasCover).toBe(true);
+  });
+
+  it("reads the library again and saves both sides when the write was refused as stale", async () => {
+    store.replaceBooksStateFromDisk(disk([book("one")]));
+    const before = saved.length;
+    saveMock.mockRejectedValueOnce("LIBRARY_STATE_STALE");
+    reloadMock.mockResolvedValueOnce({ version: 1, updatedAtMs: 1, ...disk([book("one"), book("from-phone")]), booksLibraryUi: store.settings.booksLibraryUi });
+
+    store.books = [book("two"), ...store.books];
+    queuePersist();
+    await settle();
+
+    expect(saved.length).toBe(before + 1);
+    expect(titles(saved.at(-1).books)).toEqual(["from-phone", "one", "two"]);
+    expect(titles(store.books)).toEqual(["from-phone", "one", "two"]);
+  });
+
+  it("still drops a book the other device removed, and its progress", () => {
+    store.replaceBooksStateFromDisk({ ...disk([book("one"), book("two")]), bookProgress: [{ bookId: "two", location: null, href: null, progressPercent: 0.4, lastReadAt: 5 } as any] });
+    store.replaceBooksStateFromDisk(disk([book("one")]));
+    expect(titles(store.books)).toEqual(["one"]);
+    expect(store.bookProgress).toEqual([]);
+  });
+
+  it("reads again when a save ran during the read", async () => {
+    store.replaceBooksStateFromDisk(disk([book("one")]));
+    store.books = [book("two"), ...store.books];
+    reloadMock.mockReset();
+    reloadMock.mockImplementationOnce(async () => {
+      const old = { version: 1, updatedAtMs: 1, ...disk([book("one")]), booksLibraryUi: store.settings.booksLibraryUi };
+      queuePersist();
+      await settle();
+      return old;
+    });
+    reloadMock.mockImplementationOnce(async () => ({ ...saved.at(-1) }));
+    await store.reloadBooksStateFromDisk("main");
+    expect(reloadMock).toHaveBeenCalledTimes(2);
+    expect(titles(store.books)).toEqual(["one", "two"]);
+  });
 });

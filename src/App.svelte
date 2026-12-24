@@ -57,7 +57,7 @@
     LIBRARY_UPDATE_TOAST_ID,
     openBookReader,
     replaceBooksState,
-    replaceBooksStateFromDisk,
+    reloadBooksStateFromDisk,
     updateSettings,
     setActiveDownloads,
     setActiveBookId,
@@ -771,19 +771,7 @@
       const appliedProfileId = normalizeLocalProfileIdFromSession(payload.profileId);
       if (!currentProfileId || currentProfileId !== appliedProfileId) return;
       if (payload.domain === "books") {
-        void import("./lib/books/libraryState")
-          .then(async ({ reloadBookLibraryState }) => {
-            const next = await reloadBookLibraryState({ profileId: currentProfileId });
-            if (!active) return;
-            replaceBooksStateFromDisk({
-              books: next.books,
-              bookProgress: next.bookProgress,
-              bookBookmarks: next.bookBookmarks,
-              booksCategories: next.booksCategories,
-              booksCategoryAssignments: next.booksCategoryAssignments,
-              booksLibraryUi: next.booksLibraryUi,
-            });
-          })
+        void reloadBooksStateFromDisk(currentProfileId)
           .catch((error) => console.warn("Failed to refresh books after Sync V4 apply:", error));
         return;
       }
@@ -818,16 +806,7 @@
     // Novel categories and memberships live in the shared Books category list.
     if (payload.lastAppliedScopes.includes("books:global") || novelsApplied) {
       try {
-        const { reloadBookLibraryState } = await import("./lib/books/libraryState");
-        const next = await reloadBookLibraryState({ profileId: currentProfileId ?? store.runtimeResolvedLocalProfileId });
-        replaceBooksStateFromDisk({
-          books: next.books,
-          bookProgress: next.bookProgress,
-          bookBookmarks: next.bookBookmarks,
-          booksCategories: next.booksCategories,
-          booksCategoryAssignments: next.booksCategoryAssignments,
-          booksLibraryUi: next.booksLibraryUi,
-        });
+        await reloadBooksStateFromDisk(currentProfileId ?? store.runtimeResolvedLocalProfileId);
       } catch (error) {
         console.warn("Failed to refresh books after syncd replication apply:", error);
       }

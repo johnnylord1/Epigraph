@@ -1,4 +1,5 @@
 import { isTauri } from "../bridge";
+import { isStaleLibraryWrite, LIBRARY_STATE_STALE, mergeLocalRows } from "../library/localEdits";
 import { invoke } from "../tauri/invoke";
 
 import {
@@ -408,23 +409,75 @@ export function resetNovelLibraryStateCacheForTests() {
   novelLibraryStateLoads.clear();
 }
 
+/** Puts what this window changed since `base` on top of `remote`, the file as it is now. */
+export function mergeLocalNovelEdits(
+  base: PersistedNovelLibraryState,
+  local: PersistedNovelLibraryState,
+  remote: PersistedNovelLibraryState,
+): PersistedNovelLibraryState {
+  const entries = mergeLocalRows(base.entries, local.entries, remote.entries, { key: (entry) => entry.id });
+  const entryIds = new Set(entries.map((entry) => entry.id));
+  const known = new Set([...base.entries, ...local.entries].map((entry) => entry.id));
+  // Everything about a novel follows it when either side removed it.
+  const stays = (row: { novelId: string }) => entryIds.has(row.novelId) || !known.has(row.novelId);
+  return {
+    ...remote,
+    entries,
+    chapters: mergeLocalRows(base.chapters, local.chapters, remote.chapters, {
+      key: (chapter) => `${chapter.novelId}|${chapter.id}`,
+      added: "last",
+    }).filter(stays),
+    progress: mergeLocalRows(base.progress, local.progress, remote.progress, {
+      key: (progress) => progress.novelId,
+      // The most advanced position wins, as it does between devices.
+      both: (mine, theirs) => (theirs.progressPercent > mine.progressPercent ? theirs : mine),
+      added: "last",
+    }).filter(stays),
+    bookmarks: mergeLocalRows(base.bookmarks, local.bookmarks, remote.bookmarks, {
+      key: (bookmark) => `${bookmark.novelId}|${bookmark.chapterId}|${bookmark.savedAt}`,
+    }).filter(stays),
+    history: mergeLocalRows(base.history, local.history, remote.history, {
+      key: (entry) => `${entry.novelId}|${entry.chapterId}`,
+      both: (mine, theirs) => (theirs.readAt > mine.readAt ? theirs : mine),
+    }).filter(stays),
+  };
+}
+
+const STALE_WRITE_RETRIES = 5;
+
 /** Writes a state that is already normalized. */
 async function persistNovelLibraryStateToDesktop(
   state: PersistedNovelLibraryState,
   scopeInput: NovelRepositoryScopeInput = {},
   publishToV4 = true,
 ): Promise<PersistedNovelLibraryState> {
-  const normalized = { ...state, updatedAtMs: Date.now() };
   const scope = normalizeScopeInput(scopeInput);
-  const expectedRevision = novelLibraryStateRevisions.get(normalized.scopeKey) ?? null;
+  let normalized = { ...state, updatedAtMs: Date.now() };
+  let base = novelLibraryStateCache.get(normalized.scopeKey) ?? null;
 
-  await invoke("write_novel_library_state", {
-    contents: JSON.stringify(normalized, null, 2),
-    profileId: scope.profileId,
-    serverUrl: scope.serverUrl,
-    publishToV4,
-    ...(expectedRevision !== null ? { expectedRevision } : {}),
-  });
+  for (let attempt = 0; ; attempt += 1) {
+    const expectedRevision = novelLibraryStateRevisions.get(normalized.scopeKey) ?? null;
+    try {
+      await invoke("write_novel_library_state", {
+        contents: JSON.stringify(normalized, null, 2),
+        profileId: scope.profileId,
+        serverUrl: scope.serverUrl,
+        publishToV4,
+        ...(expectedRevision !== null ? { expectedRevision } : {}),
+      });
+      break;
+    } catch (error) {
+      if (!isStaleLibraryWrite(error) || attempt >= STALE_WRITE_RETRIES) throw error;
+    }
+    // Sync wrote the file after this window read it: take its version and save the edits on top.
+    const raw = await invoke<string | null>("read_novel_library_state", { profileId: scope.profileId, serverUrl: scope.serverUrl });
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (!parsed) throw new Error(LIBRARY_STATE_STALE);
+    recordNovelLibraryRevision(normalized.scopeKey, parsed);
+    const disk = normalizeNovelLibraryState(parsed, scopeInput, normalized.scopeKey);
+    normalized = { ...mergeLocalNovelEdits(base ?? disk, normalized, disk), updatedAtMs: Date.now() };
+    base = disk;
+  }
 
   deleteLegacyStateScope(normalized.scopeKey);
   return persistNovelLibraryStateCache(normalized);
