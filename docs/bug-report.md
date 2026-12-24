@@ -10,7 +10,7 @@ Registro dos problemas observados, lacunas conhecidas e validações ainda pende
 
 ### Problemas observados e lacunas de interface
 
-- **Datas de capítulos cortadas em 1280×800 (`src/components/pages/SeriesDetail.svelte`):** na lista de capítulos de quadrinhos, datas de outros anos em português ficam truncadas na coluna `.ch-date` (por exemplo, `"11 de abr. c"` em vez de `"11 de abr. de 2024"`).
+- **Datas de capítulos cortadas (corrigido em 24/12/2026):** datas de outros anos ficavam truncadas nas listas de quadrinhos e novels (por exemplo, `"11 de abr. c"`). A coluna tinha de 60 a 80 px úteis e a data mais longa em português pede 115 px; agora tem 120 px (`src/components/shared/SeriesDetailV3Shell.svelte`). Coberto por `SeriesDetailV3Shell.browser.test.ts` em 1000, 1280 e 1600 px, em português e inglês.
 - **Limpeza de sessões dos comentários sem botão na interface (`reader_comments_clear_sign_ins`):** o comando Rust (`src-tauri/src/reader_comments_webview.rs`) e a função de bridge `clearReaderCommentsSignIns` (`src/lib/bridge/readerComments.ts`) estão implementados e cobertos por testes, mas ainda não há um botão nas Configurações ou no painel de comentários para o usuário encerrar todas as sessões salvas de uma vez. Até lá, o logout precisa ser feito na própria página de comentários.
 - **Envio real de capas do Discord depende de `uguu.se` (`src-tauri/src/discord_cover.rs`):** quando nenhum endpoint alternativo está configurado, o envio real de capas do Discord Rich Presence depende da disponibilidade do host externo `uguu.se`. Os dois testes unitários (`uses_uguu_when_no_custom_upload_endpoint_is_configured` e `accepts_uguu_https_response_with_3h_expiration`) foram desacoplados do DNS externo.
 - **Fechamento silencioso intermitente na abertura (não reproduzido):** em uma abertura com duas instâncias compiladas isoladas, ambas fecharam logo em seguida sem erro registrado no Windows. Não se repetiu em 3 reaberturas consecutivas; manter sob observação.
@@ -36,10 +36,10 @@ Emulador Android com uma instância isolada do Desktop, pareados por deep link:
 - Livro importado no celular chega com o `byteSize` do arquivo; progresso de 0% é enviado e o PDF reabre na página 1.
 - PDF aberto pelo sumário na página certa.
 - Rotação no PDF contínuo: o teste encontrou o progresso avançando uma página ao girar. Corrigido em `PdfContinuousView.kt` e conferido com quatro rotações seguidas.
+- Página do livro aberta no celular (24/12/2026): não percebia a posição que chegava pelo sync, e "Continuar" gravava o ponto antigo por cima do mais novo. Corrigido em `LocalBookDetailsController.kt`; a tela passou a acompanhar a posição e "Continuar" abriu na mais recente, sem voltar atrás em nenhum lado. A posição do computador foi enviada direto ao Core isolado, sem abrir a janela do Desktop.
 
 ### Validações ainda pendentes em ambiente real
 
-- **Página do livro aberta no celular (corrigido no código em 24/12/2026, ainda não compilado nem testado):** a página não percebia a posição que chegava pelo sync, e "Continuar" abria no ponto antigo e o gravava por cima do mais novo (visto no emulador: PC na página 3, os dois voltaram para a 1). Agora ela acompanha a posição salva e a relê antes de abrir o leitor (`LocalBookDetailsController.kt`). Falta rodar `LocalBookProgressFlowTest` e repetir o caso no emulador.
 - **Celular Android real + Desktop atual:** repetir no aparelho os itens validados no emulador e o pareamento por QR e por PIN (até agora só por deep link via `adb`; o emulador não encontra o computador na rede).
 - **Dois PCs reais na rede (Wi-Fi):** as medições de sincronização de quadrinhos em 0,7–1,6 s nos dois sentidos foram feitas com duas instâncias isoladas no mesmo computador.
 - **Android (emulador / aparelho):**

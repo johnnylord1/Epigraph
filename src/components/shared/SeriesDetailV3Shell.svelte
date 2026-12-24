@@ -1796,9 +1796,11 @@
   .focus-chapters :global(.chapter-body) { min-width: 0; margin-top: 12px; }
   .focus-chapters :global(.v3-ch-list) { padding: 0; }
   .focus-chapters :global(.ch-list), .focus-chapters :global(.ch-grid) { border: 0; border-radius: inherit; background: transparent; }
+  /* The date column fits the longest one in the app's languages ("10 de mar. de 2024"); a book's contents have no date. */
   .focus-chapters :global(.v3-ch-row) {
+    --ch-date-width: 112px;
     position: relative;
-    grid-template-columns: minmax(0, 1fr) 150px 60px 62px !important;
+    grid-template-columns: minmax(0, 1fr) 150px var(--ch-date-width) 62px !important;
     column-gap: 16px !important;
     width: calc(100% + 20px) !important;
     height: 42px !important;
@@ -1812,6 +1814,7 @@
     box-shadow: none !important;
     opacity: 1 !important;
   }
+  .focus-chapters :global(.v3-ch-row.book-contents-row) { --ch-date-width: 60px; }
   /* No row fills: the pointer and a selection turn the title accent, the current row keeps its accent number and progress line. */
   .focus-chapters :global(.ch-left) { display: flex; align-items: center; gap: 16px; min-width: 0; }
   .focus-chapters :global(.ch-number) { flex: none; width: 48px; overflow: hidden; color: var(--ep-ink-2); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
@@ -1910,12 +1913,14 @@
     .focus-description-empty { display: block; }
     .focus-description { line-clamp: 8; -webkit-line-clamp: 8; }
     .focus-about :global(.v3-details-stack) { display: grid; }
-    .focus-chapters :global(.v3-ch-row:has(.ch-pages)) { grid-template-columns: minmax(0, 1fr) 180px 72px 72px 62px !important; }
+    .focus-chapters :global(.v3-ch-row:has(.ch-pages)) { grid-template-columns: minmax(0, 1fr) 180px 72px var(--ch-date-width) 62px !important; }
+    .focus-chapters :global(.v3-ch-row.book-contents-row) { --ch-date-width: 72px; }
     .focus-chapters :global(.v3-ch-row .ch-pages) { display: block; }
     .focus-chapters :global(.v3-ch-row .ch-number) { width: 52px; }
   }
   @media (width < 1100px) {
-    .focus-chapters :global(.v3-ch-row) { grid-template-columns: minmax(0, 1fr) 52px 62px !important; }
+    .focus-chapters :global(.v3-ch-row) { grid-template-columns: minmax(0, 1fr) var(--ch-date-width) 62px !important; }
+    .focus-chapters :global(.v3-ch-row.book-contents-row) { --ch-date-width: 52px; }
     .focus-chapters :global(.v3-ch-row .ch-number) { width: 44px; }
     .focus-chapters :global(.v3-ch-row .ch-provider:not(.is-page)),
     .focus-chapters :global(.v3-ch-row:has(.ch-provider.is-page) .ch-date) { display: none !important; }
