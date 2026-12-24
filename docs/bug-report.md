@@ -39,6 +39,7 @@ Emulador Android com uma instância isolada do Desktop, pareados por deep link:
 
 ### Validações ainda pendentes em ambiente real
 
+- **Página do livro aberta no celular (corrigido no código em 24/12/2026, ainda não compilado nem testado):** a página não percebia a posição que chegava pelo sync, e "Continuar" abria no ponto antigo e o gravava por cima do mais novo (visto no emulador: PC na página 3, os dois voltaram para a 1). Agora ela acompanha a posição salva e a relê antes de abrir o leitor (`LocalBookDetailsController.kt`). Falta rodar `LocalBookProgressFlowTest` e repetir o caso no emulador.
 - **Celular Android real + Desktop atual:** repetir no aparelho os itens validados no emulador e o pareamento por QR e por PIN (até agora só por deep link via `adb`; o emulador não encontra o computador na rede).
 - **Dois PCs reais na rede (Wi-Fi):** as medições de sincronização de quadrinhos em 0,7–1,6 s nos dois sentidos foram feitas com duas instâncias isoladas no mesmo computador.
 - **Android (emulador / aparelho):**
