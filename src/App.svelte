@@ -126,6 +126,7 @@
   import { builtinThemeLabel } from "./lib/theme/themeLabels";
   import { CaretLeft, CaretRight, Eye } from "phosphor-svelte";
   import SplashScreen from "./components/layout/SplashScreen.svelte";
+  import FirstRunEffectWarmup from "./components/firstRun/FirstRunEffectWarmup.svelte";
   import { playShellEntrance, pointerEffects, setAnimationPreference, SPLASH_EXIT_EVENT } from "./lib/motion/motion";
   import { NOVEL_RUNTIME_HOST_LABEL } from "./lib/novels/runtimeConstants";
   import { FIRST_RUN_COMPLETED_EVENT, FIRST_RUN_REOPENED_EVENT, readFirstRunPending, writeCompletedFirstRunMarker } from "./lib/firstRun";
@@ -4209,6 +4210,9 @@
       {/if}
     </div>
 
+  {#if firstRunOpen && !devSplash}
+    <FirstRunEffectWarmup />
+  {/if}
   {#if devSplash}
     <SplashScreen mode="idle" showFps showCards={store.settings.splashCards ?? true}
       onDismiss={() => setTimeout(() => devSplash = false, 340)} />

@@ -100,6 +100,7 @@ export default defineWorkspace([
         "src/components/settings/NovelCustomizationSettings.test.ts",
           "src/components/settings/RestoreNovelDependencies.test.ts",
           "src/components/settings/RestoreMangaDependencies.test.ts",
+        "src/components/firstRun/FirstRunEffectWarmup.test.ts",
         "src/components/firstRun/FirstRun.test.ts",
         "src/components/firstRun/FirstRunBackupStep.test.ts",
         "src/components/firstRun/FirstRunSourcesStep.test.ts",

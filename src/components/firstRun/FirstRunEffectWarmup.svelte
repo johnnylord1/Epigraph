@@ -1,0 +1,115 @@
+<script lang="ts">
+  import { setupCovers } from "./setupCovers";
+
+  /* The graphics card builds a small program for each kind of effect (a gradient, a blur, a cover in a
+     rounded clip) the first time it draws one, and nothing else is drawn meanwhile: 100 to 500 ms each.
+     On a new computer that froze every first-run step the first time it opened. This draws one sample
+     of each kind while the launch screen is up, so the steps find them ready; WebView2 keeps them on
+     disk afterwards. The samples are real drawings at an opacity nobody can see: at zero, or hidden,
+     they would not be drawn. Each sample leaves room around its shape and is large enough, because the
+     card uses other programs for shapes that fill their layer and for small clips. A moving layer holds a
+     letter because a layer of one flat color is drawn without its texture. */
+  const cover = setupCovers.frieren.src;
+  const BATCHES = 4;
+  const FIRST_BATCH_MS = 900;
+  const BATCH_MS = 700;
+  const LAST_BATCH_STAYS_MS = 2500;
+
+  let batch = $state(0);
+
+  $effect(() => {
+    const timers = Array.from({ length: BATCHES }, (_, index) =>
+      setTimeout(() => { batch = index + 1; }, FIRST_BATCH_MS + index * BATCH_MS));
+    // Every sample stays until the end: one removed while the card is still busy is never drawn.
+    timers.push(setTimeout(() => { batch = -1; }, FIRST_BATCH_MS + BATCHES * BATCH_MS + LAST_BATCH_STAYS_MS));
+    return () => timers.forEach(clearTimeout);
+  });
+</script>
+
+{#if batch > 0}
+  <div class="warmup" aria-hidden="true">
+    <!-- Gradients, the slowest: theme previews, sync halo, backup files. -->
+    <div class="layer"><i class="stops-4"></i></div>
+    <div class="layer"><i class="stops-8"></i></div>
+    <div class="layer"><i class="radial"></i></div>
+    <div class="layer"><i class="radial faded"></i></div>
+    <div class="layer"><i class="plain-gradient"></i></div>
+    {#if batch > 1}
+      <!-- Shapes and covers cut by a rounded corner. -->
+      <div class="layer"><b class="clip"><i class="stops-4 at-corner"></i></b></div>
+      <div class="layer"><b class="clip"><i class="solid at-corner"></i></b></div>
+      <div class="layer"><b class="clip"><b class="clip"><img src={cover} alt="" /></b></b></div>
+      <div class="layer"><b class="clip"><img class="at-corner square" src={cover} alt="" /></b></div>
+      <div class="layer"><img class="square" src={cover} alt="" /></div>
+      <div class="layer"><b class="masked"><img src={cover} alt="" /></b></div>
+    {/if}
+    {#if batch > 2}
+      <!-- Covers with a filter or dimmed. -->
+      <div class="layer"><img class="toned" src={cover} alt="" /></div>
+      <div class="layer"><b class="clip"><img class="toned" src={cover} alt="" /></b></div>
+      <div class="layer"><b><img class="toned small" src={cover} alt="" /></b></div>
+      <div class="layer"><b><img class="faded small" src={cover} alt="" /></b></div>
+      <div class="layer"><img class="faded" src={cover} alt="" /></div>
+      <div class="layer"><b class="dimmed"><img src={cover} alt="" />a</b></div>
+      <div class="layer"><b class="clip dimmed-soft"><i class="solid own-layer">a</i></b></div>
+    {/if}
+    {#if batch > 3}
+      <!-- Tilted layers, shadows and blurs. -->
+      <div class="layer"><b class="clip tilted"><i class="solid own-layer">a</i></b></div>
+      <div class="layer"><b class="clip tilted faded"><i class="solid own-layer">a</i></b></div>
+      <div class="layer"><b class="tilted dimmed"><i class="solid own-layer">a</i></b></div>
+      <div class="layer"><i class="solid soft-shadow"></i></div>
+      <div class="layer"><i class="solid wide-shadow"></i></div>
+      <div class="layer"><i class="drop-shadow">a</i></div>
+      <div class="layer"><b class="blurred"><i class="solid own-layer">a</i></b></div>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .warmup {
+    position: fixed;
+    inset: 0 auto auto 0;
+    z-index: 2147483647;
+    width: 460px;
+    height: 460px;
+    contain: strict;
+    opacity: 0.004;
+    pointer-events: none;
+  }
+  .layer { position: absolute; inset: 0 auto auto 0; width: 230px; height: 230px; will-change: transform; }
+  .layer:nth-child(4n + 2) { left: 76px; }
+  .layer:nth-child(4n + 3) { left: 152px; }
+  .layer:nth-child(4n + 4) { left: 228px; }
+  .layer:nth-child(n + 5) { top: 76px; }
+  .layer:nth-child(n + 9) { top: 152px; }
+  .layer:nth-child(n + 13) { top: 228px; }
+  .layer > * { position: absolute; left: 4.5px; top: 4.5px; width: 200px; height: 200px; border-radius: 7px; }
+  b, i { display: block; }
+  img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+  .solid { background: var(--ep-bg-lift); }
+  .stops-4 { background: linear-gradient(90deg, var(--ep-accent), color-mix(in oklch, var(--ep-accent) 40%, transparent)); }
+  .stops-8 { background: linear-gradient(90deg, var(--ep-accent), var(--ep-accent-deep) 10%, var(--ep-accent) 20%, var(--ep-accent-deep) 40%, var(--ep-accent) 60%, transparent 80%); }
+  .radial { background: radial-gradient(closest-side, var(--ep-accent), color-mix(in oklch, var(--ep-accent) 40%, transparent) 50%, transparent); }
+  .plain-gradient { background: linear-gradient(90deg, black, transparent); }
+  .faded { opacity: 0.5; }
+
+  .clip { overflow: hidden; border-radius: 12px; }
+  .clip > .clip { width: 180px; height: 90px; margin: -3px; border-radius: 7px; }
+  .clip > .clip > img { height: 200px; }
+  .at-corner { height: 60px; margin: -3px 20px; border-radius: 7px; }
+  .square { border-radius: 0; }
+  .small { width: 120px; height: 120px; border-radius: 6px; }
+  .masked { mask-image: linear-gradient(90deg, transparent, var(--ep-ink-1) 30px, var(--ep-ink-1) 80%, transparent); }
+
+  .toned { filter: brightness(0.9) contrast(1.05); }
+  .dimmed { opacity: 0.42; filter: saturate(0.5) blur(0.4px); }
+  .dimmed-soft { opacity: 0.5; }
+  .own-layer { height: 190px; will-change: transform; }
+  .tilted { transform: rotate(7deg); }
+  .soft-shadow { box-shadow: var(--ep-shadow-cover); }
+  .wide-shadow { box-shadow: 0 30px 50px -30px var(--ep-accent); }
+  .drop-shadow { filter: drop-shadow(0 5px 12px var(--ep-accent)); color: var(--ep-accent); }
+  .blurred { filter: blur(2px); }
+</style>
