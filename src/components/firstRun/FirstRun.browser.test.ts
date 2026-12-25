@@ -533,17 +533,36 @@ test("the sky lights and stars hold still only while the window is out of sight"
   }
 });
 
-test("a click during the theme reveal still reaches the theme under the pointer", async () => {
+test("a theme change answers on its card at once, opens over the page and lets the next click through", async () => {
   setAnimationPreference(true);
   try {
     const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
-    const [first, second] = [...container.querySelectorAll<HTMLButtonElement>(".theme-option[aria-pressed='false']")];
+    const rail = container.querySelector<HTMLElement>(".theme-row")!;
+    // Scrolled along the rail, so the copy has to be scrolled too.
+    const [first, second] = [...container.querySelectorAll<HTMLButtonElement>(".theme-option[aria-pressed='false']")].slice(8);
+    await Promise.all(first.getAnimations().map((animation) => animation.finished));
+    rail.scrollTo({ left: first.offsetLeft - 200, behavior: "instant" });
+    let settled = -1;
+    await waitFor(() => { const last = settled; settled = rail.scrollLeft; expect(settled).toBe(last); });
+    const before = store.settings.theme;
     await userEvent.click(first);
-    // While the reveal plays the browser hit-tests the root element, not the card under the pointer.
-    const rect = second.getBoundingClientRect();
-    await waitFor(() => expect(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)).toBe(document.documentElement));
-    await userEvent.click(second, { force: true });
-    await waitFor(() => expect(second.getAttribute("aria-pressed")).toBe("true"));
+    expect(first.getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(document.querySelector(".theme-reveal")).not.toBeNull());
+    const circle = document.querySelector<HTMLElement>(".theme-reveal")!;
+    expect(store.settings.theme).toBe(before);
+    expect(circle.dataset.theme).not.toBe(before);
+    // The copy sits exactly on the page, or the page would jump as the circle leaves.
+    const place = (element: Element) => { const { left, top, width } = element.getBoundingClientRect(); return [left, top, width].map(Math.round); };
+    expect(rail.scrollLeft).toBeGreaterThan(0);
+    expect(circle.querySelector(".theme-row")!.scrollLeft).toBe(rail.scrollLeft);
+    expect(place(circle.querySelector("h1")!)).toEqual(place(container.querySelector("h1")!));
+
+    await userEvent.click(second);
+    expect(second.getAttribute("aria-pressed")).toBe("true");
+    expect(first.getAttribute("aria-pressed")).toBe("false");
+    await waitFor(() => expect(document.querySelector(".theme-reveal")).toBeNull(), { timeout: 4000 });
+    expect(second.getAttribute("aria-pressed")).toBe("true");
+    expect(store.settings.theme).not.toBe(before);
   } finally {
     setAnimationPreference(null);
   }

@@ -38,8 +38,7 @@
   scale: calc(var(--s, 36) / 36);
   border-radius: 50%;
   filter: blur(90px);
-  opacity: 0.3;
-  mix-blend-mode: screen;
+  mix-blend-mode: var(--fr-sky-blend, screen);
   transition:
     translate 0.9s cubic-bezier(0.3, 0, 0.1, 1),
     scale 0.9s cubic-bezier(0.3, 0, 0.1, 1),
@@ -48,46 +47,72 @@
 }
 .first-run-shell .first-run-sky i:nth-child(1) {
   background: var(--ep-fr-sky-a);
-  opacity: 0.3;
+  opacity: var(--fr-sky-opacity, 0.3);
   /* The drift is a tenth of a pixel per step. Without steps it redraws the whole blurred sky at the
      monitor's rate, and at 300 Hz that kept the GPU busy enough to hold back every click. */
   animation: first-run-drift-1 26s steps(390) infinite alternate;
 }
 .first-run-shell .first-run-sky i:nth-child(2) {
   background: var(--ep-fr-sky-b);
-  opacity: 0.24;
+  opacity: var(--fr-sky-opacity, 0.24);
   animation: first-run-drift-2 32s steps(480) infinite alternate;
 }
 .first-run-shell .first-run-sky i:nth-child(3) {
   background: var(--ep-fr-sky-c);
-  opacity: 0.18;
+  opacity: var(--fr-sky-opacity, 0.18);
   animation: first-run-drift-3 22s steps(330) infinite alternate;
 }
 /* Minimized or in the tray: nobody sees the drift, so it holds and picks up where it stopped. */
 html[data-epigraph-out-of-sight="true"] .first-run-shell .first-run-sky i { animation-play-state: paused; }
 .first-run-shell .first-run-grain {
   z-index: 0;
-  opacity: 0.07;
+  opacity: var(--fr-grain-opacity, 0.07);
   mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 .first-run-shell .first-run-vignette {
   z-index: 0;
   background: var(--ep-fr-vig);
+  opacity: var(--fr-vignette-opacity, 1);
   transition: background 0.4s ease, opacity 0.4s ease;
 }
-html[data-theme="light"] .first-run-shell .first-run-sky i,
-html[data-theme="mist"] .first-run-shell .first-run-sky i,
-html[data-theme="sepia"] .first-run-shell .first-run-sky i,
-html[data-theme="light-contrast"] .first-run-shell .first-run-sky i { mix-blend-mode: multiply; opacity: 0.22; }
-html[data-theme="light"] .first-run-shell .first-run-vignette,
-html[data-theme="mist"] .first-run-shell .first-run-vignette,
-html[data-theme="sepia"] .first-run-shell .first-run-vignette,
-html[data-theme="light-contrast"] .first-run-shell .first-run-vignette { opacity: 0; }
-html[data-theme="light"] .first-run-shell .first-run-grain,
-html[data-theme="mist"] .first-run-shell .first-run-grain,
-html[data-theme="sepia"] .first-run-shell .first-run-grain,
-html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0.04; }
+/* The light themes' own sky. The circle of a theme change is a page in another theme than the root's
+   (themeReveal.ts), so it starts from the dark values whatever the root wears. */
+.theme-reveal {
+  --fr-sky-blend: initial;
+  --fr-sky-opacity: initial;
+  --fr-vignette-opacity: initial;
+  --fr-grain-opacity: initial;
+  --fr-sheen: initial;
+}
+html[data-theme="light"],
+.theme-reveal[data-theme="light"],
+html[data-theme="mist"],
+.theme-reveal[data-theme="mist"],
+html[data-theme="sepia"],
+.theme-reveal[data-theme="sepia"],
+html[data-theme="light-contrast"],
+.theme-reveal[data-theme="light-contrast"] {
+  --fr-sky-blend: multiply;
+  --fr-sky-opacity: 0.22;
+  --fr-vignette-opacity: 0;
+  --fr-grain-opacity: 0.04;
+  /* White text on a deep accent: a stronger sheen would wash the label out. */
+  --fr-sheen: var(--ep-first-run-sheen-light);
+}
+.theme-reveal {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  /* Not quite 1: the browser then draws the copy whole before it clips it. Clipped piece by piece, the page
+     outside the circle lost whatever the circle's bounding square covers. */
+  opacity: 0.999;
+  pointer-events: none;
+  will-change: clip-path;
+}
+/* The copy takes the rail's exact scroll position; snapping moved it by up to a card. */
+.theme-reveal .first-run-shell .theme-row { scroll-snap-type: none; scroll-behavior: auto; }
 .first-run-shell .first-run-titlebar {
   position: relative;
   z-index: 2;
@@ -691,9 +716,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   pointer-events: none;
   transition: opacity 650ms cubic-bezier(0.33, 0, 0.2, 1);
 }
-.first-run-shell .fr-btn--primary::before { background: var(--ep-first-run-sheen); }
-/* White text on a deep accent: a stronger sheen would wash the label out. */
-html:is([data-theme="light"], [data-theme="mist"], [data-theme="sepia"], [data-theme="light-contrast"]) .first-run-shell .fr-btn--primary::before { background: var(--ep-first-run-sheen-light); }
+.first-run-shell .fr-btn--primary::before { background: var(--fr-sheen, var(--ep-first-run-sheen)); }
 .first-run-shell .fr-btn--primary::after { box-shadow: 0 0 14px -2px color-mix(in oklch, var(--ep-accent) 45%, transparent), 0 10px 34px -4px color-mix(in oklch, var(--ep-accent) 70%, transparent); }
 .first-run-shell .fr-btn--primary:hover:not(:disabled)::before,
 .first-run-shell .fr-btn--primary:hover:not(:disabled)::after { opacity: 1; transition: opacity 380ms cubic-bezier(0.33, 0, 0.2, 1); }

@@ -4,6 +4,7 @@
   import { firstRunScale } from "./FirstRunShell.svelte";
   import FirstRunThemeStage from "./FirstRunThemeStage.svelte";
   import { enterScene, leaveScene } from "./sceneMotion";
+  import { rehearseThemeReveal } from "../../lib/motion/themeReveal";
   import { BUILTIN_THEMES } from "../../lib/theme/contract";
   import { store } from "../../store/state.svelte";
   import "./firstRun.css";
@@ -15,8 +16,8 @@
 
   const ACTS: readonly { page: "theme" | "entry"; path: FirstRunPath; pick?: true; ms: number }[] = [
     { page: "theme", path: "fresh", ms: 700 },
-    // Choosing a card draws its own effects as the old and the new one change places.
-    { page: "theme", path: "fresh", pick: true, ms: 450 },
+    // Choosing a card draws its own effects as the old and the new one change places, then the circle.
+    { page: "theme", path: "fresh", pick: true, ms: 700 },
     { page: "entry", path: "fresh", ms: 500 },
     // The first cover leaves the phone after 720 ms.
     { page: "entry", path: "sync", ms: 1000 },
@@ -25,6 +26,19 @@
   let act = $state(0);
   const current = $derived(ACTS[act]);
   const otherTheme = BUILTIN_THEMES.find((theme) => theme.id !== store.settings.theme)?.id;
+
+  let rehearsal: HTMLDivElement;
+  let shell: HTMLDivElement;
+
+  $effect(() => {
+    if (!current.pick || !otherTheme) return;
+    const theme = otherTheme;
+    const timer = setTimeout(() => rehearseThemeReveal({ theme, page: shell, origin: { x: innerWidth / 2, y: innerHeight / 2 } }, rehearsal), 100);
+    return () => {
+      clearTimeout(timer);
+      rehearsal.querySelector(".theme-reveal")?.remove();
+    };
+  });
 
   $effect(() => {
     const { ms } = current;
@@ -38,8 +52,11 @@
   });
 </script>
 
-<div class="rehearsal" inert aria-hidden="true">
-  <div class="first-run-shell ep-shell" style:--first-run-scale={firstRunScale(window.innerWidth, window.innerHeight)}>
+<div class="rehearsal" inert aria-hidden="true" bind:this={rehearsal}>
+  <div class="first-run-shell ep-shell" bind:this={shell} style:--first-run-scale={firstRunScale(window.innerWidth, window.innerHeight)}>
+    <div class="first-run-sky"><i></i><i></i><i></i></div>
+    <div class="first-run-vignette"></div>
+    <div class="first-run-grain"></div>
     <div class="stage">
       {#key current.page}
         <div class="page" data-page={current.page} out:leaveScene={{ direction: 1 }}>

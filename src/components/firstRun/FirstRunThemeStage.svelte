@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy } from "svelte";
   import { CaretLeft, CaretRight } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
-  import { prefersReducedMotion, revealThemeChange } from "../../lib/motion/firstRunMotion";
+  import { prefersReducedMotion } from "../../lib/motion/firstRunMotion";
+  import { finishThemeReveal, revealThemeChange } from "../../lib/motion/themeReveal";
   import { BUILTIN_THEMES, BUILTIN_THEME_CONTRACTS } from "../../lib/theme/contract";
   import { builtinThemeDescription, builtinThemeLabel } from "../../lib/theme/themeLabels";
   import { store, updateSettings } from "../../store/state.svelte";
@@ -14,8 +15,11 @@
   const sampleCovers = Object.values(setupCovers);
   /** The rehearsal shows a card as chosen without changing the app's theme. */
   let { rehearsedPick }: { rehearsedPick?: string } = $props();
-  const systemThemeActive = $derived(!rehearsedPick && store.settings.themeFollowsSystem === true);
-  const pickedTheme = $derived(rehearsedPick ?? store.settings.theme);
+  /** The card just clicked: it shows as chosen at once, while the app changes theme under the circle. */
+  let arriving = $state.raw<{ theme: string; fromSystem: boolean }>();
+  const systemThemeActive = $derived(!rehearsedPick && (arriving?.fromSystem ?? store.settings.themeFollowsSystem === true));
+  const pickedTheme = $derived(rehearsedPick ?? arriving?.theme ?? store.settings.theme);
+  let stage = $state<HTMLDivElement>();
   let themeRail = $state<HTMLDivElement>();
   let themesAtStart = $state(true);
   let themesAtEnd = $state(false);
@@ -83,8 +87,8 @@
     };
   }
 
-  // A theme change styles the whole page three times (as its reveal starts, for the new colors and
-  // as the reveal ends), and the previews out of view were a quarter of each. They sit it out and
+  // A theme change styles the page twice (the copy its circle shows, then the page itself), and the
+  // previews out of view were a quarter of each. They sit it out and
   // come back once it is over, or as soon as the rail scrolls; the cards just past each edge stay.
   let previewsHeld: ReturnType<typeof setTimeout> | undefined;
 
@@ -103,7 +107,11 @@
     previewsHeld = setTimeout(releaseHeldPreviews, OFFSCREEN_PREVIEW_DELAY_MS);
   }
 
-  onDestroy(() => clearTimeout(previewsHeld));
+  onDestroy(() => {
+    clearTimeout(previewsHeld);
+    // Only this step's own change: the rehearsal is a second copy of the step.
+    if (arriving) finishThemeReveal();
+  });
 
   function scrollThemes(direction: -1 | 1) {
     if (!themeRail) return;
@@ -122,19 +130,22 @@
     }
   });
 
-  function chooseTheme(themeId: string, event: MouseEvent, fromSystem = false) {
-    if (store.settings.theme === themeId && systemThemeActive === fromSystem) return;
-    const origin = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined;
+  function chooseTheme(theme: string, event: MouseEvent, fromSystem = false) {
+    if (pickedTheme === theme && systemThemeActive === fromSystem) return;
+    finishThemeReveal();
     holdOffscreenPreviews();
-    revealThemeChange(async () => {
-      updateSettings({ theme: themeId, themeFollowsSystem: fromSystem });
-      await tick();
-    }, origin);
+    const choice = { theme, fromSystem };
+    arriving = choice;
+    const page = stage?.closest<HTMLElement>(".first-run-viewport");
+    revealThemeChange(() => {
+      updateSettings({ theme, themeFollowsSystem: fromSystem });
+      if (arriving === choice) arriving = undefined;
+    }, page && (event.clientX || event.clientY) ? { theme, page, origin: { x: event.clientX, y: event.clientY } } : undefined);
   }
 
   function currentThemeDescription(): string {
     if (systemThemeActive) return $_("firstRun.shell.themeSystem");
-    const builtin = BUILTIN_THEMES.find((theme) => theme.id === store.settings.theme);
+    const builtin = BUILTIN_THEMES.find((theme) => theme.id === pickedTheme);
     if (builtin?.description) return builtinThemeDescription(builtin, $_);
     return $_("firstRun.shell.themeLede");
   }
@@ -160,7 +171,7 @@
   </span>
 {/snippet}
 
-<div class="theme-stage">
+<div class="theme-stage" bind:this={stage}>
   <div class="theme-heading-row" data-enter>
     <div class="theme-heading-copy">
       <FirstRunTitle text={$_("firstRun.shell.themeTitle")} effect="focus" />
