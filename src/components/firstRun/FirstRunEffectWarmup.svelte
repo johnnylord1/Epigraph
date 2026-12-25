@@ -10,59 +10,65 @@
      card uses other programs for shapes that fill their layer and for small clips. A moving layer holds a
      letter because a layer of one flat color is drawn without its texture. */
   const cover = setupCovers.frieren.src;
-  const BATCHES = 4;
-  const FIRST_BATCH_MS = 900;
-  const BATCH_MS = 700;
-  const LAST_BATCH_STAYS_MS = 2500;
+  const START_MS = 600;
+  const PAUSE_MS = 60;
+  const LAST_STAYS_MS = 1500;
 
-  let batch = $state(0);
+  let done = $state(false);
 
-  $effect(() => {
-    const timers = Array.from({ length: BATCHES }, (_, index) =>
-      setTimeout(() => { batch = index + 1; }, FIRST_BATCH_MS + index * BATCH_MS));
-    // Every sample stays until the end: one removed while the card is still busy is never drawn.
-    timers.push(setTimeout(() => { batch = -1; }, FIRST_BATCH_MS + BATCHES * BATCH_MS + LAST_BATCH_STAYS_MS));
-    return () => timers.forEach(clearTimeout);
-  });
+  /* One sample at a time, the next only after two more frames came out: a slow computer takes longer
+     instead of stalling on several at once, and the launch screen keeps moving in between. Every
+     sample stays until the end, because one removed while the card is still busy is never drawn. */
+  function revealSamples(host: HTMLElement) {
+    const samples = Array.from(host.children) as HTMLElement[];
+    let timer = 0;
+    let frame = 0;
+    const afterTwoFrames = (run: () => void) => {
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(run); });
+    };
+    const revealNext = () => {
+      const sample = samples.shift();
+      if (sample) sample.style.display = "block";
+      const wait = samples.length > 0 ? PAUSE_MS : LAST_STAYS_MS;
+      const then = sample ? revealNext : () => { done = true; };
+      afterTwoFrames(() => { timer = window.setTimeout(then, sample ? wait : 0); });
+    };
+    timer = window.setTimeout(revealNext, START_MS);
+    return () => { window.clearTimeout(timer); cancelAnimationFrame(frame); };
+  }
 </script>
 
-{#if batch > 0}
-  <div class="warmup" aria-hidden="true">
+{#if !done}
+  <div class="warmup" aria-hidden="true" {@attach revealSamples}>
     <!-- Gradients, the slowest: theme previews, sync halo, backup files. -->
     <div class="layer"><i class="stops-4"></i></div>
     <div class="layer"><i class="stops-8"></i></div>
     <div class="layer"><i class="radial"></i></div>
     <div class="layer"><i class="radial faded"></i></div>
     <div class="layer"><i class="plain-gradient"></i></div>
-    {#if batch > 1}
-      <!-- Shapes and covers cut by a rounded corner. -->
-      <div class="layer"><b class="clip"><i class="stops-4 at-corner"></i></b></div>
-      <div class="layer"><b class="clip"><i class="solid at-corner"></i></b></div>
-      <div class="layer"><b class="clip"><b class="clip"><img src={cover} alt="" /></b></b></div>
-      <div class="layer"><b class="clip"><img class="at-corner square" src={cover} alt="" /></b></div>
-      <div class="layer"><img class="square" src={cover} alt="" /></div>
-      <div class="layer"><b class="masked"><img src={cover} alt="" /></b></div>
-    {/if}
-    {#if batch > 2}
-      <!-- Covers with a filter or dimmed. -->
-      <div class="layer"><img class="toned" src={cover} alt="" /></div>
-      <div class="layer"><b class="clip"><img class="toned" src={cover} alt="" /></b></div>
-      <div class="layer"><b><img class="toned small" src={cover} alt="" /></b></div>
-      <div class="layer"><b><img class="faded small" src={cover} alt="" /></b></div>
-      <div class="layer"><img class="faded" src={cover} alt="" /></div>
-      <div class="layer"><b class="dimmed"><img src={cover} alt="" />a</b></div>
-      <div class="layer"><b class="clip dimmed-soft"><i class="solid own-layer">a</i></b></div>
-    {/if}
-    {#if batch > 3}
-      <!-- Tilted layers, shadows and blurs. -->
-      <div class="layer"><b class="clip tilted"><i class="solid own-layer">a</i></b></div>
-      <div class="layer"><b class="clip tilted faded"><i class="solid own-layer">a</i></b></div>
-      <div class="layer"><b class="tilted dimmed"><i class="solid own-layer">a</i></b></div>
-      <div class="layer"><i class="solid soft-shadow"></i></div>
-      <div class="layer"><i class="solid wide-shadow"></i></div>
-      <div class="layer"><i class="drop-shadow">a</i></div>
-      <div class="layer"><b class="blurred"><i class="solid own-layer">a</i></b></div>
-    {/if}
+    <!-- Shapes and covers cut by a rounded corner. -->
+    <div class="layer"><b class="clip"><i class="stops-4 at-corner"></i></b></div>
+    <div class="layer"><b class="clip"><i class="solid at-corner"></i></b></div>
+    <div class="layer"><b class="clip"><b class="clip"><img src={cover} alt="" /></b></b></div>
+    <div class="layer"><b class="clip"><img class="at-corner square" src={cover} alt="" /></b></div>
+    <div class="layer"><img class="square" src={cover} alt="" /></div>
+    <div class="layer"><b class="masked"><img src={cover} alt="" /></b></div>
+    <!-- Covers with a filter or dimmed. -->
+    <div class="layer"><img class="toned" src={cover} alt="" /></div>
+    <div class="layer"><b class="clip"><img class="toned" src={cover} alt="" /></b></div>
+    <div class="layer"><b><img class="toned small" src={cover} alt="" /></b></div>
+    <div class="layer"><b><img class="faded small" src={cover} alt="" /></b></div>
+    <div class="layer"><img class="faded" src={cover} alt="" /></div>
+    <div class="layer"><b class="dimmed"><img src={cover} alt="" />a</b></div>
+    <div class="layer"><b class="clip dimmed-soft"><i class="solid own-layer">a</i></b></div>
+    <!-- Tilted layers, shadows and blurs. -->
+    <div class="layer"><b class="clip tilted"><i class="solid own-layer">a</i></b></div>
+    <div class="layer"><b class="clip tilted faded"><i class="solid own-layer">a</i></b></div>
+    <div class="layer"><b class="tilted dimmed"><i class="solid own-layer">a</i></b></div>
+    <div class="layer"><i class="solid soft-shadow"></i></div>
+    <div class="layer"><i class="solid wide-shadow"></i></div>
+    <div class="layer"><i class="drop-shadow">a</i></div>
+    <div class="layer"><b class="blurred"><i class="solid own-layer">a</i></b></div>
   </div>
 {/if}
 
@@ -77,7 +83,7 @@
     opacity: 0.004;
     pointer-events: none;
   }
-  .layer { position: absolute; inset: 0 auto auto 0; width: 230px; height: 230px; will-change: transform; }
+  .layer { display: none; position: absolute; inset: 0 auto auto 0; width: 230px; height: 230px; will-change: transform; }
   .layer:nth-child(4n + 2) { left: 76px; }
   .layer:nth-child(4n + 3) { left: 152px; }
   .layer:nth-child(4n + 4) { left: 228px; }
