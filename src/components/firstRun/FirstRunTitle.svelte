@@ -13,15 +13,15 @@
   .fr-word { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: .08em; margin-bottom: -.08em; }
   /* The heading's tight tracking leaves the hyphen floating between its words. */
   .fr-hyphen { margin-inline: -0.05em; }
-  .fr-word > span { display: inline-block; animation: fr-word-rise 0.9s calc(0.15s + var(--d, 0) * 55ms) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-  .fr-title--focus .fr-word > span { animation: fr-word-focus 1.05s calc(0.18s + var(--d, 0) * 75ms) cubic-bezier(0.16, 1, 0.3, 1) both; }
-  .fr-title--glide .fr-word > span { animation: fr-word-glide 0.88s calc(0.12s + var(--d, 0) * 50ms) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-  .fr-title--drop .fr-word > span { animation: fr-word-drop 0.95s calc(0.15s + var(--d, 0) * 60ms) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .fr-word > span { display: inline-block; animation: fr-word-rise 0.45s calc(0.05s + var(--d, 0) * 25ms) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .fr-title--focus .fr-word > span { animation: fr-word-focus 0.6s calc(0.08s + var(--d, 0) * 40ms) cubic-bezier(0.16, 1, 0.3, 1) both; }
+  .fr-title--glide .fr-word > span { animation: fr-word-glide 0.45s calc(0.05s + var(--d, 0) * 25ms) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .fr-title--drop .fr-word > span { animation: fr-word-drop 0.45s calc(0.05s + var(--d, 0) * 25ms) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
   @keyframes fr-word-rise { from { transform: translateY(108%) rotate(4deg); } }
-  @keyframes fr-word-focus { from { opacity: 0; transform: translateY(42%) scale(0.94); filter: blur(10px); letter-spacing: 0.06em; } }
-  @keyframes fr-word-glide { from { opacity: 0; transform: translateX(26px); filter: blur(6px); } }
-  @keyframes fr-word-drop { from { opacity: 0; transform: translateY(-70%); filter: blur(6px); } }
+  @keyframes fr-word-focus { from { opacity: 0; transform: translateY(42%) scale(0.94); } }
+  @keyframes fr-word-glide { from { opacity: 0; transform: translateX(26px); } }
+  @keyframes fr-word-drop { from { opacity: 0; transform: translateY(-70%); } }
 
   @media (prefers-reduced-motion: reduce) {
     :global(html:not([data-epigraph-reduced-motion="false"])) .fr-word > span { animation: none; }

@@ -4,10 +4,12 @@ import { prefersReducedMotion } from "../../lib/motion/firstRunMotion";
 const ENTER_EASING = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 /* Titles bring their words in by themselves. */
 const ENTERING = "[data-enter]:not(.fr-title):not(:has(.fr-title))";
-const ENTER_DURATION = 850;
-/* The page that leaves has mostly faded by now. */
-const ENTER_DELAY = 450;
-const ENTER_STEP = 70;
+const ENTER_DURATION = 420;
+/* The page that leaves has mostly faded by now. A click must show its answer within a blink, so
+   both halves stay short and overlap. */
+const LEAVE_DURATION = 180;
+const ENTER_DELAY = 90;
+const ENTER_STEP = 30;
 
 let scene = { startedAt: Number.NEGATIVE_INFINITY, direction: 1 };
 
@@ -48,9 +50,8 @@ export function joinScene(node: HTMLElement, { order = 0 } = {}) {
 export function leaveScene(node: HTMLElement, { direction }: { direction: number }): TransitionConfig {
   if (prefersReducedMotion()) return { duration: 0 };
   const page = node.dataset.page;
-  const duration = page === "welcome" ? 560 : page === "sync" ? 480 : page === "theme" ? 500 : 520;
   return {
-    duration,
+    duration: LEAVE_DURATION,
     css: (t, u) => {
       const transform = page === "welcome" ? `scale(${1 + 0.07 * u})`
         : page === "sync" ? `scale(${1 - 0.06 * u})`

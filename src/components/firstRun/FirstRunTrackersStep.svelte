@@ -596,7 +596,7 @@
     flex-direction: column;
     align-items: center;
     gap: 8px;
-    animation: tr-node-in 0.9s calc(0.45s + var(--d) * 0.12s) cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    animation: tr-node-in 0.5s calc(0.12s + var(--d) * 0.05s) cubic-bezier(0.34, 1.56, 0.64, 1) both;
   }
   .constellation-node b {
     width: 52px;

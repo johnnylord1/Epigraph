@@ -338,7 +338,7 @@
     position: relative;
     min-width: 0;
     transform-origin: 50% 0;
-    animation: discover-in 1s calc(0.35s + var(--r, 0) * 110ms + var(--c, 0) * 45ms) cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: discover-in 0.5s calc(0.08s + var(--r, 0) * 45ms + var(--c, 0) * 20ms) cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .cover {
     position: relative;
@@ -392,7 +392,7 @@
   }
   .work-copy small { color: var(--ep-ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  @keyframes discover-in { from { opacity: 0; transform: translateY(-30px) rotateX(-40deg); filter: blur(8px); } }
+  @keyframes discover-in { from { opacity: 0; transform: translateY(-30px) rotateX(-40deg); } }
   @keyframes discover-pop { from { transform: scale(1.28) rotate(0); } }
   :global(.discover-flyer) {
     position: fixed;

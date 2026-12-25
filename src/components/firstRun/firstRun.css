@@ -5,6 +5,7 @@
 /* Shared first-run controls. Color roles come from the active built-in theme. */
 .first-run-shell {
   --first-run-gutter: clamp(32px, 7cqw, 140px);
+  --fr-press: color 120ms var(--ep-ease-out), background-color 120ms var(--ep-ease-out), opacity 120ms var(--ep-ease-out), box-shadow 160ms var(--ep-ease-out), scale 220ms cubic-bezier(0.34, 1.7, 0.64, 1);
   position: relative;
   isolation: isolate;
   container-type: size;
@@ -18,11 +19,9 @@
   color: var(--ep-ink-1);
   background: var(--ep-bg-base);
   font-family: var(--ep-font-ui);
-  transition: background 0.8s ease, color 0.8s ease;
+  transition: background 0.3s ease;
 }
-/* Nothing in the sky draws with the inherited text color, so it holds its own: the shell's color
-   transition then stops here instead of fully restyling every twinkling star on each frame. */
-.first-run-shell > .ep-sky { z-index: 0; opacity: 0.48; color: var(--ep-ink-1); }
+.first-run-shell > .ep-sky { z-index: 0; opacity: 0.48; }
 .first-run-shell > .ep-sky .ep-sky__wash { opacity: 0; }
 .first-run-shell .first-run-sky,
 .first-run-shell .first-run-grain,
@@ -42,25 +41,27 @@
   opacity: 0.3;
   mix-blend-mode: screen;
   transition:
-    translate 2.4s cubic-bezier(0.45, 0, 0.2, 1),
-    scale 2.4s cubic-bezier(0.45, 0, 0.2, 1),
-    background 0.9s ease,
-    opacity 0.9s ease;
+    translate 0.9s cubic-bezier(0.3, 0, 0.1, 1),
+    scale 0.9s cubic-bezier(0.3, 0, 0.1, 1),
+    background 0.4s ease,
+    opacity 0.4s ease;
 }
 .first-run-shell .first-run-sky i:nth-child(1) {
   background: var(--ep-fr-sky-a);
   opacity: 0.3;
-  animation: first-run-drift-1 26s ease-in-out infinite alternate;
+  /* The drift is a tenth of a pixel per step. Without steps it redraws the whole blurred sky at the
+     monitor's rate, and at 300 Hz that kept the GPU busy enough to hold back every click. */
+  animation: first-run-drift-1 26s steps(390) infinite alternate;
 }
 .first-run-shell .first-run-sky i:nth-child(2) {
   background: var(--ep-fr-sky-b);
   opacity: 0.24;
-  animation: first-run-drift-2 32s ease-in-out infinite alternate;
+  animation: first-run-drift-2 32s steps(480) infinite alternate;
 }
 .first-run-shell .first-run-sky i:nth-child(3) {
   background: var(--ep-fr-sky-c);
   opacity: 0.18;
-  animation: first-run-drift-3 22s ease-in-out infinite alternate;
+  animation: first-run-drift-3 22s steps(330) infinite alternate;
 }
 /* Minimized or in the tray: nobody sees the drift, so it holds and picks up where it stopped. */
 html[data-epigraph-out-of-sight="true"] .first-run-shell .first-run-sky i { animation-play-state: paused; }
@@ -73,7 +74,7 @@ html[data-epigraph-out-of-sight="true"] .first-run-shell .first-run-sky i { anim
 .first-run-shell .first-run-vignette {
   z-index: 0;
   background: var(--ep-fr-vig);
-  transition: background 0.9s ease, opacity 0.9s ease;
+  transition: background 0.4s ease, opacity 0.4s ease;
 }
 html[data-theme="light"] .first-run-shell .first-run-sky i,
 html[data-theme="mist"] .first-run-shell .first-run-sky i,
@@ -204,7 +205,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
 .first-run-shell .theme-lede-char {
   display: inline-block;
   white-space: pre;
-  animation: first-run-th-char 0.6s calc(var(--k, 0) * 14ms) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: first-run-th-char 0.32s calc(var(--k, 0) * 7ms) cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 .first-run-shell .theme-heading-arrows { flex: none; display: flex; gap: 6px; margin-bottom: 2px; }
 .first-run-shell .theme-carousel {
@@ -221,7 +222,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   color: var(--ep-ink-1);
   background: var(--ep-hover);
   cursor: pointer;
-  transition: color 200ms var(--ep-ease-out), background-color 200ms var(--ep-ease-out);
+  transition: var(--fr-press);
 }
 .first-run-shell .theme-scroll > svg { width: 16px; height: 16px; }
 .first-run-shell .theme-scroll.is-dim { color: var(--ep-ink-3); background: none; }
@@ -267,7 +268,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   cursor: pointer;
   scroll-snap-align: start;
   transform-origin: 50% 100%;
-  animation: first-run-th-deal 1.1s calc(0.35s + var(--i, 0) * 90ms) cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: first-run-th-deal 0.6s calc(0.1s + var(--i, 0) * 40ms) cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .first-run-shell .theme-option:hover { color: var(--ep-ink-1); }
 .first-run-shell .theme-option:focus-visible { outline: none; }
@@ -282,7 +283,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   aspect-ratio: 3 / 4;
   box-shadow: 0 30px 50px -30px color-mix(in oklch, var(--ep-bg-base) 92%, transparent);
   filter: saturate(0.8) brightness(0.86);
-  transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.7s, filter 0.7s;
+  transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.32s, filter 0.2s;
 }
 /* The hairline sits above the sample, which fills the slab. */
 .first-run-shell .theme-slab::after {
@@ -378,7 +379,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   cursor: pointer;
   transform-origin: 50% 40%;
   transform: translate(var(--tx, 0), calc(-50% - 16px)) scale(var(--sc, 1));
-  transition: transform 0.95s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.8s, filter 0.8s, color 0.4s;
+  transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s, filter 0.3s, color 0.2s;
 }
 .first-run-shell .entry-card.is-left { --tx: calc(var(--sh) * -1); --sc: 0.7; }
 .first-run-shell .entry-card.is-right { --tx: var(--sh); --sc: 0.7; }
@@ -429,12 +430,12 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   background: var(--ep-bg-lift);
   opacity: 0.22;
   filter: grayscale(1);
-  transition: opacity 0.6s, filter 0.6s;
+  transition: opacity 0.3s, filter 0.3s;
 }
 .first-run-shell .entry-card.is-center .entry-mini-cover {
   opacity: 1;
   filter: none;
-  animation: first-run-bg-drop 0.9s calc(0.25s + var(--cover-index, 0) * 65ms) cubic-bezier(0.2, 1.2, 0.3, 1) both;
+  animation: first-run-bg-drop 0.5s calc(0.08s + var(--cover-index, 0) * 30ms) cubic-bezier(0.2, 1.2, 0.3, 1) both;
 }
 .first-run-shell .entry-mini-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(0.9) contrast(1.05); }
 .first-run-shell .sync-laptop {
@@ -543,7 +544,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   background: var(--ep-bg-lift);
   box-shadow: var(--ep-shadow-cover);
   transform-origin: 50% 110%;
-  transition: transform 0.95s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .first-run-shell .backup-file::before {
   content: "";
@@ -582,11 +583,11 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   animation: first-run-bg-rise 3s calc(var(--k, 0) * 1s + 0.7s) cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
 }
 .first-run-shell .entry-copy { display: flex; flex-direction: column; gap: 6px; margin-top: 22px; }
-.first-run-shell .entry-copy strong { display: block; color: var(--ep-ink-1); font-family: var(--ep-font-ui); font-size: 17px; font-weight: 600; line-height: 18px; letter-spacing: -0.01em; transition: transform 0.95s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.first-run-shell .entry-copy strong { display: block; color: var(--ep-ink-1); font-family: var(--ep-font-ui); font-size: 17px; font-weight: 600; line-height: 18px; letter-spacing: -0.01em; transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .first-run-shell .entry-card:not(.is-center) .entry-copy strong { transform: scale(1.25); }
 /* One line may be wider than the card, so it is centered on it instead of starting at its edge. */
-.first-run-shell .entry-subtitle { display: block; align-self: center; color: var(--ep-ink-2); font-size: 14px; line-height: 18px; white-space: nowrap; opacity: 0; transform: translateY(8px); filter: blur(4px); transition: opacity 0.5s, transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.5s; }
-.first-run-shell .entry-card.is-center .entry-subtitle { opacity: 1; transform: none; filter: none; transition-delay: 0.25s; }
+.first-run-shell .entry-subtitle { display: block; align-self: center; color: var(--ep-ink-2); font-size: 14px; line-height: 18px; white-space: nowrap; opacity: 0; transform: translateY(8px); transition: opacity 0.2s, transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.first-run-shell .entry-card.is-center .entry-subtitle { opacity: 1; transform: none; transition-delay: 0.1s; }
 
 @container (width < 1180px) or (height < 800px) {
   .first-run-shell .entry-heading { padding-top: 1cqh; }
@@ -604,7 +605,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
 /* The cards are dealt and the letters rise without a blur: a filter on each one stalled the first run. */
 @keyframes first-run-th-deal { from { opacity: 0; transform: translateY(70px) rotateX(38deg) scale(0.92); } }
 @keyframes first-run-th-char { from { opacity: 0; transform: translateY(0.5em); } }
-@keyframes first-run-bg-drop { from { opacity: 0; transform: translateY(-3em) rotate(-6deg) scale(0.9); filter: blur(0.6em); } }
+@keyframes first-run-bg-drop { from { opacity: 0; transform: translateY(-3em) rotate(-6deg) scale(0.9); } }
 @keyframes first-run-bg-fly {
   0% { opacity: 0; transform: translate(0, 0) scale(0.85); }
   14% { opacity: 1; transform: translate(-0.4em, -1.6em) scale(1); }
@@ -657,13 +658,18 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   letter-spacing: inherit;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 140ms var(--ep-ease-out), background-color 140ms var(--ep-ease-out), opacity 140ms var(--ep-ease-out);
+  transition: var(--fr-press);
 }
 .first-run-shell .fr-btn > svg { flex: none; width: 15px; height: 15px; }
+/* Pressing answers at once and springs back on release; the caret leans the way the button leads. */
+.first-run-shell :is(.fr-btn, .fr-link, .theme-scroll):active:not(:disabled) { scale: var(--ep-press); transition-duration: 50ms; }
+.first-run-shell .fr-btn > svg { transition: translate 180ms var(--ep-ease-out); }
+.first-run-shell .fr-btn:hover:not(:disabled) > svg:last-child { translate: 3px 0; }
+.first-run-shell .fr-btn:hover:not(:disabled) > svg:first-child:not(:last-child) { translate: -3px 0; }
 .first-run-shell .fr-btn:hover:not(:disabled) { color: var(--ep-ink-1); background: var(--ep-hover); }
 .first-run-shell .fr-btn:active:not(:disabled) { background: var(--ep-pressed); }
 .first-run-shell .fr-btn--primary { color: var(--ep-on-accent); background: var(--ep-accent); font-weight: 600; box-shadow: 0 10px 30px -10px var(--ep-accent); }
-.first-run-shell .fr-btn--primary:hover:not(:disabled) { color: var(--ep-on-accent); background: var(--ep-accent-deep); }
+.first-run-shell .fr-btn--primary:hover:not(:disabled) { color: var(--ep-on-accent); background: var(--ep-accent-deep); box-shadow: 0 12px 32px -6px var(--ep-accent); }
 .first-run-shell .fr-btn--primary:active:not(:disabled) { background: var(--ep-accent-deep); }
 .first-run-shell .fr-btn--large { height: 38px; padding: 0 18px 0 16px; border-radius: 9px; gap: 10px; font-size: 13.5px; }
 .first-run-shell .fr-btn--large > svg { width: 14px; height: 14px; }
@@ -688,7 +694,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 140ms var(--ep-ease-out), background-color 140ms var(--ep-ease-out), opacity 140ms var(--ep-ease-out);
+  transition: var(--fr-press);
 }
 .first-run-shell .fr-link > svg { flex: none; width: 15px; height: 15px; }
 .first-run-shell .fr-link:hover:not(:disabled) { color: var(--ep-ink-1); }

@@ -178,9 +178,8 @@
   }
 
   /* Leaving Welcome, the click frame only starts the welcome's exit, which the compositor plays on
-     its own; the next step mounts in the task after that frame is drawn. Its entrance already waits
-     450 ms, so starting one frame later moves nothing the user can see, and the heavy mount no longer
-     sits in the frame that answers the click. Without motion the welcome leaves at once, so the step
+     its own; the next step mounts in the task after that frame is drawn. Starting one
+     frame later moves nothing the user can see, and the heavy mount no longer sits in the frame that answers the click. Without motion the welcome leaves at once, so the step
      mounts right away rather than leaving an empty frame. */
   let stepMountReady = $state(true);
   let stepMountFrame = 0;
@@ -974,13 +973,13 @@
     gap: 2.2cqw;
     transform: rotateX(38deg) rotateZ(-14deg) translateY(-6%);
     transform-style: preserve-3d;
-    animation: welcome-wall-in 2.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: welcome-wall-in 1.4s cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .welcome-colm {
     display: flex;
     flex-direction: column;
     gap: 2.2cqw;
-    animation: welcome-drift 70s linear infinite alternate;
+    animation: welcome-drift 70s steps(2100) infinite alternate;
   }
   .welcome-colm.is-even {
     animation-direction: alternate-reverse;
@@ -996,7 +995,7 @@
     background: var(--ep-bg-lift);
     box-shadow: var(--ep-shadow-cover);
     opacity: 0.42;
-    animation: welcome-cov-in 1.4s calc(var(--d, 0) * 45ms) ease-out both;
+    animation: welcome-cov-in 0.7s calc(var(--d, 0) * 20ms) ease-out both;
   }
   .welcome-cover img {
     position: absolute;
@@ -1025,13 +1024,13 @@
   }
   .welcome-sweep {
     position: absolute;
-    inset: 0;
+    inset: 0 auto 0 0;
+    width: 260%;
     z-index: -1;
     pointer-events: none;
     background: linear-gradient(105deg, transparent 38%, color-mix(in oklch, var(--ep-accent) 16%, transparent) 48%, transparent 58%);
-    background-size: 260% 100%;
     mix-blend-mode: screen;
-    animation: welcome-sweep 3.2s 0.9s cubic-bezier(0.5, 0, 0.3, 1) both;
+    animation: welcome-sweep 1.8s 0.5s cubic-bezier(0.5, 0, 0.3, 1) both;
   }
   .welcome-copy {
     grid-row: 2;
@@ -1054,7 +1053,7 @@
     z-index: 1;
     display: grid;
     place-items: center;
-    animation: welcome-mark 1.3s 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+    animation: welcome-mark 0.7s 0.1s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
   }
   .welcome-ring {
     position: absolute;
@@ -1062,10 +1061,10 @@
     border-radius: 50%;
     border: 1.5px solid var(--ep-accent);
     opacity: 0;
-    animation: welcome-ring 1.8s 0.7s ease-out both;
+    animation: welcome-ring 1.3s 0.35s ease-out both;
   }
   .welcome-ring + .welcome-ring {
-    animation-delay: 1s;
+    animation-delay: 0.55s;
   }
   .welcome-copy :global(h1) {
     max-width: 720px;
@@ -1106,8 +1105,9 @@
     font-weight: 500;
     line-height: 18px;
     cursor: pointer;
-    transition: color 140ms var(--ep-ease-out);
+    transition: var(--fr-press);
   }
+  .welcome-backup-link:active { scale: var(--ep-press); transition-duration: 50ms; }
   .welcome-backup-link:hover {
     color: var(--ep-ink-1);
   }
@@ -1169,10 +1169,10 @@
   @keyframes welcome-wall-in { from { transform: rotateX(62deg) rotateZ(-14deg) translateY(14%); opacity: 0; } }
   @keyframes welcome-cov-in { from { opacity: 0; transform: translateZ(-120px); } }
   @keyframes welcome-drift { to { transform: translateY(-22cqw); } }
-  @keyframes welcome-sweep { from { background-position: 120% 0; } to { background-position: -40% 0; } }
+  @keyframes welcome-sweep { from { transform: translateX(-73.85%); } to { transform: translateX(24.6%); } }
   @keyframes welcome-mark { from { transform: translateY(16px) scale(0.6); opacity: 0; } }
   @keyframes welcome-ring { 0% { opacity: 0.6; transform: scale(0.8); } 100% { opacity: 0; transform: scale(2.4); } }
-  @keyframes complete-land { from { opacity: 0; transform: translate(var(--sx, 0px), var(--sy, 0px)) rotate(var(--sr, 0deg)) scale(0.5); filter: blur(10px); } }
+  @keyframes complete-land { from { opacity: 0; transform: translate(var(--sx, 0px), var(--sy, 0px)) rotate(var(--sr, 0deg)) scale(0.5); } }
   @keyframes complete-bloom { from { opacity: 0; scale: 0.3; } }
   @keyframes complete-breathe { to { opacity: 0.7; scale: 1.06; } }
 
@@ -1206,7 +1206,7 @@
     z-index: 0;
     pointer-events: none;
     background: radial-gradient(closest-side, color-mix(in oklch, var(--ep-accent) 42%, transparent), color-mix(in oklch, var(--ep-accent) 10%, transparent) 50%, transparent);
-    animation: complete-bloom 2s 0.9s cubic-bezier(0.16, 1, 0.3, 1) both, complete-breathe 5s 2.9s ease-in-out infinite alternate;
+    animation: complete-bloom 1.2s 0.4s cubic-bezier(0.16, 1, 0.3, 1) both, complete-breathe 5s 1.6s steps(150) infinite alternate;
   }
   .complete-fan-card {
     position: absolute;
@@ -1222,7 +1222,7 @@
     transform-origin: 50% 300%;
     transform: rotate(calc(var(--offset) * 7deg));
     z-index: calc(10 - abs(var(--offset)));
-    animation: complete-land 1.4s calc(0.2s + var(--k, 0) * 90ms) cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: complete-land 0.8s calc(0.08s + var(--k, 0) * 50ms) cubic-bezier(0.16, 1, 0.3, 1) both;
     transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .complete-fan-card:hover {

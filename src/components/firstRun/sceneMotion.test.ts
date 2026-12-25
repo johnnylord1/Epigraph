@@ -26,9 +26,9 @@ describe("joinScene", () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
   it("keeps a list that loads during the entrance hidden until its turn", () => {
-    now += 100;
+    now += 50;
     joinScene(rows(3), { order: 1 });
-    expect(delays()).toEqual([420, 490, 560]);
+    expect(delays()).toEqual([70, 100, 130]);
   });
 
   it("lets a list that loads after the entrance simply appear", () => {

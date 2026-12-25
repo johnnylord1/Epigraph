@@ -180,7 +180,34 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   background: transparent;
   white-space: nowrap;
   flex: none;
-  transition: color 140ms var(--ep-ease-out);
+  transition: color 120ms var(--ep-ease-out), scale 200ms cubic-bezier(0.34, 1.7, 0.64, 1);
+}
+
+/* Pressing answers at once and springs back on release. */
+:is(.ep-btn, .ep-link, .ep-ib):active:not(:disabled) {
+  scale: var(--ep-press);
+  transition-duration: 50ms;
+}
+
+.ep-ib:active:not(:disabled) {
+  scale: var(--ep-press-icon);
+}
+
+:root {
+  --ep-press: 0.96;
+  --ep-press-icon: 0.9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-epigraph-reduced-motion="false"]) {
+    --ep-press: 1;
+    --ep-press-icon: 1;
+  }
+}
+
+html[data-epigraph-reduced-motion="true"] {
+  --ep-press: 1;
+  --ep-press-icon: 1;
 }
 
 .ep-btn:hover {
@@ -262,7 +289,7 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   color: var(--ep-ink-2);
   background: transparent;
   flex: none;
-  transition: color 140ms var(--ep-ease-out);
+  transition: color 120ms var(--ep-ease-out), scale 200ms cubic-bezier(0.34, 1.7, 0.64, 1);
 }
 
 .ep-ib:hover {
@@ -295,7 +322,7 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   white-space: nowrap;
   background: transparent;
   border-radius: var(--ep-radius-sm);
-  transition: color 140ms var(--ep-ease-out);
+  transition: color 120ms var(--ep-ease-out), scale 200ms cubic-bezier(0.34, 1.7, 0.64, 1);
 }
 
 .ep-link:hover {

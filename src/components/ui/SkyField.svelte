@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { prefersReducedMotion } from "../../lib/motion/firstRunMotion";
+  import { SPARK_PATH, sparkAt, starField, twinkleAt } from "./starField";
+
   interface Props {
     count?: number;
     seed?: number;
@@ -6,102 +9,125 @@
 
   let { count = 70, seed = 21 }: Props = $props();
 
-  interface StarDot {
-    id: number;
-    depth: number;
-    left: string;
-    top: string;
-    size: string;
-    opacity: string;
-    duration: string;
-    delay: string;
-  }
+  const field = $derived(starField(count, seed));
 
-  interface Sparkle {
-    id: number;
-    left: string;
-    top: string;
-    scale: string;
-    duration: string;
-    delay: string;
-  }
+  /* One canvas for the whole sky. A star per element meant a layer per star, all redrawn at the
+     monitor's rate: at 300 Hz that alone kept the page and the GPU busy and every click waited
+     behind it. A twinkle takes seconds, so 30 drawings a second look the same. */
+  const FRAME_MS = 1000 / 30;
 
-  const field = $derived.by(() => {
-    let s = seed * 9301 + 49297;
-    const rnd = () => {
-      s = (s * 9301 + 49297) % 233280;
-      return s / 233280;
+  function sky(canvas: HTMLCanvasElement) {
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    const root = document.documentElement;
+    const { dots, sparkles } = field;
+    const spark = new Path2D(SPARK_PATH);
+    let width = 0;
+    let height = 0;
+    let ratio = 1;
+    let elapsed = 0;
+    let last = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let frame = 0;
+
+    const still = () => prefersReducedMotion();
+    const hidden = () => root.dataset.epigraphOutOfSight === "true" || document.hidden;
+
+    function draw() {
+      if (!context || width === 0 || height === 0) return;
+      const moving = !still();
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      context.clearRect(0, 0, width, height);
+      for (const dot of dots) {
+        const { opacity, scale } = moving ? twinkleAt(elapsed, dot) : { opacity: 1, scale: 1 };
+        context.globalAlpha = dot.opacity * opacity;
+        context.beginPath();
+        context.arc(dot.x * width + dot.size / 2, dot.y * height + dot.size / 2, (dot.size / 2) * scale, 0, Math.PI * 2);
+        context.fill();
+      }
+      for (const item of sparkles) {
+        const { opacity, scale, turn } = moving ? sparkAt(elapsed, item) : { opacity: 1, scale: 1, turn: 0 };
+        // The path is drawn on a 20 px square; a sparkle at full size is 10 px.
+        const size = (item.scale * scale) / 2;
+        context.save();
+        context.globalAlpha = opacity;
+        context.translate(item.x * width, item.y * height);
+        context.rotate(turn);
+        context.scale(size, size);
+        context.translate(-10, -10);
+        context.fill(spark);
+        context.restore();
+      }
+    }
+
+    function stop() {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      timer = undefined;
+      frame = 0;
+      last = 0;
+    }
+
+    function tick(now: number) {
+      frame = 0;
+      // A long pause (a busy page, a sleeping computer) must not make the stars jump.
+      if (last) elapsed += Math.min(now - last, 100) / 1000;
+      last = now;
+      draw();
+      timer = setTimeout(() => { frame = requestAnimationFrame(tick); }, FRAME_MS - 4);
+    }
+
+    /* Minimized or in the tray (the app sets this from the window, since WebView2 keeps the page
+       visible): nobody sees the stars, so they hold and pick up where they stopped. */
+    function sync() {
+      stop();
+      const moving = !still() && !hidden();
+      canvas.dataset.moving = String(moving);
+      if (moving) frame = requestAnimationFrame(tick);
+      else draw();
+    }
+
+    function paint() {
+      if (context) context.fillStyle = getComputedStyle(canvas).color;
+    }
+
+    const resize = new ResizeObserver(() => {
+      width = canvas.clientWidth;
+      height = canvas.clientHeight;
+      ratio = window.devicePixelRatio || 1;
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+      paint();
+      draw();
+    });
+    resize.observe(canvas);
+
+    // Right after a theme change the computed color is still the old one; this fires on the new one.
+    const recolor = () => { paint(); draw(); };
+    canvas.addEventListener("transitionend", recolor);
+    // Themes, the out-of-sight flag and the motion setting all land on the root's attributes.
+    const attributes = new MutationObserver(() => { paint(); sync(); });
+    attributes.observe(root, { attributes: true });
+    const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    media?.addEventListener("change", sync);
+    document.addEventListener("visibilitychange", sync);
+    paint();
+    sync();
+
+    return () => {
+      stop();
+      resize.disconnect();
+      attributes.disconnect();
+      canvas.removeEventListener("transitionend", recolor);
+      media?.removeEventListener("change", sync);
+      document.removeEventListener("visibilitychange", sync);
     };
-
-    const sizes = [0.9, 1.3, 2];
-    const dots: StarDot[] = Array.from({ length: count }, (_, i) => {
-      const x = (rnd() * 100).toFixed(2);
-      const y = (rnd() * 100).toFixed(2);
-      const depth = i % 3;
-      const z = (sizes[depth] * (0.8 + rnd() * 0.5)).toFixed(2);
-      const opacity = (0.45 + rnd() * 0.55).toFixed(2);
-      const duration = (2.4 + rnd() * 5).toFixed(1);
-      const delay = (rnd() * 6).toFixed(1);
-      return {
-        id: i,
-        depth,
-        left: `${x}%`,
-        top: `${y}%`,
-        size: `${z}px`,
-        opacity,
-        duration: `${duration}s`,
-        delay: `${delay}s`,
-      };
-    });
-
-    const sparkleCount = Math.max(2, Math.round(count / 45));
-    const sparkles: Sparkle[] = Array.from({ length: sparkleCount }, (_, k) => {
-      const x = 8 + rnd() * 84;
-      let y = 6 + rnd() * 80;
-      if (x < 40 && y < 40) y += 44;
-      return {
-        id: k,
-        left: `${x.toFixed(1)}%`,
-        top: `${y.toFixed(1)}%`,
-        scale: (0.6 + rnd() * 0.7).toFixed(2),
-        duration: `${(4 + rnd() * 4).toFixed(1)}s`,
-        delay: `${(rnd() * 5).toFixed(1)}s`,
-      };
-    });
-
-    return { dots, sparkles };
-  });
+  }
 </script>
 
 <div class="ep-sky" aria-hidden="true">
   <div class="ep-sky__wash"></div>
-  <div class="ep-sky__stars">
-    {#each field.dots as dot (dot.id)}
-      <i
-        class={`ep-sky__dot ep-sky__dot--d${dot.depth}`}
-        style:left={dot.left}
-        style:top={dot.top}
-        style:--s={dot.size}
-        style:--o={dot.opacity}
-        style:--t={dot.duration}
-        style:--w={dot.delay}
-      ></i>
-    {/each}
-    {#each field.sparkles as sp (sp.id)}
-      <b
-        class="ep-sky__spark"
-        style:left={sp.left}
-        style:top={sp.top}
-        style:--k={sp.scale}
-        style:--t={sp.duration}
-        style:--w={sp.delay}
-      >
-        <svg viewBox="0 0 20 20" aria-hidden="true">
-          <path d="M10 0L11.3 8.7L20 10L11.3 11.3L10 20L8.7 11.3L0 10L8.7 8.7Z" />
-        </svg>
-      </b>
-    {/each}
-  </div>
+  <canvas class="ep-sky__stars" data-stars={count} {@attach sky}></canvas>
 </div>
 
 <style>
@@ -122,65 +148,12 @@
   .ep-sky__stars {
     position: absolute;
     inset: 0;
-    opacity: var(--ep-sky-opacity);
-  }
-
-  .ep-sky__dot {
-    position: absolute;
     display: block;
-    width: var(--s);
-    height: var(--s);
-    border-radius: 50%;
-    /* The star's own strength lives in its color, so the twinkle keyframes hold only plain numbers:
-       keyframes that read a custom property run on the main thread and restyle every star each frame. */
-    background: color-mix(in srgb, var(--ep-star) calc(var(--o) * 100%), transparent);
-    animation: ep-star-twinkle var(--t) var(--w) ease-in-out infinite alternate;
-  }
-
-  .ep-sky__spark {
-    position: absolute;
-    display: block;
-    width: calc(10px * var(--k));
-    height: calc(10px * var(--k));
-    margin: calc(-5px * var(--k));
-    color: var(--ep-star);
-    animation: ep-star-spark var(--t) var(--w) ease-in-out infinite;
-  }
-
-  .ep-sky__spark svg {
     width: 100%;
     height: 100%;
-    fill: currentColor;
-    display: block;
-  }
-
-  @keyframes ep-star-twinkle {
-    0% { opacity: 1; }
-    60% { opacity: 0.25; }
-    100% { opacity: 1; transform: scale(1.25); }
-  }
-
-  @keyframes ep-star-spark {
-    0%, 100% { opacity: 0.2; transform: scale(0.55) rotate(0deg); }
-    50% { opacity: 0.9; transform: scale(1) rotate(45deg); }
-  }
-
-  /* Minimized or in the tray (the app sets this from the window, since WebView2 keeps the page
-     visible): nobody sees the stars, so they hold and pick up where they stopped. */
-  :global(html[data-epigraph-out-of-sight="true"]) .ep-sky__dot,
-  :global(html[data-epigraph-out-of-sight="true"]) .ep-sky__spark {
-    animation-play-state: paused;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    :global(html:not([data-epigraph-reduced-motion="false"])) .ep-sky__dot,
-    :global(html:not([data-epigraph-reduced-motion="false"])) .ep-sky__spark {
-      animation: none;
-    }
-  }
-
-  :global(html[data-epigraph-reduced-motion="true"]) .ep-sky__dot,
-  :global(html[data-epigraph-reduced-motion="true"]) .ep-sky__spark {
-    animation: none;
+    opacity: var(--ep-sky-opacity);
+    color: var(--ep-star);
+    /* Only here to report a theme change: the canvas repaints when it ends. */
+    transition: color 1ms;
   }
 </style>
