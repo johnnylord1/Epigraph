@@ -16,14 +16,11 @@
   import { _, applyAppLanguage } from "../../lib/i18n/runtime";
   import { setupCovers } from "./setupCovers";
   import { getVersion } from "../../lib/bridge";
-  import { BUILTIN_THEMES, BUILTIN_THEME_CONTRACTS } from "../../lib/theme/contract";
-  import { builtinThemeDescription, builtinThemeLabel } from "../../lib/theme/themeLabels";
   import { prefersReducedMotion } from "../../lib/motion/firstRunMotion";
   import EpigraphMark from "../ui/EpigraphMark.svelte";
   import { loadNovelLibraryState } from "../../lib/novels/libraryState";
   import { countComicLibrary } from "../../lib/setup/firstRunSyncReadiness";
   import { mirrorFirstRunMarker } from "../../lib/firstRunDurable";
-  import { revealThemeChange } from "../../lib/motion/firstRunMotion";
   import { enterScene, joinScene, leaveScene } from "./sceneMotion";
   import {
     completeFirstRunState,
@@ -43,6 +40,9 @@
     store,
     updateSettings,
   } from "../../store/state.svelte";
+  import { ENTRY_CHOICES } from "./entryChoices";
+  import FirstRunEntryStage from "./FirstRunEntryStage.svelte";
+  import FirstRunThemeStage from "./FirstRunThemeStage.svelte";
   import FirstRunShell from "./FirstRunShell.svelte";
   import FirstRunTitle from "./FirstRunTitle.svelte";
   import FirstRunBackupStep from "./FirstRunBackupStep.svelte";
@@ -68,15 +68,7 @@
 
   type ContentType = "manga" | "novels";
 
-  const ENTRY_CHOICES: readonly { path: FirstRunPath; step: FirstRunStep; key: string }[] = [
-    { path: "sync", step: "sync", key: "sync" },
-    { path: "fresh", step: "sources", key: "fresh" },
-    { path: "backup", step: "backup", key: "backup" },
-  ];
-  const SYSTEM_DARK_TOKENS = BUILTIN_THEME_CONTRACTS.nocturne.ep;
-  const SYSTEM_LIGHT_TOKENS = BUILTIN_THEME_CONTRACTS.light.ep;
   const sampleCovers = Object.values(setupCovers);
-  const ENTRY_MINI_COVER_URLS = sampleCovers.map(({ src }) => src);
   const COMPLETE_FAN_COVERS: (typeof sampleCovers)[number][] = [
     setupCovers.spyfamily, setupCovers.jujutsu, setupCovers.sololeveling, setupCovers.frieren,
     setupCovers.onepiece, setupCovers.chainsaw, setupCovers.oshinoko,
@@ -122,10 +114,6 @@
   });
   let welcomeVisible = $state(untrack(() => firstRun.step === "theme" &&
     (firstRun.welcomePending ?? (isFreshFirstRun || (!initialState && Boolean(firstRun.cancellable))))));
-  const systemThemeActive = $derived(store.settings.themeFollowsSystem === true);
-  let themeRail = $state<HTMLDivElement>();
-  let themesAtStart = $state(true);
-  let themesAtEnd = $state(false);
   let selectedEntryPath = $state<FirstRunPath>(untrack(() => firstRun.path ?? "fresh"));
   let contentType = $state<ContentType>(untrack(() => firstRun.sourceContentType ?? "manga"));
   let backupWorkflow = $state<ReturnType<typeof createProductionFirstRunBackupWorkflow> | null>(null);
@@ -242,138 +230,10 @@
     return translated === key ? fallback : translated;
   }
 
-  function resolveSystemTheme(): "light" | "nocturne" {
-    return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: light)").matches
-      ? "light"
-      : "nocturne";
-  }
-
-  const systemThemeTokens = BUILTIN_THEME_CONTRACTS[resolveSystemTheme()].ep;
-
-  function chooseSystemTheme(event: MouseEvent) {
-    chooseTheme(resolveSystemTheme(), event, true);
-  }
-
-  function updateThemeEnds() {
-    if (!themeRail) return;
-    themesAtStart = themeRail.scrollLeft <= 2;
-    themesAtEnd = themeRail.scrollLeft + themeRail.clientWidth >= themeRail.scrollWidth - 2;
-  }
-
-  // The rail mounts in the task of the click that opens the theme step, and styling all 17
-  // previews there delayed the first frame. The rail starts with `defer-previews`, which skips
-  // the previews; the class goes after the first paint, while every card is still at opacity 0
-  // in its deal-in delay, so no frame shows a card without its preview. Only the cards in view
-  // (and one past each edge) are released then: painting every preview at once kept the GPU
-  // busy for the whole Welcome exit on a cold start. The cards out of view, which nobody can
-  // see yet, follow once the deal-in has settled, or as soon as the rail is touched.
-  const OFFSCREEN_PREVIEW_DELAY_MS = 1800;
-
-  function releaseDeferredPreviews(rail: HTMLElement) {
-    if (typeof requestAnimationFrame !== "function") {
-      rail.classList.remove("defer-previews");
-      return;
-    }
-    let near: ReturnType<typeof setTimeout> | undefined;
-    let rest: ReturnType<typeof setTimeout> | undefined;
-    const interactions = ["pointerdown", "wheel", "focusin"] as const;
-    const releaseAll = () => {
-      clearTimeout(rest);
-      for (const type of interactions) rail.removeEventListener(type, releaseAll);
-      rail.classList.remove("defer-previews", "defer-offscreen");
-    };
-    const frame = requestAnimationFrame(() => {
-      near = setTimeout(() => {
-        const box = rail.getBoundingClientRect();
-        const reach = box.width / 6;
-        for (const option of rail.querySelectorAll<HTMLElement>(".theme-option")) {
-          const card = option.getBoundingClientRect();
-          option.classList.toggle("is-near", card.right > box.left - reach && card.left < box.right + reach);
-        }
-        rail.classList.replace("defer-previews", "defer-offscreen");
-        rest = setTimeout(releaseAll, OFFSCREEN_PREVIEW_DELAY_MS);
-      });
-    });
-    for (const type of interactions) rail.addEventListener(type, releaseAll, { passive: true });
-    return () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(near);
-      clearTimeout(rest);
-      for (const type of interactions) rail.removeEventListener(type, releaseAll);
-    };
-  }
-
-  function scrollThemes(direction: -1 | 1) {
-    if (!themeRail) return;
-    themeRail.classList.remove("defer-previews", "defer-offscreen");
-    themeRail.scrollBy({
-      left: direction * Math.max(themeRail.clientWidth * 0.82, 240),
-      behavior: prefersReducedMotion() ? "auto" : "smooth",
-    });
-  }
-
   function entryContinueLabel(): string {
     if (selectedEntryPath === "sync") return $_("shell_syncPairDevice");
     if (selectedEntryPath === "backup") return $_("firstRun.shell.chooseBackups");
     return $_("firstRun.shell.continue");
-  }
-
-  async function handleEntryKeydown(event: KeyboardEvent) {
-    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
-    event.preventDefault();
-    const current = (event.target as Element | null)?.closest<HTMLButtonElement>("[data-entry-choice]");
-    const currentPath = current?.dataset.entryChoice as FirstRunPath | undefined;
-    if (!currentPath) return;
-    const currentPosition = entryChoicePosition(currentPath);
-    const delta = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1;
-    const nextPosition = (currentPosition + delta + ENTRY_CHOICES.length) % ENTRY_CHOICES.length;
-    const next = ENTRY_CHOICES.find((choice) => entryChoicePosition(choice.path) === nextPosition);
-    if (!next) return;
-    selectedEntryPath = next.path;
-    await tick();
-    stepRoot?.querySelector<HTMLButtonElement>(`[data-entry-choice="${next.path}"]`)?.focus();
-  }
-
-  $effect(() => {
-    if (welcomeVisible || firstRun.step !== "theme" || !themeRail) return;
-    const selected = themeRail.querySelector<HTMLElement>('.theme-option[aria-pressed="true"]');
-    if (selected) {
-      themeRail.scrollTo?.({ left: selected.offsetLeft + (selected.offsetWidth - themeRail.clientWidth) / 2 });
-    }
-  });
-
-  // Sync scene: the laptop starts empty and every cover that leaves the phone lands in its next
-  // free slot until the screen is full; after a short hold it empties and the round starts again.
-  const SYNC_SLOTS = 10;
-  const SYNC_COLUMNS = 5;
-  let syncFill = $state(0);
-  $effect(() => {
-    if (welcomeVisible || firstRun.step !== "entry" || selectedEntryPath !== "sync") {
-      syncFill = 0;
-      return;
-    }
-    if (prefersReducedMotion()) {
-      syncFill = SYNC_SLOTS;
-      return;
-    }
-    syncFill = 0;
-    const timer = setInterval(() => { syncFill = (syncFill + 1) % (SYNC_SLOTS + 4); }, 720);
-    return () => clearInterval(timer);
-  });
-
-  function syncSlotOffset(slot: number): string {
-    // Slot geometry in scene ems: laptop at 1em/2em with 1em padding, 23em screen, 0.6em gaps.
-    const width = (23 - 0.6 * (SYNC_COLUMNS - 1)) / SYNC_COLUMNS;
-    const x = 2 + (slot % SYNC_COLUMNS) * (width + 0.6);
-    const y = 3 + Math.floor(slot / SYNC_COLUMNS) * (width * 1.5 + 0.6);
-    return `--dx:${(x - 31.6).toFixed(2)}em;--dy:${(y - 9).toFixed(2)}em;--ds:${(width / 3.2).toFixed(3)}`;
-  }
-
-  function entryChoicePosition(path: FirstRunPath): number {
-    const selectedIndex = ENTRY_CHOICES.findIndex((choice) => choice.path === selectedEntryPath);
-    const choiceIndex = ENTRY_CHOICES.findIndex((choice) => choice.path === path);
-    const offset = (choiceIndex - selectedIndex + ENTRY_CHOICES.length) % ENTRY_CHOICES.length;
-    return offset === 2 ? 0 : offset === 0 ? 1 : 2;
   }
 
   function continueFromEntry() {
@@ -532,22 +392,6 @@
     onComplete();
   }
 
-  function chooseTheme(themeId: string, event: MouseEvent, fromSystem = false) {
-    if (store.settings.theme === themeId && systemThemeActive === fromSystem) return;
-    const origin = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined;
-    revealThemeChange(async () => {
-      updateSettings({ theme: themeId, themeFollowsSystem: fromSystem });
-      await tick();
-    }, origin);
-  }
-
-  function currentThemeDescription(): string {
-    if (systemThemeActive) return $_("firstRun.shell.themeSystem");
-    const builtin = BUILTIN_THEMES.find((theme) => theme.id === store.settings.theme);
-    if (builtin?.description) return builtinThemeDescription(builtin, $_);
-    return $_("firstRun.shell.themeLede");
-  }
-
   function finish() {
     if (novelLibraryCheck !== "ready") return;
     firstRun = completeFirstRunState(firstRun);
@@ -563,26 +407,6 @@
 
 </script>
 
-
-{#snippet themeSample()}
-  <span class="mini-library-top"><i></i><i></i><i></i></span>
-  <span class="mini-library-hero">
-    <i class="mini-library-cover mini-library-hero-cover fr-toned-cover" style:--cover-hue={setupCovers.frieren.hue}>
-      <img src={setupCovers.frieren.src} alt="" loading="eager" decoding="async" />
-    </i>
-    <span class="mini-library-hero-copy"><b></b><i></i><i></i><em></em></span>
-  </span>
-  <span class="mini-library-cover-grid">
-    {#each sampleCovers.slice(1, 4) as cover (cover.src)}
-      <i class="mini-library-cover fr-toned-cover" style:--cover-hue={cover.hue}><img src={cover.src} alt="" loading="eager" decoding="async" /></i>
-    {/each}
-  </span>
-  <span class="mini-library-cover-grid">
-    {#each sampleCovers.slice(7, 10) as cover (cover.src)}
-      <i class="mini-library-cover fr-toned-cover" style:--cover-hue={cover.hue}><img src={cover.src} alt="" loading="eager" decoding="async" /></i>
-    {/each}
-  </span>
-{/snippet}
 
 <FirstRunShell
   progress={progress.map((item) => ({ label: $_(`firstRun.shell.${item.label}`) }))}
@@ -659,55 +483,7 @@
   <article class="first-run-page" data-page={firstRun.step} out:leaveScene={{ direction }}>
     <div class="first-run-page-inner" bind:this={stepRoot} use:enterScene={{ direction }} class:is-complete={firstRun.step === "complete"}>
       {#if firstRun.step === "theme"}
-        <div class="theme-stage">
-          <div class="theme-heading-row" data-enter>
-            <div class="theme-heading-copy">
-              <FirstRunTitle text={$_("firstRun.shell.themeTitle")} effect="focus" />
-              <p class="fr-lede theme-lede" aria-live="polite">
-                {#key currentThemeDescription()}
-                  <span>{#each [...currentThemeDescription()] as ch, idx (idx)}<span class="theme-lede-char" style={`--k:${idx}`}>{ch}</span>{/each}</span>
-                {/key}
-              </p>
-            </div>
-            <div class="theme-heading-arrows">
-              <button class="theme-scroll" class:is-dim={themesAtStart} type="button" aria-label={$_("firstRun.theme.previous")} onclick={() => scrollThemes(-1)}><CaretLeft size={15} /></button>
-              <button class="theme-scroll" class:is-dim={themesAtEnd} type="button" aria-label={$_("firstRun.theme.next")} onclick={() => scrollThemes(1)}><CaretRight size={15} /></button>
-            </div>
-          </div>
-          <div class="theme-carousel" data-enter>
-            <div class="theme-row defer-previews" bind:this={themeRail} {@attach releaseDeferredPreviews} onscroll={updateThemeEnds} role="group" aria-label={$_("firstRun.theme.label")}>
-            {#each BUILTIN_THEMES as theme, idx (theme.id)}
-              {@const tokens = BUILTIN_THEME_CONTRACTS[theme.id].ep}
-              <button
-                type="button"
-                class="theme-option"
-                class:is-selected={store.settings.theme === theme.id && !systemThemeActive}
-                aria-pressed={store.settings.theme === theme.id && !systemThemeActive}
-                style={`--i:${Math.min(idx, 6)}`}
-                onclick={(event) => chooseTheme(theme.id, event)}
-              >
-                <span class="theme-slab" aria-hidden="true" style:--slab-bg={tokens["ep-bg-base"]} style:--slab-canvas={tokens["ep-bg-canvas"]} style:--slab-lift={tokens["ep-bg-lift"]} style:--slab-ink={tokens["ep-ink-1"]} style:--slab-muted={tokens["ep-ink-3"]} style:--slab-accent={tokens["ep-accent"]}>
-                  <span class="mini-library-preview">
-                    {@render themeSample()}
-                  </span>
-                </span>
-                <span class="theme-label">{builtinThemeLabel(theme, $_)}</span>
-              </button>
-            {/each}
-            <button type="button" class="theme-option theme-option--system" class:is-selected={systemThemeActive} aria-pressed={systemThemeActive} style="--i:6" onclick={chooseSystemTheme}>
-              <span class="theme-slab theme-slab--system" aria-hidden="true" style:--slab-bg={SYSTEM_DARK_TOKENS["ep-bg-base"]} style:--slab-canvas={SYSTEM_DARK_TOKENS["ep-bg-canvas"]} style:--slab-lift={SYSTEM_DARK_TOKENS["ep-bg-lift"]} style:--slab-ink={SYSTEM_DARK_TOKENS["ep-ink-1"]} style:--slab-muted={SYSTEM_DARK_TOKENS["ep-ink-3"]} style:--slab-accent={SYSTEM_DARK_TOKENS["ep-accent"]}>
-                <span class="mini-library-preview">
-                  {@render themeSample()}
-                </span>
-                <span class="mini-library-preview mini-library-preview--light-half" style:--slab-bg={SYSTEM_LIGHT_TOKENS["ep-bg-base"]} style:--slab-canvas={SYSTEM_LIGHT_TOKENS["ep-bg-canvas"]} style:--slab-lift={SYSTEM_LIGHT_TOKENS["ep-bg-lift"]} style:--slab-ink={SYSTEM_LIGHT_TOKENS["ep-ink-1"]} style:--slab-muted={SYSTEM_LIGHT_TOKENS["ep-ink-3"]} style:--slab-accent={SYSTEM_LIGHT_TOKENS["ep-accent"]}>
-                  {@render themeSample()}
-                </span>
-              </span>
-              <span class="theme-label">{$_("ui_system")}</span>
-            </button>
-            </div>
-          </div>
-        </div>
+        <FirstRunThemeStage />
         <div class="fr-footer theme-footer">
           <button class="fr-btn" type="button" onclick={showWelcome}><CaretLeft size={16} />{$_("firstRun.shell.back")}</button>
           <span>{$_("firstRun.theme.footer")}</span>
@@ -715,56 +491,7 @@
         </div>
 
       {:else if firstRun.step === "entry"}
-        <div class="entry-heading" data-enter>
-          <FirstRunTitle text={$_("firstRun.shell.entryTitle")} effect="drop" />
-        </div>
-        <div class="entry-turntable first-run-choice-list" role="group" aria-label={$_("firstRun.shell.entryTitle")}>
-          {#each ENTRY_CHOICES as choice (choice.path)}
-            <button type="button" onkeydown={handleEntryKeydown} aria-pressed={selectedEntryPath === choice.path} class="entry-card" class:is-center={entryChoicePosition(choice.path) === 1} class:is-left={entryChoicePosition(choice.path) === 0} class:is-right={entryChoicePosition(choice.path) === 2} class:is-selected={selectedEntryPath === choice.path} data-entry-choice={choice.path} aria-labelledby={`first-run-entry-${choice.key}`} aria-describedby={`first-run-entry-${choice.key}-hint`} tabindex={selectedEntryPath === choice.path ? 0 : -1} onclick={() => (selectedEntryPath = choice.path)}>
-              <!-- The selected cover wall drops in by itself; everything else waits for the page that leaves. -->
-              <span class={`entry-scene entry-scene--${choice.key}`} aria-hidden="true" data-enter={choice.key === "fresh" && selectedEntryPath === "fresh" ? undefined : ""} style:--enter-index={1}>
-                {#if choice.key === "sync"}
-                  <span class="sync-laptop">
-                    <span class="sync-laptop-screen">
-                      {#each ENTRY_MINI_COVER_URLS.slice(0, SYNC_SLOTS) as src, idx (idx)}
-                        <i class:is-filled={selectedEntryPath !== "sync" || idx < syncFill}><img {src} alt="" loading="eager" decoding="async" /></i>
-                      {/each}
-                    </span>
-                    <span class="sync-laptop-base"></span>
-                  </span>
-                  <span class="sync-link"><i></i></span>
-                  <span class="sync-phone">
-                    {#each ENTRY_MINI_COVER_URLS.slice(5, 11) as src, idx (idx)}
-                      <i><img {src} alt="" loading="eager" decoding="async" /></i>
-                    {/each}
-                  </span>
-                  {#if syncFill > 0 && syncFill <= SYNC_SLOTS}
-                    {#key syncFill}
-                      <span class="sync-fly-cover" style={syncSlotOffset(syncFill - 1)}><img src={ENTRY_MINI_COVER_URLS[syncFill - 1]} alt="" loading="eager" decoding="async" /></span>
-                    {/key}
-                  {/if}
-                {:else if choice.key === "backup"}
-                  {#each ENTRY_MINI_COVER_URLS.slice(1, 4) as src, k (k)}
-                    <span class="backup-rise-cover" style={`--k:${k};--rx:${(k - 1) * 4.5}em;--rr:${(k - 1) * 8}deg`}><img {src} alt="" loading="eager" decoding="async" /></span>
-                  {/each}
-                  <span class="backup-file backup-file--back"><i></i><b>.tachibk</b><span>{$_("firstRun.backup.titleCount", { count: 214 })}</span></span>
-                  <span class="backup-file backup-file--mid"><i></i><b>.zip</b><span>{$_("firstRun.backup.novelCount", { count: 38 })}</span></span>
-                  <span class="backup-file backup-file--front"><i></i><b>.epb</b><span>{$_("firstRun.backup.titleCount", { count: 342 })}</span></span>
-                {:else}
-                  <span class="fresh-cover-wall">
-                    {#each ENTRY_MINI_COVER_URLS.slice(0, 10) as src, cover (cover)}
-                      <i class="entry-mini-cover" style:--cover-index={cover}><img {src} alt="" loading="eager" decoding="async" /></i>
-                    {/each}
-                  </span>
-                {/if}
-              </span>
-              <span class="entry-copy" data-enter style:--enter-index={2}>
-                <strong id={`first-run-entry-${choice.key}`}>{$_(`firstRun.shell.${choice.key}`)}</strong>
-                <span id={`first-run-entry-${choice.key}-hint`} class="entry-subtitle entry-choice-subtitle">{$_(`firstRun.shell.${choice.key}Hint`)}</span>
-              </span>
-            </button>
-          {/each}
-        </div>
+        <FirstRunEntryStage bind:selected={selectedEntryPath} />
         <div class="fr-footer"><button class="fr-btn" type="button" onclick={goBack}><CaretLeft size={16} />{$_("firstRun.shell.back")}</button><span class="fr-spacer"></span><button class="fr-btn fr-btn--primary" type="button" onclick={continueFromEntry}>{entryContinueLabel()}</button></div>
 
       {:else if firstRun.step === "sync"}
@@ -1005,7 +732,6 @@
     object-fit: cover;
   }
   .welcome-cover::after,
-  .mini-library-cover::after,
   .complete-fan-card::after {
     content: "";
     position: absolute;
@@ -1256,8 +982,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :global(html:not([data-epigraph-reduced-motion="false"])) .theme-option,
-    :global(html:not([data-epigraph-reduced-motion="false"])) .entry-card,
     :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-wall,
     :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-colm,
     :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-cover,
@@ -1267,8 +991,6 @@
     :global(html:not([data-epigraph-reduced-motion="false"])) .complete-fan-card,
     :global(html:not([data-epigraph-reduced-motion="false"])) .complete-bloom { animation: none !important; transition: none !important; }
   }
-  :global(html[data-epigraph-reduced-motion="true"]) .theme-option,
-  :global(html[data-epigraph-reduced-motion="true"]) .entry-card,
   :global(html[data-epigraph-reduced-motion="true"]) .welcome-wall,
   :global(html[data-epigraph-reduced-motion="true"]) .welcome-colm,
   :global(html[data-epigraph-reduced-motion="true"]) .welcome-cover,

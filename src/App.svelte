@@ -4211,7 +4211,7 @@
     </div>
 
   {#if firstRunOpen && !devSplash}
-    <FirstRunEffectWarmup />
+    <FirstRunEffectWarmup launching={startupSplashVisible} />
   {/if}
   {#if devSplash}
     <SplashScreen mode="idle" showFps showCards={store.settings.splashCards ?? true}

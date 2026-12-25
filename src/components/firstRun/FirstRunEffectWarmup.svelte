@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FirstRunRehearsal from "./FirstRunRehearsal.svelte";
   import { setupCovers } from "./setupCovers";
 
   /* The graphics card builds a small program for each kind of effect (a gradient, a blur, a cover in a
@@ -12,9 +13,12 @@
   const cover = setupCovers.frieren.src;
   const START_MS = 600;
   const PAUSE_MS = 60;
-  const LAST_STAYS_MS = 1500;
+  const LAST_STAYS_MS = 600;
 
+  /** The rehearsal needs the launch screen in front; the samples may finish without it. */
+  let { launching }: { launching: boolean } = $props();
   let done = $state(false);
+  let rehearsed = $state(false);
 
   /* One sample at a time, the next only after two more frames came out: a slow computer takes longer
      instead of stalling on several at once, and the launch screen keeps moving in between. Every
@@ -70,6 +74,8 @@
     <div class="layer"><i class="drop-shadow">a</i></div>
     <div class="layer"><b class="blurred"><i class="solid own-layer">a</i></b></div>
   </div>
+{:else if launching && !rehearsed}
+  <FirstRunRehearsal onDone={() => { rehearsed = true; }} />
 {/if}
 
 <style>

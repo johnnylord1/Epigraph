@@ -342,6 +342,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
 .first-run-shell .mini-library-hero-copy em { display: block; width: 62%; height: 11px; margin-top: 9px; border-radius: 3px; background: var(--slab-accent); }
 .first-run-shell .mini-library-cover-grid { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7%; }
 .first-run-shell .mini-library-cover { position: relative; aspect-ratio: 2 / 3; border-radius: 4px; overflow: hidden; background: var(--slab-lift); box-shadow: 0 6px 14px -6px color-mix(in oklch, var(--ep-bg-base) 75%, transparent); }
+.first-run-shell .mini-library-cover::after { content: ""; position: absolute; inset: 0; background: var(--ep-fr-cover-tint, transparent); mix-blend-mode: color; }
 .first-run-shell .theme-footer { color: var(--ep-ink-3); font-size: 12px; }
 .first-run-shell .theme-footer > span { flex: 1; }
 
@@ -957,3 +958,8 @@ html[data-epigraph-reduced-motion="true"] .first-run-shell *::after {
   transition-duration: 0.01ms !important;
 }
 html[data-epigraph-reduced-motion="true"] .first-run-shell .first-run-sky i { animation: none !important; transform: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-epigraph-reduced-motion="false"]) .first-run-shell :is(.theme-option, .entry-card) { animation: none !important; transition: none !important; }
+}
+html[data-epigraph-reduced-motion="true"] .first-run-shell :is(.theme-option, .entry-card) { animation: none !important; transition: none !important; }

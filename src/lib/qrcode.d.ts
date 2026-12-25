@@ -10,6 +10,7 @@ declare module "qrcode" {
   }
 
   const QRCode: {
+    toDataURL(canvas: HTMLCanvasElement, text: string, options?: QrCodeToDataUrlOptions): Promise<string>;
     toDataURL(text: string, options?: QrCodeToDataUrlOptions): Promise<string>;
   };
 

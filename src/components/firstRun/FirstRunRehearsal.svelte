@@ -1,0 +1,63 @@
+<script lang="ts">
+  import type { FirstRunPath } from "../../lib/firstRun";
+  import FirstRunEntryStage from "./FirstRunEntryStage.svelte";
+  import { firstRunScale } from "./FirstRunShell.svelte";
+  import FirstRunThemeStage from "./FirstRunThemeStage.svelte";
+  import { enterScene, leaveScene } from "./sceneMotion";
+  import "./firstRun.css";
+
+  /* The two steps with the most effects, played once where nobody can see them while the launch screen
+     is up: the graphics card then has met everything they draw before the first click. They are the
+     real steps, so what is rehearsed cannot drift from what is shown. */
+  let { onDone }: { onDone: () => void } = $props();
+
+  const ACTS: readonly { page: "theme" | "entry"; path: FirstRunPath; ms: number }[] = [
+    { page: "theme", path: "fresh", ms: 700 },
+    { page: "entry", path: "fresh", ms: 500 },
+    // The first cover leaves the phone after 720 ms.
+    { page: "entry", path: "sync", ms: 1000 },
+    { page: "entry", path: "backup", ms: 900 },
+  ];
+  let act = $state(0);
+  const current = $derived(ACTS[act]);
+
+  $effect(() => {
+    const { ms } = current;
+    const last = act === ACTS.length - 1;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Counting from the frame that drew the act gives a slow computer the time it needs.
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => { if (last) onDone(); else act += 1; }, ms);
+    });
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
+  });
+</script>
+
+<div class="rehearsal" inert aria-hidden="true">
+  <div class="first-run-shell ep-shell" style:--first-run-scale={firstRunScale(window.innerWidth, window.innerHeight)}>
+    <div class="stage">
+      {#key current.page}
+        <div class="page" data-page={current.page} out:leaveScene={{ direction: 1 }}>
+          <div class="inner" use:enterScene>
+            {#if current.page === "theme"}<FirstRunThemeStage />{:else}<FirstRunEntryStage selected={current.path} />{/if}
+          </div>
+        </div>
+      {/key}
+    </div>
+  </div>
+</div>
+
+<style>
+  .rehearsal {
+    position: fixed;
+    inset: 0;
+    /* Above the launch screen: what an opaque layer covers is never drawn. */
+    z-index: 2147483647;
+    overflow: hidden;
+    opacity: 0.004;
+    pointer-events: none;
+  }
+  .stage { grid-row: 2; position: relative; min-height: 0; }
+  .page { position: absolute; inset: 0; overflow: hidden; padding: 4cqh var(--first-run-gutter) 0; }
+  .inner { min-height: 100%; display: flex; flex-direction: column; }
+</style>

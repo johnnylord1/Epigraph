@@ -15,7 +15,7 @@ describe("FirstRunEffectWarmup", () => {
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
   it("draws the samples one at a time, keeps them until the end, then removes them all", () => {
-    render(FirstRunEffectWarmup);
+    render(FirstRunEffectWarmup, { launching: false });
     expect(warmup()?.getAttribute("aria-hidden")).toBe("true");
     expect(drawn()).toBe(0);
 
@@ -38,17 +38,43 @@ describe("FirstRunEffectWarmup", () => {
 
   it("waits for the frames of a busy graphics card before drawing the next sample", () => {
     const request = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
-    render(FirstRunEffectWarmup);
+    render(FirstRunEffectWarmup, { launching: false });
     pass(10_000);
     expect(drawn()).toBe(1);
     request.mockRestore();
   });
 
   it("stops when it is removed halfway", () => {
-    const { unmount } = render(FirstRunEffectWarmup);
+    const { unmount } = render(FirstRunEffectWarmup, { launching: false });
     pass(700);
     unmount();
     expect(warmup()).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("rehearses the first steps behind the launch screen, out of reach, then leaves", () => {
+    render(FirstRunEffectWarmup, { launching: true });
+    pass(20_000);
+    flushSync();
+    const pages = new Set<string | undefined>();
+    for (let tick = 0; tick < 100; tick += 1) {
+      const rehearsal = document.querySelector(".rehearsal");
+      if (rehearsal) {
+        expect(rehearsal.getAttribute("aria-hidden")).toBe("true");
+        expect(rehearsal.hasAttribute("inert")).toBe(true);
+        document.querySelectorAll<HTMLElement>(".rehearsal .page").forEach((page) => pages.add(page.dataset.page));
+      }
+      pass(100);
+    }
+    expect([...pages]).toEqual(["theme", "entry"]);
+    expect(document.querySelector(".rehearsal")).toBeNull();
+  });
+
+  it("drops the rehearsal when the launch screen leaves", async () => {
+    const { rerender } = render(FirstRunEffectWarmup, { launching: true });
+    for (let tick = 0; tick < 400 && !document.querySelector(".rehearsal"); tick += 1) pass(50);
+    expect(document.querySelector(".rehearsal")).not.toBeNull();
+    await rerender({ launching: false });
+    expect(document.querySelector(".rehearsal")).toBeNull();
   });
 });

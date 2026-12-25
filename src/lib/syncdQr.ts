@@ -79,15 +79,21 @@ export async function buildSyncdQrDataUrl(payload: string): Promise<string> {
   // Phone scanners expect dark modules on a light background with a 4-module quiet zone;
   // inverted or transparent codes are not detected by many camera decoders. A screen is never
   // smudged or torn, so low error correction buys larger modules, which cameras read sooner.
-  return QRCode.toDataURL(syncdPairingLink(payload), {
-    errorCorrectionLevel: "L",
+  const options = {
+    errorCorrectionLevel: "L" as const,
     margin: 4,
     scale: 8,
     color: {
       dark: "#000000ff",
       light: "#ffffffff",
     },
-  });
+  };
+  const link = syncdPairingLink(payload);
+  // The library's own canvas lives on the graphics card, and reading the image back from there froze
+  // the window for about a tenth of a second. One marked for reading stays in ordinary memory.
+  const canvas = typeof document === "undefined" ? null : document.createElement("canvas");
+  if (canvas?.getContext("2d", { willReadFrequently: true })) return QRCode.toDataURL(canvas, link, options);
+  return QRCode.toDataURL(link, options);
 }
 
 export async function decodeSyncdQrDataUrl(dataUrl: string): Promise<string> {
