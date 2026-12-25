@@ -443,6 +443,20 @@ test("with motion on, leaving Welcome mounts the next step a frame later and foc
   }
 });
 
+test("pressing a first-run button adds nothing to it, so its width and caret hold still", () => {
+  setAnimationPreference(true);
+  try {
+    render(FirstRun, { props: { initialState: { ...createFirstRunState(), welcomePending: true } } });
+    const start = screen.getByRole<HTMLButtonElement>("button", { name: "Get started" });
+    const width = start.offsetWidth;
+    start.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    expect(start.offsetWidth).toBe(width);
+    expect(start.lastElementChild?.tagName.toLowerCase()).toBe("svg");
+  } finally {
+    setAnimationPreference(null);
+  }
+});
+
 test("the sky lights and stars hold still only while the window is out of sight", async () => {
   setAnimationPreference(true);
   const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), welcomePending: true } } });

@@ -280,9 +280,8 @@ export function swapPage(swap: () => void) {
   });
 }
 
-/** Controls that answer a press with a ripple. */
+/** Controls that answer a press with a ripple. First-run controls answer with their own press and light. */
 const PRESSABLE = [
-  ".fr-btn", ".fr-link", ".fr-card",
   ".n-btn", ".n-icon-btn", ".n-chip", ".n-pill", ".n-genre-chip", ".n-segmented__btn", ".n-inline-segment",
   ".n-popover-item", ".n-sidebar-btn", "[data-ripple]",
   ".series-primary", ".series-action", ".series-utility", ".series-icon", ".series-toolbar-btn",
@@ -317,21 +316,18 @@ export function pointerEffects(root: HTMLElement) {
     ripple.setAttribute("aria-hidden", "true");
     ripple.style.left = `${event.clientX - rect.left}px`;
     ripple.style.top = `${event.clientY - rect.top}px`;
-    // First-run controls clip their own ripple; app controls get a clipping host so the control
-    // itself keeps its overflow (badges and focus rings may sit outside its box).
-    let host: HTMLElement = pressable;
-    if (!pressable.matches(".fr-btn, .fr-link, .fr-card")) {
-      host = document.createElement("span");
-      host.className = "ui-ripple-host";
-      host.setAttribute("aria-hidden", "true");
-      pressable.append(host);
-    }
+    // The ripple gets a clipping host so the control itself keeps its overflow (badges and focus
+    // rings may sit outside its box).
+    const host = document.createElement("span");
+    host.className = "ui-ripple-host";
+    host.setAttribute("aria-hidden", "true");
+    pressable.append(host);
     host.append(ripple);
     const animation = animate(ripple, [
       { transform: "scale(0)", opacity: 0.3 },
       { transform: `scale(${Math.max(rect.width, rect.height) / 5})`, opacity: 0 },
     ], { duration: 650, easing: OUT_EASING });
-    const remove = () => (host === pressable ? ripple : host).remove();
+    const remove = () => host.remove();
     if (animation) animation.onfinish = remove;
     setTimeout(remove, 900);
   };

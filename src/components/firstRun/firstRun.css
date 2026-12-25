@@ -5,7 +5,7 @@
 /* Shared first-run controls. Color roles come from the active built-in theme. */
 .first-run-shell {
   --first-run-gutter: clamp(32px, 7cqw, 140px);
-  --fr-press: color 120ms var(--ep-ease-out), background-color 120ms var(--ep-ease-out), opacity 120ms var(--ep-ease-out), box-shadow 160ms var(--ep-ease-out), scale 220ms cubic-bezier(0.34, 1.7, 0.64, 1);
+  --fr-press: color 200ms var(--ep-ease-out), background-color 200ms var(--ep-ease-out), opacity 200ms var(--ep-ease-out), scale 380ms cubic-bezier(0.22, 1, 0.36, 1);
   position: relative;
   isolation: isolate;
   container-type: size;
@@ -599,6 +599,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   }
 }
 
+@keyframes first-run-footer-in { from { opacity: 0; } }
 @keyframes first-run-drift-1 { to { transform: translate(-6%, 5%) scale(1.1); } }
 @keyframes first-run-drift-2 { to { transform: translate(7%, -5%) scale(0.92); } }
 @keyframes first-run-drift-3 { to { transform: translate(-8%, -6%) scale(1.12); } }
@@ -628,6 +629,8 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
 }
 
 .first-run-shell .fr-footer {
+  /* The footers of two steps lie on the same place: the new one fades in over the one that leaves. */
+  animation: first-run-footer-in 180ms ease-out backwards;
   position: sticky;
   bottom: 0;
   z-index: 2;
@@ -643,6 +646,8 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
 .first-run-shell .fr-footer .fr-spacer { flex: 1; }
 
 .first-run-shell .fr-btn {
+  position: relative;
+  isolation: isolate;
   flex: none;
   height: 32px;
   padding: 0 14px;
@@ -661,16 +666,41 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   transition: var(--fr-press);
 }
 .first-run-shell .fr-btn > svg { flex: none; width: 15px; height: 15px; }
-/* Pressing answers at once and springs back on release; the caret leans the way the button leads. */
-.first-run-shell :is(.fr-btn, .fr-link, .theme-scroll):active:not(:disabled) { scale: var(--ep-press); transition-duration: 50ms; }
-.first-run-shell .fr-btn > svg { transition: translate 180ms var(--ep-ease-out); }
+/* Pressing answers at once and settles back slowly on release; the caret leans the way the button leads. */
+.first-run-shell :is(.fr-btn, .fr-link, .theme-scroll):active:not(:disabled) { scale: var(--ep-press); transition-duration: 90ms; }
+.first-run-shell .fr-btn > svg { transition: translate 380ms cubic-bezier(0.22, 1, 0.36, 1); }
 .first-run-shell .fr-btn:hover:not(:disabled) > svg:last-child { translate: 3px 0; }
 .first-run-shell .fr-btn:hover:not(:disabled) > svg:first-child:not(:last-child) { translate: -3px 0; }
 .first-run-shell .fr-btn:hover:not(:disabled) { color: var(--ep-ink-1); background: var(--ep-hover); }
 .first-run-shell .fr-btn:active:not(:disabled) { background: var(--ep-pressed); }
 .first-run-shell .fr-btn--primary { color: var(--ep-on-accent); background: var(--ep-accent); font-weight: 600; box-shadow: 0 10px 30px -10px var(--ep-accent); }
-.first-run-shell .fr-btn--primary:hover:not(:disabled) { color: var(--ep-on-accent); background: var(--ep-accent-deep); box-shadow: 0 12px 32px -6px var(--ep-accent); }
-.first-run-shell .fr-btn--primary:active:not(:disabled) { background: var(--ep-accent-deep); }
+.first-run-shell .fr-btn--primary:hover:not(:disabled) { color: var(--ep-on-accent); background: var(--ep-accent); }
+/* The light of the primary button: a glow around it and a sheen on its face. Both are layers that only
+   fade, so the light swells in, lingers on the way out and turns back smoothly from wherever it is. */
+.first-run-shell .fr-btn--primary::before,
+.first-run-shell .fr-btn--primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 650ms cubic-bezier(0.33, 0, 0.2, 1);
+}
+.first-run-shell .fr-btn--primary::before { background: linear-gradient(to bottom, oklch(1 0 0 / 0.26), oklch(1 0 0 / 0.06)); }
+/* White text on a deep accent: a stronger sheen would wash the label out. */
+html:is([data-theme="light"], [data-theme="mist"], [data-theme="sepia"], [data-theme="light-contrast"]) .first-run-shell .fr-btn--primary::before { background: linear-gradient(to bottom, oklch(1 0 0 / 0.12), transparent); }
+.first-run-shell .fr-btn--primary::after { box-shadow: 0 0 14px -2px color-mix(in oklch, var(--ep-accent) 45%, transparent), 0 10px 34px -4px color-mix(in oklch, var(--ep-accent) 70%, transparent); }
+.first-run-shell .fr-btn--primary:hover:not(:disabled)::before,
+.first-run-shell .fr-btn--primary:hover:not(:disabled)::after { opacity: 1; transition: opacity 380ms cubic-bezier(0.33, 0, 0.2, 1); }
+.first-run-shell .fr-btn--primary:active:not(:disabled)::before,
+.first-run-shell .fr-btn--primary:active:not(:disabled)::after { opacity: 0.45; transition-duration: 140ms; }
+/* A step that opens under a resting pointer brings its button in already hovered: light it from dark. */
+@starting-style {
+  .first-run-shell .fr-btn--primary:hover:not(:disabled)::before,
+  .first-run-shell .fr-btn--primary:hover:not(:disabled)::after { opacity: 0; }
+}
 .first-run-shell .fr-btn--large { height: 38px; padding: 0 18px 0 16px; border-radius: 9px; gap: 10px; font-size: 13.5px; }
 .first-run-shell .fr-btn--large > svg { width: 14px; height: 14px; }
 .first-run-shell .fr-btn--small:not(.fr-btn--primary) { color: var(--ep-ink-1); background: var(--ep-hover); }
