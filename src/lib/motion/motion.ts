@@ -604,6 +604,11 @@ export function playShellEntrance(root: ParentNode | null | undefined) {
       { opacity: 1, transform: "none" },
     ], { duration: 620, delay: 120, easing: SPRING_EASING, fill: "backwards" });
   });
+  playShellPageEntrance(root);
+}
+
+/** The page's part of {@link playShellEntrance}, for a shell whose page mounts a frame after it. */
+export function playShellPageEntrance(root: ParentNode) {
   const page = root.querySelector(".main > .page-keepalive.is-front > *, .main > :not(.page-keepalive):not(.detail-layer), .first-run-shell");
   enterView(page, { delay: 180, y: 16, blur: 0 });
 }

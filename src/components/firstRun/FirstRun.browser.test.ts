@@ -443,6 +443,34 @@ test("with motion on, leaving Welcome mounts the next step a frame later and foc
   }
 });
 
+test("with motion on, a step leaves in the click's frame without restyling its content, and the next one follows", async () => {
+  setAnimationPreference(true);
+  try {
+    const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
+    const steps = () => [...container.querySelectorAll<HTMLElement>(".first-run-page")].map((step) => step.dataset.page);
+    const leaving = container.querySelector<HTMLElement>("[data-page='theme']")!;
+    const chosen = leaving.querySelector(".theme-option.is-selected");
+    const next = screen.getByRole<HTMLButtonElement>("button", { name: "Continue" });
+    next.click();
+    await tick();
+    expect(steps()).toEqual(["theme"]);
+    expect(leaving.getAnimations().length).toBeGreaterThan(0);
+    // Inherited, so either one would restyle every element of the step in that frame.
+    expect(leaving.inert).toBe(false);
+    expect(getComputedStyle(next).pointerEvents).not.toBe("none");
+    // The step that leaves takes no more input all the same.
+    leaving.querySelector<HTMLButtonElement>(".theme-option:not(.is-selected)")!.click();
+    expect(leaving.querySelector(".theme-option.is-selected")).toBe(chosen);
+    await waitFor(() => expect(steps()).toContain("entry"));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+    if (leaving.isConnected) expect(leaving.inert).toBe(true);
+    await waitFor(() => expect(steps()).toEqual(["entry"]));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })));
+  } finally {
+    setAnimationPreference(null);
+  }
+});
+
 test("pressing a first-run button adds nothing to it, so its width and caret hold still", () => {
   setAnimationPreference(true);
   try {

@@ -154,22 +154,28 @@
   }
 
   function setFirstRunStep(step: FirstRunStep) {
+    if (step !== firstRun.step) mountStepAfterExit();
     direction = STEP_ORDER.indexOf(step) >= STEP_ORDER.indexOf(firstRun.step) ? 1 : -1;
     firstRun = updateFirstRunState(firstRun, { step });
     persistFirstRun();
   }
 
   function setFirstRunPath(path: FirstRunPath, step: FirstRunStep) {
+    if (step !== firstRun.step) mountStepAfterExit();
     direction = 1;
     firstRun = updateFirstRunState(firstRun, { path, step, backupRestored: undefined, backupNeedsSources: undefined, backupSourceTypes: undefined });
     persistFirstRun();
   }
 
-  /* Leaving Welcome, the click frame only starts the welcome's exit, which the compositor plays on
-     its own; the next step mounts in the task after that frame is drawn. Starting one
-     frame later moves nothing the user can see, and the heavy mount no longer sits in the frame that answers the click. Without motion the welcome leaves at once, so the step
-     mounts right away rather than leaving an empty frame. */
+  /* Leaving a page, the click frame only starts its exit, which the compositor plays on its own; the
+     next step mounts in the task after that frame is drawn. Starting one frame later moves nothing
+     the user can see, and the heavy mount no longer sits in the frame that answers the click.
+     Without motion the page leaves at once, so the step mounts right away rather than leaving an
+     empty frame. */
   let stepMountReady = $state(true);
+  // Each visit is its own page: one still leaving is never brought back, the step mounts afresh.
+  let stepVisit = $state(0);
+  const mountedVisits = $derived(stepMountReady ? [stepVisit] : []);
   let stepMountFrame = 0;
   let stepMountTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -180,8 +186,9 @@
     stepMountTimer = undefined;
   }
 
-  function mountStepAfterWelcomeExit() {
+  function mountStepAfterExit() {
     cancelStepMount();
+    stepVisit += 1;
     if (prefersReducedMotion() || typeof requestAnimationFrame !== "function") {
       stepMountReady = true;
       return;
@@ -199,7 +206,7 @@
   $effect(() => cancelStepMount);
 
   function startWelcome() {
-    mountStepAfterWelcomeExit();
+    mountStepAfterExit();
     welcomeVisible = false;
     firstRun = updateFirstRunState(firstRun, { welcomePending: false });
     persistFirstRun();
@@ -220,7 +227,7 @@
   }
 
   function startBackupFromWelcome() {
-    mountStepAfterWelcomeExit();
+    mountStepAfterExit();
     welcomeVisible = false;
     setFirstRunPath("backup", "backup");
   }
@@ -478,8 +485,8 @@
         </footer>
       </div>
     </article>
-  {:else if stepMountReady}
-  {#key firstRun.step}
+  {:else}
+  {#each mountedVisits as visit (visit)}
   <article class="first-run-page" data-page={firstRun.step} out:leaveScene={{ direction }}>
     <div class="first-run-page-inner" bind:this={stepRoot} use:enterScene={{ direction }} class:is-complete={firstRun.step === "complete"}>
       {#if firstRun.step === "theme"}
@@ -591,7 +598,7 @@
       {/if}
     </div>
   </article>
-  {/key}
+  {/each}
   {/if}
 </FirstRunShell>
 

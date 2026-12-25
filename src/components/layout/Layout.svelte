@@ -46,7 +46,7 @@
   import { hasDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
   import { cubicIn } from "svelte/easing";
   import type { TransitionConfig } from "svelte/transition";
-  import { handOver, playRouteArrival, playShellEntrance, prefersReducedMotion } from "../../lib/motion/motion";
+  import { afterPaint, handOver, playRouteArrival, playShellEntrance, playShellPageEntrance, prefersReducedMotion } from "../../lib/motion/motion";
 
   interface Props {
     returningFromReader?: boolean;
@@ -178,6 +178,21 @@
     if (!firstRunShown) return;
     firstRunShown = false;
     playShellEntrance(node);
+    if (waitingPages.length > 0) afterPaint(() => void mountPagesAfterFirstRun(node));
+  }
+  // Mounting the shell and every kept page in one go froze the click that ends setup. The shell comes
+  // with the click, the front page after that frame has painted, and the pages behind it at rest.
+  const PAGES_BEHIND_WAIT_MS = 1200;
+  let waitingPages = $state.raw<readonly KeepAlivePage[]>([]);
+  let pagesBehindTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(pagesBehindTimer));
+  async function mountPagesAfterFirstRun(node: HTMLElement) {
+    waitingPages = KEEP_ALIVE_PAGES.filter((key) => key !== navPage);
+    await tick();
+    if (!node.isConnected) return;
+    playShellPageEntrance(node);
+    clearTimeout(pagesBehindTimer);
+    pagesBehindTimer = setTimeout(() => { waitingPages = []; }, PAGES_BEHIND_WAIT_MS);
   }
 
   function readFirstRunPending() {
@@ -208,6 +223,7 @@
   }
 
   function finishFirstRun() {
+    if (!prefersReducedMotion()) waitingPages = KEEP_ALIVE_PAGES;
     firstRunPending = false;
     window.dispatchEvent(new Event(FIRST_RUN_COMPLETED_EVENT));
   }
@@ -834,6 +850,8 @@
   $effect(() => {
     const nextPage = navPage;
     void loadPage(nextPage);
+    // Moving on before the pages behind have mounted brings them all in, so none unmounts again.
+    if (untrack(() => waitingPages.length < KEEP_ALIVE_PAGES.length && waitingPages.some((key) => key === nextPage))) waitingPages = [];
   });
 
   // Selection and input update immediately; mounted pages keep their scroll position.
@@ -1085,7 +1103,7 @@
   {/if}
   <div class="main ep-canvas" class:main--settings={navPage === "settings"} data-selected-route={navPage} inert={detailChrome} bind:this={mainElement}>
     {#each KEEP_ALIVE_PAGES as key (key)}
-      {#if keptPages[key]}
+      {#if keptPages[key] && !waitingPages.includes(key)}
         {@const KeptPage = keptPages[key]}
         <div
           class="page-keepalive"

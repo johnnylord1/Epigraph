@@ -47,9 +47,26 @@ export function joinScene(node: HTMLElement, { order = 0 } = {}) {
   }
 }
 
+/**
+ * Keeps a page that is on its way out from taking input. `inert` and `pointer-events` are inherited:
+ * either one restyled every element of the page in the frame that answers the click. The next page
+ * covers this one, so only a click in the frame before it mounts, or Tab, can still reach it.
+ */
+function ignoreInput(node: HTMLElement) {
+  node.inert = false;
+  node.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Tab") node.inert = true; };
+  addEventListener("keydown", onKeyDown, true);
+  setTimeout(() => removeEventListener("keydown", onKeyDown, true), LEAVE_DURATION);
+}
+
 export function leaveScene(node: HTMLElement, { direction }: { direction: number }): TransitionConfig {
   if (prefersReducedMotion()) return { duration: 0 };
   const page = node.dataset.page;
+  ignoreInput(node);
   return {
     duration: LEAVE_DURATION,
     css: (t, u) => {
@@ -57,7 +74,7 @@ export function leaveScene(node: HTMLElement, { direction }: { direction: number
         : page === "sync" ? `scale(${1 - 0.06 * u})`
         : page === "theme" || page === "discover" ? `translateY(${-28 * u}px) scale(${1 - 0.02 * u})`
         : `translateX(${-48 * u * direction}px)`;
-      return `opacity:${t};transform:${transform};pointer-events:none`;
+      return `opacity:${t};transform:${transform}`;
     },
   };
 }

@@ -4,6 +4,8 @@
   import { firstRunScale } from "./FirstRunShell.svelte";
   import FirstRunThemeStage from "./FirstRunThemeStage.svelte";
   import { enterScene, leaveScene } from "./sceneMotion";
+  import { BUILTIN_THEMES } from "../../lib/theme/contract";
+  import { store } from "../../store/state.svelte";
   import "./firstRun.css";
 
   /* The two steps with the most effects, played once where nobody can see them while the launch screen
@@ -11,8 +13,10 @@
      real steps, so what is rehearsed cannot drift from what is shown. */
   let { onDone }: { onDone: () => void } = $props();
 
-  const ACTS: readonly { page: "theme" | "entry"; path: FirstRunPath; ms: number }[] = [
+  const ACTS: readonly { page: "theme" | "entry"; path: FirstRunPath; pick?: true; ms: number }[] = [
     { page: "theme", path: "fresh", ms: 700 },
+    // Choosing a card draws its own effects as the old and the new one change places.
+    { page: "theme", path: "fresh", pick: true, ms: 450 },
     { page: "entry", path: "fresh", ms: 500 },
     // The first cover leaves the phone after 720 ms.
     { page: "entry", path: "sync", ms: 1000 },
@@ -20,6 +24,7 @@
   ];
   let act = $state(0);
   const current = $derived(ACTS[act]);
+  const otherTheme = BUILTIN_THEMES.find((theme) => theme.id !== store.settings.theme)?.id;
 
   $effect(() => {
     const { ms } = current;
@@ -39,7 +44,7 @@
       {#key current.page}
         <div class="page" data-page={current.page} out:leaveScene={{ direction: 1 }}>
           <div class="inner" use:enterScene>
-            {#if current.page === "theme"}<FirstRunThemeStage />{:else}<FirstRunEntryStage selected={current.path} />{/if}
+            {#if current.page === "theme"}<FirstRunThemeStage rehearsedPick={current.pick ? otherTheme : undefined} />{:else}<FirstRunEntryStage selected={current.path} />{/if}
           </div>
         </div>
       {/key}
@@ -59,5 +64,7 @@
   }
   .stage { grid-row: 2; position: relative; min-height: 0; }
   .page { position: absolute; inset: 0; overflow: hidden; padding: 4cqh var(--first-run-gutter) 0; }
+  /* A card that stops being the chosen one gains its filter as a layer of its own. */
+  .page :global(.theme-slab) { will-change: filter; }
   .inner { min-height: 100%; display: flex; flex-direction: column; }
 </style>

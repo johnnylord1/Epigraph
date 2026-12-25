@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Layout from "./components/layout/Layout.svelte";
 import * as motion from "./lib/motion/motion";
@@ -133,6 +134,29 @@ describe("first-run startup gate", () => {
     render(Layout);
     expect(document.querySelector(".first-run-shell")).toBeNull();
     expect(document.querySelector(".epigraph-app-shell")).not.toBeNull();
+  });
+
+  it("answers the click that ends setup with the shell, then mounts the library, and Home at rest", async () => {
+    resolveRuntime();
+    store.books = [{ id: "book-1" } as (typeof store.books)[number]];
+    localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify({ ...createFirstRunState(), step: "complete", path: "fresh", cancellable: true }));
+    const mounted = () => [...document.querySelectorAll<HTMLElement>("[data-keepalive-page]")].map((page) => page.dataset.keepalivePage);
+    render(Layout);
+    const openLibrary = await screen.findByRole("button", { name: "Open library" });
+    await waitFor(() => expect(openLibrary.hasAttribute("disabled")).toBe(false));
+    // Home, the page of a new app, has loaded behind the setup by the time anyone gets here.
+    await vi.dynamicImportSettled();
+    const reduced = vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(false);
+    try {
+      openLibrary.click();
+      await tick();
+      expect(document.querySelector(".epigraph-app-shell")).not.toBeNull();
+      expect(mounted()).toEqual([]);
+      await waitFor(() => expect(mounted()).toEqual(["library"]));
+      await waitFor(() => expect(mounted()).toEqual(["home", "library"]), { timeout: 3000 });
+    } finally {
+      reduced.mockRestore();
+    }
   });
 
   it("keeps the outgoing library out of the Tab order and hidden once Home settles", async () => {

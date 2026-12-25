@@ -12,7 +12,10 @@
   const SYSTEM_DARK_TOKENS = BUILTIN_THEME_CONTRACTS.nocturne.ep;
   const SYSTEM_LIGHT_TOKENS = BUILTIN_THEME_CONTRACTS.light.ep;
   const sampleCovers = Object.values(setupCovers);
-  const systemThemeActive = $derived(store.settings.themeFollowsSystem === true);
+  /** The rehearsal shows a card as chosen without changing the app's theme. */
+  let { rehearsedPick }: { rehearsedPick?: string } = $props();
+  const systemThemeActive = $derived(!rehearsedPick && store.settings.themeFollowsSystem === true);
+  const pickedTheme = $derived(rehearsedPick ?? store.settings.theme);
   let themeRail = $state<HTMLDivElement>();
   let themesAtStart = $state(true);
   let themesAtEnd = $state(false);
@@ -152,8 +155,8 @@
       <button
         type="button"
         class="theme-option"
-        class:is-selected={store.settings.theme === theme.id && !systemThemeActive}
-        aria-pressed={store.settings.theme === theme.id && !systemThemeActive}
+        class:is-selected={pickedTheme === theme.id && !systemThemeActive}
+        aria-pressed={pickedTheme === theme.id && !systemThemeActive}
         style={`--i:${Math.min(idx, 6)}`}
         onclick={(event) => chooseTheme(theme.id, event)}
       >
