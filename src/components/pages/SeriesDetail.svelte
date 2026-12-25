@@ -1502,7 +1502,6 @@
     color: var(--component-detail-dl-next-btn-color-2);
     background: var(--component-detail-dl-next-btn-background);
   }
-  .sort-option:active, .fp-item:active, .fp-new:active { transform: scale(0.985); }
   .sort-section-label {
     margin: 5px 8px;
     color: var(--component-detail-dl-next-sub-color);
@@ -1535,7 +1534,6 @@
     transition: background 140ms ease, color 140ms ease, transform 140ms ease;
   }
   .fp-confirm:hover, .fp-cancel:hover { color: var(--component-detail-dl-range-go-color-2); background: var(--component-detail-dl-range-go-background-2); }
-  .fp-confirm:active, .fp-cancel:active { transform: scale(0.97); }
   .dl-unified-btn { min-width: 0; }
   .dl-unified-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--component-detail-dl-unified-count-border-radius); background: var(--component-detail-dl-unified-count-background); font-size: 9px; font-variant-numeric: tabular-nums; }
   .dl-unified-count-empty { display: none; }

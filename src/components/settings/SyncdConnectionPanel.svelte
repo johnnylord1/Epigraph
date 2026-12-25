@@ -1997,7 +1997,6 @@
   }
 
   .syncd-icon-btn:hover { color: var(--component-syncd-strong-fg); background: var(--component-syncd-surface-strong); }
-  .syncd-icon-btn:active { transform: scale(0.92); }
 
   /* Body scrolls once the dialog reaches its cap; header and footer stay put. */
   .syncd-modal__body {
@@ -2762,7 +2761,6 @@
   }
 
   .syncd-btn:hover:not(:disabled) { color: var(--component-syncd-strong-fg); background: var(--component-syncd-surface-strong); }
-  .syncd-btn:active:not(:disabled) { transform: scale(0.96); }
   .syncd-btn:disabled { opacity: var(--component-syncd-disabled-opacity); cursor: not-allowed; }
   .syncd-btn:focus-visible,
   .syncd-link:focus-visible,

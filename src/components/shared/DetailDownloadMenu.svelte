@@ -422,8 +422,6 @@
     color: var(--component-detail-dl-range-go-color-2);
     background: var(--component-detail-dl-range-go-background-2);
   }
-  .ddm-range-back:active,
-  .ddm-range-go:active:not(:disabled) { transform: scale(0.97); }
   .ddm-range-go:disabled { opacity: var(--component-detail-dl-range-go-opacity); cursor: default; }
 
   .ddm-chip:focus-visible,

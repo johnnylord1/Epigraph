@@ -93,10 +93,7 @@
     box-shadow: var(--component-window-control-shadow-hover);
   }
 
-  .window-btn:active {
-    transform: translateY(0) scale(0.96);
-    background: var(--component-window-control-bg-active);
-  }
+  .window-btn:active { background: var(--component-window-control-bg-active); }
 
   .window-btn--close:hover {
     color: var(--component-window-control-close-fg-hover);

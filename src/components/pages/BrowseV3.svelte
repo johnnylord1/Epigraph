@@ -10178,9 +10178,6 @@
     background: var(--component-browse-searchrailcontrols-background);
     transform: var(--component-browse-searchrailcontrols-transform);
   }
-  .searchRailControls button:active {
-    transform: translateY(0);
-  }
   .searchRecommendationRow {
     display: flex;
     gap: 20px;
@@ -11859,7 +11856,6 @@
   .kwCard:hover .kwAdd,
   .kwCard:focus-within .kwAdd { opacity: 1; }
   .kwAdd:hover:not(:disabled) { color: var(--ep-accent); }
-  .kwAdd:active:not(:disabled) { transform: scale(0.88); }
   .kwAdd:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 0; }
   .kwAdd:disabled { cursor: default; }
   /* library.html .pop .in .add, bare: a work in the library keeps a mint check in Add's exact place, shown at all

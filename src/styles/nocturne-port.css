@@ -323,10 +323,6 @@
   background: color-mix(in srgb, var(--component-splash-action-accent-source) 11%, transparent);
 }
 
-.epigraph-port--splash .error-action:active {
-  transform: translateY(0) scale(0.98);
-}
-
 .epigraph-port--splash .error-action--primary {
   color: color-mix(in srgb, var(--component-splash-action-ink-source) 92%, transparent);
   border-color: color-mix(in srgb, var(--component-splash-action-accent-source) 82%, transparent);
@@ -895,11 +891,6 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   transform: translateY(-1px) scale(1.08);
 }
 
-.n-sidebar-btn:active .n-icon {
-  transform: scale(0.84);
-  transition-duration: 90ms;
-}
-
 .n-sidebar-btn.is-active {
   color: var(--component-nav-item-active-fg);
   background: var(--component-nav-item-active-bg);
@@ -1276,11 +1267,6 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   transform: none;
 }
 
-.n-icon-btn:active {
-  transform: scale(0.9);
-  transition-duration: 120ms;
-}
-
 .n-icon-btn.is-active {
   color: var(--component-toolbar-icon-fg-active);
 }
@@ -1349,11 +1335,6 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
 .n-btn:focus-visible::before {
   opacity: 1;
   transform: none;
-}
-
-.n-btn:active:not(:disabled):not([aria-disabled="true"]) {
-  transform: scale(0.95);
-  transition-duration: 120ms;
 }
 
 .n-btn--sm {
@@ -1549,13 +1530,6 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   color: var(--accent-fg);
 }
 
-.n-pill:active,
-.n-chip:active,
-.n-genre-chip:active {
-  transform: scale(0.95);
-  transition-duration: 120ms;
-}
-
 .n-genre-chip {
   min-height: calc(26px * var(--hud-scale));
   padding: 0 calc(10px * var(--hud-scale));
@@ -1590,12 +1564,6 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
 .n-segmented:has(> .n-segmented__thumb) > .n-segmented__btn:hover:not(.is-active),
 .n-inline-segmented:has(> .n-segmented__thumb) > .n-inline-segment:hover:not(.is-selected) {
   background: var(--component-segmented-hover-bg);
-}
-
-.n-segmented:has(> .n-segmented__thumb) > .n-segmented__btn:active,
-.n-inline-segmented:has(> .n-segmented__thumb) > .n-inline-segment:active {
-  transform: scale(0.95);
-  transition-duration: 180ms, 60ms, 90ms;
 }
 
 .n-segmented:has(> .n-segmented__thumb) > .n-segmented__btn.is-active,
@@ -1656,11 +1624,6 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
 
 .n-library-card:hover {
   transform: translateY(-2px);
-}
-
-.n-library-card:active {
-  transform: translateY(0) scale(0.975);
-  transition-duration: 90ms;
 }
 
 .n-library-card__cover {
@@ -1975,11 +1938,6 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   color: var(--component-settings-nav-hover-fg);
 }
 
-.epigraph-port--settings .cat-btn:active {
-  transform: scale(0.97);
-  transition-duration: 60ms;
-}
-
 .epigraph-port--settings .cat-btn.is-active {
   background: var(--component-settings-nav-active-bg);
   border-color: var(--component-settings-nav-active-border);
@@ -2103,11 +2061,6 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
 .epigraph-port--settings .settings-subnav-btn:hover {
   background: var(--component-settings-nav-hover-bg);
   color: var(--component-settings-text-primary);
-}
-
-.epigraph-port--settings .settings-subnav-btn:active {
-  transform: scale(0.97);
-  transition-duration: 60ms;
 }
 
 .epigraph-port--settings .settings-subnav-btn.is-active {
@@ -2254,11 +2207,6 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   border-color: var(--component-settings-button-border-hover);
   background: var(--component-settings-button-bg-hover);
   box-shadow: var(--component-settings-card-shadow);
-}
-
-.epigraph-port--settings .n-btn.n-btn--sm.n-btn-ghost:not(.settings-rail-action):active:not(:disabled):not([aria-disabled="true"]),
-.epigraph-port--settings a.n-btn.n-btn--sm.n-btn-ghost:not(.settings-rail-action):active {
-  transform: scale(0.97);
 }
 
 .epigraph-port--settings .n-btn.n-btn--sm.n-btn-ghost:not(.settings-rail-action):focus-visible,

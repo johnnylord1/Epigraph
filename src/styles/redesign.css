@@ -183,32 +183,11 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   transition: color 120ms var(--ep-ease-out), scale 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Pressing answers at once and settles back on release. */
-:is(.ep-btn, .ep-link, .ep-ib):active:not(:disabled) {
-  scale: var(--ep-press);
-  transition-duration: 90ms;
+/* Every control fades between its colors unless it says otherwise. The press is press.ts, for all of them. */
+:where(button, a[href], summary, [role="button"], [role="tab"], [role="switch"], [role="option"], [role^="menuitem"]) {
+  transition: color 120ms ease-out, background-color 120ms ease-out, border-color 120ms ease-out, opacity 120ms ease-out;
 }
 
-.ep-ib:active:not(:disabled) {
-  scale: var(--ep-press-icon);
-}
-
-:root {
-  --ep-press: 0.96;
-  --ep-press-icon: 0.9;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html:not([data-epigraph-reduced-motion="false"]) {
-    --ep-press: 1;
-    --ep-press-icon: 1;
-  }
-}
-
-html[data-epigraph-reduced-motion="true"] {
-  --ep-press: 1;
-  --ep-press-icon: 1;
-}
 
 .ep-btn:hover {
   color: var(--ep-accent);

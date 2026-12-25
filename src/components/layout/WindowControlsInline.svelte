@@ -98,10 +98,6 @@
     background: var(--component-window-control-bg-hover);
   }
 
-  .window-controls-inline__btn:active {
-    transform: var(--component-window-inline-button-active-transform);
-  }
-
   .window-controls-inline__btn:focus-visible {
     outline: none;
     box-shadow: var(--component-window-inline-focus-ring);

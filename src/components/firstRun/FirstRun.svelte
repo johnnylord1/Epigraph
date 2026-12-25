@@ -840,7 +840,6 @@
     cursor: pointer;
     transition: var(--fr-press);
   }
-  .welcome-backup-link:active { scale: var(--ep-press); transition-duration: 90ms; }
   .welcome-backup-link:hover {
     color: var(--ep-ink-1);
   }

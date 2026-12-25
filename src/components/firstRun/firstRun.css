@@ -310,8 +310,6 @@ html[data-theme="light-contrast"],
   filter: saturate(0.8) brightness(0.86);
   transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), scale 380ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s, filter 0.2s;
 }
-/* The press answers at once, while the theme change it asks for is still being prepared. */
-.first-run-shell .theme-option:active .theme-slab { scale: var(--ep-press); transition-duration: 0.32s, 90ms, 0.32s, 0.2s; }
 /* The hairline sits above the sample, which fills the slab. */
 .first-run-shell .theme-slab::after {
   content: "";
@@ -695,7 +693,6 @@ html[data-theme="light-contrast"],
 }
 .first-run-shell .fr-btn > svg { flex: none; width: 15px; height: 15px; }
 /* Pressing answers at once and settles back slowly on release; the caret leans the way the button leads. */
-.first-run-shell :is(.fr-btn, .fr-link, .theme-scroll):active:not(:disabled) { scale: var(--ep-press); transition-duration: 90ms; }
 .first-run-shell .fr-btn > svg { transition: translate 380ms cubic-bezier(0.22, 1, 0.36, 1); }
 .first-run-shell .fr-btn:hover:not(:disabled) > svg:last-child { translate: 3px 0; }
 .first-run-shell .fr-btn:hover:not(:disabled) > svg:first-child:not(:last-child) { translate: -3px 0; }

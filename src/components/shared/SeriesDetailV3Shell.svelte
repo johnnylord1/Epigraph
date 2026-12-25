@@ -432,10 +432,6 @@
     box-shadow: none;
   }
 
-  .n-icon-btn:active {
-    transform: translateY(0) scale(0.96);
-  }
-
   .crumbs {
     max-width: min(52vw, 560px);
     color: var(--series-muted-soft);
@@ -762,10 +758,7 @@
     box-shadow: var(--component-detail-details-toggle-is-open-box-shadow);
   }
 
-  .details-toggle:active {
-    transform: translateY(0) scale(0.97);
-    box-shadow: none;
-  }
+  .details-toggle:active { box-shadow: none; }
 
   .details-drawer {
     display: grid;
@@ -985,10 +978,7 @@
   .series-v3-root :global(.series-toolbar-btn:active:not(:disabled)),
   .series-v3-root :global(.series-select-btn:active:not(:disabled)),
   .series-v3-root :global(.page-btn:active:not(:disabled)),
-  .series-v3-root :global(.series-page-btn:active:not(:disabled)) {
-    transform: translateY(0) scale(0.97);
-    box-shadow: none;
-  }
+  .series-v3-root :global(.series-page-btn:active:not(:disabled)) { box-shadow: none; }
 
   .series-v3-root :global(.series-primary:focus-visible),
   .series-v3-root :global(.series-action:focus-visible),
@@ -1213,11 +1203,6 @@
   .series-v3-root :global(.fp-new:hover) {
     color: var(--series-text);
     background: var(--component-detail-series-v3-root-fp-new-background);
-  }
-
-  .series-v3-root :global(.fp-item:active),
-  .series-v3-root :global(.fp-new:active) {
-    transform: scale(0.985);
   }
 
   .series-v3-root :global(.fp-check) {

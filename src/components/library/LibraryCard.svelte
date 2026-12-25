@@ -435,11 +435,6 @@
     transform: none;
   }
 
-  .card.n-library-card:active {
-    transform: scale(0.975);
-    transition-duration: 90ms;
-  }
-
   .resume-link {
     position: absolute;
     top: calc(10px * var(--component-library-scale, 1));
