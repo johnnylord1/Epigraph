@@ -247,13 +247,40 @@ export function leaveView(node: HTMLElement): TransitionConfig {
   return { duration: LEAVE_MS, easing: cubicOut, css: (t) => `opacity:${t}` };
 }
 
+const HAND_OVER_MS = 620;
+const handOverStarts = new WeakMap<HTMLElement, number>();
+
+function liftForHandOver(node: HTMLElement) {
+  Object.assign(node.style, { position: "absolute", inset: "0", zIndex: "var(--component-app-leaving-page-z-index)", pointerEvents: "none" });
+}
+
+/**
+ * Starts {@link handOver} before the shell exists, so the click is answered by the compositor while
+ * the shell mounts underneath. Returns false when there is no motion to start.
+ */
+export function startHandOver(node: HTMLElement | null | undefined): boolean {
+  if (!node || prefersReducedMotion()) return false;
+  // cubicOut, the easing of the transition it stands in for.
+  const leaving = animate(node, [
+    { opacity: 1, transform: "none" },
+    { opacity: 0, transform: "scale(1.035)" },
+  ], { duration: HAND_OVER_MS, easing: "cubic-bezier(0.215, 0.61, 0.355, 1)", fill: "forwards" });
+  if (!leaving) return false;
+  liftForHandOver(node);
+  handOverStarts.set(node, performance.now());
+  return true;
+}
+
 /**
  * Svelte `out:` transition for the first run handing over to the app: it lifts above the shell
  * arriving underneath and dissolves toward the viewer while the shell plays its entrance.
  */
-export function handOver(node: HTMLElement, { duration = 620 }: { duration?: number } = {}): TransitionConfig {
+export function handOver(node: HTMLElement, { duration = HAND_OVER_MS }: { duration?: number } = {}): TransitionConfig {
   if (prefersReducedMotion()) return { duration: 0 };
-  Object.assign(node.style, { position: "absolute", inset: "0", zIndex: "var(--component-app-leaving-page-z-index)", pointerEvents: "none" });
+  const startedAt = handOverStarts.get(node);
+  // Already on its way (see startHandOver): Svelte only keeps the node until that animation ends.
+  if (startedAt !== undefined) return { duration: Math.max(0, duration - (performance.now() - startedAt)) };
+  liftForHandOver(node);
   return {
     duration,
     easing: cubicOut,

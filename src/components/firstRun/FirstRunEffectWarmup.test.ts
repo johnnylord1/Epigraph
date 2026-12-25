@@ -19,7 +19,7 @@ describe("FirstRunEffectWarmup", () => {
     expect(warmup()?.getAttribute("aria-hidden")).toBe("true");
     expect(drawn()).toBe(0);
 
-    pass(600);
+    pass(1000);
     const total = samples().length;
     let before = drawn();
     expect(before).toBe(1);
@@ -46,7 +46,7 @@ describe("FirstRunEffectWarmup", () => {
 
   it("stops when it is removed halfway", () => {
     const { unmount } = render(FirstRunEffectWarmup, { launching: false });
-    pass(700);
+    pass(1100);
     unmount();
     expect(warmup()).toBeNull();
     expect(vi.getTimerCount()).toBe(0);

@@ -1,6 +1,7 @@
 <script lang="ts">
   import FirstRunRehearsal from "./FirstRunRehearsal.svelte";
   import { warmUpSyncdQr } from "../../lib/syncdQr";
+  import { getBuiltinExactThemePropertyNames } from "../../lib/theme/provider";
   import { setupCovers } from "./setupCovers";
 
   /* The graphics card builds a small program for each kind of effect (a gradient, a blur, a cover in a
@@ -12,7 +13,8 @@
      card uses other programs for shapes that fill their layer and for small clips. A moving layer holds a
      letter because a layer of one flat color is drawn without its texture. */
   const cover = setupCovers.frieren.src;
-  const START_MS = 600;
+  // The launch mark draws itself in 680 ms; after that little on that screen moves, so a pause hides there.
+  const START_MS = 1000;
   const PAUSE_MS = 60;
   const LAST_STAYS_MS = 600;
 
@@ -20,6 +22,11 @@
   let { launching }: { launching: boolean } = $props();
   let done = $state(false);
   let rehearsed = $state(false);
+
+  /** The first theme change reads every rule of the app's CSS once; the list is kept from then on. */
+  function warmUpThemeChange() {
+    getBuiltinExactThemePropertyNames(document.documentElement);
+  }
 
   /* One sample at a time, the next only after two more frames came out: a slow computer takes longer
      instead of stalling on several at once, and the launch screen keeps moving in between. Every
@@ -80,7 +87,7 @@
     <div class="layer"><b class="blurred"><i class="solid own-layer">a</i></b></div>
   </div>
 {:else if launching && !rehearsed}
-  <FirstRunRehearsal onDone={() => { rehearsed = true; void warmUpSyncdQr(); }} />
+  <FirstRunRehearsal onDone={() => { rehearsed = true; void warmUpSyncdQr(); warmUpThemeChange(); }} />
 {/if}
 
 <style>

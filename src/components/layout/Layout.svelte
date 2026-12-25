@@ -46,7 +46,7 @@
   import { hasDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
   import { cubicIn } from "svelte/easing";
   import type { TransitionConfig } from "svelte/transition";
-  import { afterPaint, handOver, playRouteArrival, playShellEntrance, playShellPageEntrance, prefersReducedMotion } from "../../lib/motion/motion";
+  import { afterPaint, handOver, playRouteArrival, playShellEntrance, playShellPageEntrance, prefersReducedMotion, startHandOver } from "../../lib/motion/motion";
 
   interface Props {
     returningFromReader?: boolean;
@@ -222,7 +222,22 @@
     window.dispatchEvent(new Event(FIRST_RUN_COMPLETED_EVENT));
   }
 
+  // The click only starts setup's exit; the shell mounts under it once that frame is drawn.
+  let setupLeaving = false;
   function finishFirstRun() {
+    if (setupLeaving) return;
+    if (!startHandOver(firstRunElement)) {
+      openShellAfterFirstRun();
+      return;
+    }
+    setupLeaving = true;
+    afterPaint(() => {
+      setupLeaving = false;
+      openShellAfterFirstRun();
+    });
+  }
+
+  function openShellAfterFirstRun() {
     if (!prefersReducedMotion()) waitingPages = KEEP_ALIVE_PAGES;
     firstRunPending = false;
     window.dispatchEvent(new Event(FIRST_RUN_COMPLETED_EVENT));

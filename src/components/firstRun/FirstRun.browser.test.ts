@@ -5,7 +5,7 @@ import { tick } from "svelte";
 import { createFirstRunState } from "../../lib/firstRun";
 import { DEFAULT_SETTINGS, store } from "../../store/state.svelte";
 import { applyAppLanguage, translate } from "../../lib/i18n/runtime";
-import { setAnimationPreference } from "../../lib/motion/motion";
+import { handOver, setAnimationPreference, startHandOver } from "../../lib/motion/motion";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null), convertFileSrc: (path: string) => path }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn(async () => {}), emitTo: vi.fn(async () => {}) }));
@@ -467,6 +467,29 @@ test("with motion on, a step leaves in the click's frame without restyling its c
     await waitFor(() => expect(steps()).toEqual(["entry"]));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })));
   } finally {
+    setAnimationPreference(null);
+  }
+});
+
+test("setup starts leaving before the shell exists, and its outro only waits for that exit", async () => {
+  setAnimationPreference(true);
+  const node = document.createElement("div");
+  document.body.append(node);
+  try {
+    expect(startHandOver(node)).toBe(true);
+    expect(node.getAnimations()).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const outro = handOver(node);
+    expect(outro.css).toBeUndefined();
+    expect(outro.duration).toBeGreaterThan(0);
+    expect(outro.duration).toBeLessThan(620);
+
+    const untouched = document.createElement("div");
+    expect(handOver(untouched).css).toBeTypeOf("function");
+    setAnimationPreference(false);
+    expect(startHandOver(untouched)).toBe(false);
+  } finally {
+    node.remove();
     setAnimationPreference(null);
   }
 });

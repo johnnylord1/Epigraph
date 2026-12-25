@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { CaretLeft, CaretRight } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { prefersReducedMotion, revealThemeChange } from "../../lib/motion/firstRunMotion";
@@ -45,6 +45,15 @@
   // see yet, follow once the deal-in has settled, or as soon as the rail is touched.
   const OFFSCREEN_PREVIEW_DELAY_MS = 1800;
 
+  function markNearPreviews(rail: HTMLElement) {
+    const box = rail.getBoundingClientRect();
+    const reach = box.width / 6;
+    for (const option of rail.querySelectorAll<HTMLElement>(".theme-option")) {
+      const card = option.getBoundingClientRect();
+      option.classList.toggle("is-near", card.right > box.left - reach && card.left < box.right + reach);
+    }
+  }
+
   function releaseDeferredPreviews(rail: HTMLElement) {
     if (typeof requestAnimationFrame !== "function") {
       rail.classList.remove("defer-previews");
@@ -60,12 +69,7 @@
     };
     const frame = requestAnimationFrame(() => {
       near = setTimeout(() => {
-        const box = rail.getBoundingClientRect();
-        const reach = box.width / 6;
-        for (const option of rail.querySelectorAll<HTMLElement>(".theme-option")) {
-          const card = option.getBoundingClientRect();
-          option.classList.toggle("is-near", card.right > box.left - reach && card.left < box.right + reach);
-        }
+        markNearPreviews(rail);
         rail.classList.replace("defer-previews", "defer-offscreen");
         rest = setTimeout(releaseAll, OFFSCREEN_PREVIEW_DELAY_MS);
       });
@@ -78,6 +82,28 @@
       for (const type of interactions) rail.removeEventListener(type, releaseAll);
     };
   }
+
+  // A theme change styles the whole page three times (as its reveal starts, for the new colors and
+  // as the reveal ends), and the previews out of view were a quarter of each. They sit it out and
+  // come back once it is over, or as soon as the rail scrolls; the cards just past each edge stay.
+  let previewsHeld: ReturnType<typeof setTimeout> | undefined;
+
+  function releaseHeldPreviews() {
+    if (previewsHeld === undefined) return;
+    clearTimeout(previewsHeld);
+    previewsHeld = undefined;
+    themeRail?.classList.remove("defer-offscreen");
+  }
+
+  function holdOffscreenPreviews() {
+    if (!themeRail || themeRail.classList.contains("defer-previews")) return;
+    markNearPreviews(themeRail);
+    themeRail.classList.add("defer-offscreen");
+    clearTimeout(previewsHeld);
+    previewsHeld = setTimeout(releaseHeldPreviews, OFFSCREEN_PREVIEW_DELAY_MS);
+  }
+
+  onDestroy(() => clearTimeout(previewsHeld));
 
   function scrollThemes(direction: -1 | 1) {
     if (!themeRail) return;
@@ -99,6 +125,7 @@
   function chooseTheme(themeId: string, event: MouseEvent, fromSystem = false) {
     if (store.settings.theme === themeId && systemThemeActive === fromSystem) return;
     const origin = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined;
+    holdOffscreenPreviews();
     revealThemeChange(async () => {
       updateSettings({ theme: themeId, themeFollowsSystem: fromSystem });
       await tick();
@@ -149,7 +176,7 @@
     </div>
   </div>
   <div class="theme-carousel" data-enter>
-    <div class="theme-row defer-previews" bind:this={themeRail} {@attach releaseDeferredPreviews} onscroll={updateThemeEnds} role="group" aria-label={$_("firstRun.theme.label")}>
+    <div class="theme-row defer-previews" bind:this={themeRail} {@attach releaseDeferredPreviews} onscroll={() => { releaseHeldPreviews(); updateThemeEnds(); }} role="group" aria-label={$_("firstRun.theme.label")}>
     {#each BUILTIN_THEMES as theme, idx (theme.id)}
       {@const tokens = BUILTIN_THEME_CONTRACTS[theme.id].ep}
       <button
