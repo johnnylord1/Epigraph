@@ -1,5 +1,6 @@
 <script lang="ts">
   import FirstRunRehearsal from "./FirstRunRehearsal.svelte";
+  import { warmUpSyncdQr } from "../../lib/syncdQr";
   import { setupCovers } from "./setupCovers";
 
   /* The graphics card builds a small program for each kind of effect (a gradient, a blur, a cover in a
@@ -72,10 +73,14 @@
     <div class="layer"><i class="solid soft-shadow"></i></div>
     <div class="layer"><i class="solid wide-shadow"></i></div>
     <div class="layer"><i class="drop-shadow">a</i></div>
+    <!-- The trackers' map: lines behind an SVG mask, plain and glowing, and round nodes. -->
+    <div class="layer"><svg viewBox="0 0 100 100"><mask id="fr-warmup-mask" maskUnits="userSpaceOnUse" x="-20" y="-20" width="140" height="140"><rect class="mask-on" x="-20" y="-20" width="140" height="140" /><rect class="mask-off" x="40" y="40" width="20" height="10" /></mask><g mask="url(#fr-warmup-mask)"><path d="M5 5 90 80" /></g></svg></div>
+    <div class="layer"><svg viewBox="0 0 100 100"><g class="glow"><g mask="url(#fr-warmup-mask)"><path d="M5 80 90 5" /></g></g></svg></div>
+    <div class="layer"><i class="solid node"></i></div>
     <div class="layer"><b class="blurred"><i class="solid own-layer">a</i></b></div>
   </div>
 {:else if launching && !rehearsed}
-  <FirstRunRehearsal onDone={() => { rehearsed = true; }} />
+  <FirstRunRehearsal onDone={() => { rehearsed = true; void warmUpSyncdQr(); }} />
 {/if}
 
 <style>
@@ -123,5 +128,10 @@
   .soft-shadow { box-shadow: var(--ep-shadow-cover); }
   .wide-shadow { box-shadow: 0 30px 50px -30px var(--ep-accent); }
   .drop-shadow { filter: drop-shadow(0 5px 12px var(--ep-accent)); color: var(--ep-accent); }
+  path { fill: none; stroke: var(--ep-accent); }
+  .mask-on { fill: white; }
+  .mask-off { fill: black; }
+  .glow { filter: drop-shadow(0 0 1.5px var(--ep-accent)); }
+  .layer > .node { width: 60px; height: 60px; border-radius: 50%; box-shadow: var(--ep-shadow-cover), 0 0 60px -10px var(--ep-accent); }
   .blurred { filter: blur(2px); }
 </style>

@@ -75,7 +75,25 @@ export function syncdBundleFromQr(scanned: string): string {
   }
 }
 
-export async function buildSyncdQrDataUrl(payload: string): Promise<string> {
+/* The panel asks for the same code several times while pairing opens, and each one costs a few
+   frames, so the latest is kept. A failed one is not. */
+let latestQr: { payload: string; image: Promise<string> } | null = null;
+
+export function buildSyncdQrDataUrl(payload: string): Promise<string> {
+  if (latestQr?.payload !== payload) {
+    const entry = { payload, image: drawSyncdQr(payload) };
+    latestQr = entry;
+    entry.image.catch(() => { if (latestQr === entry) latestQr = null; });
+  }
+  return latestQr.image;
+}
+
+/** The first code of a session takes several times longer; this spends that before anybody waits for it. */
+export async function warmUpSyncdQr(): Promise<void> {
+  await drawSyncdQr(JSON.stringify({ warmUp: "0".repeat(320) })).catch(() => undefined);
+}
+
+async function drawSyncdQr(payload: string): Promise<string> {
   // Phone scanners expect dark modules on a light background with a 4-module quiet zone;
   // inverted or transparent codes are not detected by many camera decoders. A screen is never
   // smudged or torn, so low error correction buys larger modules, which cameras read sooner.
