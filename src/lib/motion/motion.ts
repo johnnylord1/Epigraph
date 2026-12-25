@@ -77,13 +77,13 @@ export function arrive(_node: Element, { delay = 0, y = 14 }: { delay?: number; 
   };
 }
 
-/** Page exit: slides toward the previous side while blurring out. */
+/** Page exit: slides toward the previous side while fading out on the compositor. */
 export function depart(_node: Element, { direction = 1, duration = 240 }: { direction?: number; duration?: number } = {}): TransitionConfig {
   if (prefersReducedMotion()) return { duration: 0 };
   return {
     duration,
     easing: EASE_IN,
-    css: (t, u) => `opacity:${t};transform:translate(${-u * 36 * direction}px,${-u * 6}px) scale(${0.98 + 0.02 * t});filter:blur(${u * 6}px)`,
+    css: (t, u) => `opacity:${t};transform:translate3d(${-u * 36 * direction}px,${-u * 6}px,0) scale(${0.98 + 0.02 * t})`,
   };
 }
 
@@ -257,7 +257,7 @@ export function handOver(node: HTMLElement, { duration = 620 }: { duration?: num
   return {
     duration,
     easing: cubicOut,
-    css: (t, u) => `opacity:${t};transform:scale(${(1 + u * 0.035).toFixed(4)});filter:blur(${(u * 10).toFixed(2)}px)`,
+    css: (t, u) => `opacity:${t};transform:scale(${(1 + u * 0.035).toFixed(4)})`,
   };
 }
 
@@ -410,13 +410,16 @@ export function routeArrivalOnChange(node: HTMLElement, initial: RouteSurfaceKey
 
 type EnterOptions = { y?: number; blur?: number; duration?: number; delay?: number; scale?: number; stagger?: number };
 
-/** Arrival of a whole view (a page, a settings section, a tab panel): rises and sharpens in. */
-export function playEnter(node: Element | null | undefined, { y = 10, blur = 6, duration = 640, delay = 0, scale = 1 }: EnterOptions = {}) {
+/** Arrival of a whole view (a page, a settings section, a tab panel): rises in on the compositor without per-frame blur stalls. */
+export function playEnter(node: Element | null | undefined, { y = 10, blur = 0, duration = 640, delay = 0, scale = 1 }: EnterOptions = {}) {
   if (!node || prefersReducedMotion() || leaving > 0) return;
-  animate(node, [
-    { opacity: 0, transform: `translateY(${y}px) scale(${scale})`, filter: `blur(${blur}px)` },
-    { opacity: 1, transform: "none", filter: "blur(0)" },
-  ], { duration, delay, easing: SETTLE_EASING, fill: "backwards" });
+  const from: Keyframe = { opacity: 0, transform: `translate3d(0,${y}px,0) scale(${scale})` };
+  const to: Keyframe = { opacity: 1, transform: "none" };
+  if (blur > 0) {
+    from.filter = `blur(${blur}px)`;
+    to.filter = "blur(0)";
+  }
+  animate(node, [from, to], { duration, delay, easing: SETTLE_EASING, fill: "backwards" });
 }
 
 /** Fixed chrome stays put while the content below it arrives. */
@@ -594,19 +597,19 @@ export function playShellEntrance(root: ParentNode | null | undefined) {
   if (!root || prefersReducedMotion()) return;
   const sidebar = root.querySelector(".n-sidebar");
   if (sidebar) animate(sidebar, [
-    { opacity: 0, transform: "translateX(-18px)", filter: "blur(4px)" },
-    { opacity: 1, transform: "none", filter: "blur(0)" },
+    { opacity: 0, transform: "translate3d(-18px,0,0)" },
+    { opacity: 1, transform: "none" },
   ], { duration: 760, delay: 60, easing: SPRING_EASING, fill: "backwards" });
   root.querySelectorAll(".n-topbar").forEach((topbar) => {
     // Fixed topbars have no offsetParent; skip the ones inside kept-alive, inert pages instead.
     if (topbar.closest("[inert], [hidden]")) return;
     animate(topbar, [
-      { opacity: 0, transform: "translateY(-10px)" },
+      { opacity: 0, transform: "translate3d(0,-10px,0)" },
       { opacity: 1, transform: "none" },
     ], { duration: 620, delay: 120, easing: SPRING_EASING, fill: "backwards" });
   });
   const page = root.querySelector(".main > .page-keepalive.is-front > *, .main > :not(.page-keepalive):not(.detail-layer), .first-run-shell");
-  enterView(page, { delay: 180, y: 16, blur: 8 });
+  enterView(page, { delay: 180, y: 16, blur: 0 });
 }
 
 type ViewTransition = { ready: Promise<void>; finished: Promise<void>; skipTransition: () => void };

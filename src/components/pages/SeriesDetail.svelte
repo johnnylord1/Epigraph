@@ -1454,7 +1454,7 @@
   .chapter-scanlators summary {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 8px 0 10px;
     border-radius: var(--ep-radius-md); background: transparent; color: var(--ep-ink-1);
-    font-size: 13px; font-weight: 500; list-style: none; cursor: default;
+    font-size: 13px; font-weight: 500; list-style: none; cursor: pointer;
   }
   .chapter-scanlators summary > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chapter-scanlators summary :global(svg), .chapter-list-select :global(svg) { flex: none; color: var(--ep-ink-3); }
@@ -1462,7 +1462,7 @@
   .chapter-scanlators > div { display: grid; padding: 3px 0; }
   .chapter-scanlators button {
     min-height: 30px; padding: 0 10px; border: 0; border-radius: var(--ep-radius-sm);
-    background: transparent; color: var(--ep-ink-2); text-align: start; font: inherit; font-size: 12px; cursor: default;
+    background: transparent; color: var(--ep-ink-2); text-align: start; font: inherit; font-size: 12px; cursor: pointer;
   }
   .chapter-scanlators button[aria-pressed="true"] { color: var(--ep-accent); }
   .chapter-list-select select:hover:not(:disabled), .chapter-scanlators summary:hover, .chapter-scanlators button:hover { color: var(--ep-accent); }
@@ -1470,7 +1470,7 @@
   .chapter-list-select { position: relative; display: inline-flex; align-items: center; min-width: 0; }
   .chapter-list-select select {
     appearance: none; max-width: 150px; height: 30px; padding: 0 20px 0 0; border: 0; border-radius: var(--ep-radius-md);
-    background: transparent; color: var(--ep-ink-1); font: inherit; font-size: 13px; font-weight: 500; text-overflow: ellipsis; cursor: default;
+    background: transparent; color: var(--ep-ink-1); font: inherit; font-size: 13px; font-weight: 500; text-overflow: ellipsis; cursor: pointer;
   }
   .chapter-list-select select:disabled { color: var(--ep-ink-3); }
   .chapter-list-select :global(svg) { position: absolute; right: 0; pointer-events: none; }

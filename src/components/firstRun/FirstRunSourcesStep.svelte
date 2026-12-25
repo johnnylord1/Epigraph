@@ -491,7 +491,7 @@
   .repo-field { flex: 1; min-width: 0; }
   .repo-entry .fr-btn { height: 34px; }
   .fr-select { position: relative; display: inline-flex; align-items: center; flex: none; color: var(--ep-ink-2); }
-  .fr-select select { appearance: none; max-width: 100%; padding: 0 18px 0 0; border: 0; color: inherit; background: transparent; font: inherit; letter-spacing: inherit; cursor: default; }
+  .fr-select select { appearance: none; max-width: 100%; padding: 0 18px 0 0; border: 0; color: inherit; background: transparent; font: inherit; letter-spacing: inherit; cursor: pointer; }
   .fr-select select:hover:not(:disabled) { color: var(--ep-ink-1); }
   .fr-select select:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; border-radius: 4px; }
   .fr-select :global(svg) { position: absolute; right: 2px; pointer-events: none; color: var(--ep-ink-3); }
@@ -513,7 +513,7 @@
 
   .catalog-head { flex: none; display: flex; align-items: baseline; gap: 12px; }
   .catalog-kinds { margin-right: auto; display: flex; align-items: baseline; gap: 18px; }
-  .catalog-kinds button { display: flex; align-items: center; padding: 0; color: var(--ep-ink-3); font-size: 17px; font-weight: 600; line-height: 22px; letter-spacing: -0.015em; cursor: default; }
+  .catalog-kinds button { display: flex; align-items: center; padding: 0; color: var(--ep-ink-3); font-size: 17px; font-weight: 600; line-height: 22px; letter-spacing: -0.015em; cursor: pointer; }
   .catalog-kinds button[aria-pressed="true"] { color: var(--ep-ink-1); }
   .catalog-kinds button:hover:not(:disabled) { color: var(--ep-ink-1); }
   .catalog-kinds small { margin-left: 6px; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; line-height: 16px; letter-spacing: normal; font-variant-numeric: tabular-nums; }
@@ -581,13 +581,13 @@
   .install-state.is-done { gap: 6px; color: var(--ep-ink-2); }
   .install-state.is-done :global(svg) { color: var(--ep-ok); animation: sources-pop 0.5s cubic-bezier(0.34, 1.8, 0.64, 1); }
   /* A failed install keeps its place in the row. */
-  .install-retry { gap: 6px; color: var(--ep-danger); cursor: default; }
+  .install-retry { gap: 6px; color: var(--ep-danger); cursor: pointer; }
   .install-retry:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 4px; border-radius: var(--ep-radius-sm); }
   /* The whole row installs. */
   .extension [data-install]::after { content: ""; position: absolute; inset: 0; }
   .show-more { flex: none; display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 6px; }
   .show-more:empty { display: none; }
-  .show-more button { padding: 0; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; cursor: default; }
+  .show-more button { padding: 0; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; cursor: pointer; }
   .show-more button:hover { color: var(--ep-ink-1); }
   .show-more button:focus-visible,
   .catalog-kinds button:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: 4px; }

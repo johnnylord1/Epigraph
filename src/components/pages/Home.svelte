@@ -27,6 +27,7 @@
   import { resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
   import { isCompletedCategory, keepKnownCategoryMembers, normalizeCategories } from "../../lib/library/categories";
   import { dedupeSources, preferredSourceLanguage, shouldHideSource } from "../../lib/util";
+  import { sameData } from "../../lib/sameData";
   import { presentBook } from "../../lib/books/presentation";
   import { isBookFinished, isBookInProgress } from "../../lib/books/progress";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
@@ -97,14 +98,14 @@
     return rh === 0 ? `${d}d` : `${d}d ${rh}h`;
   }
 
-  let trackedCompletedIds = $state<Set<number>>(new Set());
-  let trackedMangaIds = $state<Set<number>>(new Set());
-  let trackedChapterTotalsByMangaId = $state<Map<number, number>>(new Map());
-  let homeSources = $state<Source[]>([]);
-  let homeTrackers = $state<Tracker[]>([]);
-  let homeExtensions = $state<Extension[]>([]);
+  let trackedCompletedIds = $state.raw<Set<number>>(new Set());
+  let trackedMangaIds = $state.raw<Set<number>>(new Set());
+  let trackedChapterTotalsByMangaId = $state.raw<Map<number, number>>(new Map());
+  let homeSources = $state.raw<Source[]>([]);
+  let homeTrackers = $state.raw<Tracker[]>([]);
+  let homeExtensions = $state.raw<Extension[]>([]);
   let trackingProviderVersion = $state(0);
-  let novelLibraryState = $state<PersistedNovelLibraryState | null>(null);
+  let novelLibraryState = $state.raw<PersistedNovelLibraryState | null>(null);
   let novelSourceCount = $state(0);
   let loadLibraryRequest: Promise<void> | null = null;
   let loadHomeMetaRequest: Promise<void> | null = null;
@@ -336,10 +337,13 @@
         if (!componentActive) return;
         if (!appliedLibrary || appliedLibrary.mangas !== mangas || appliedLibrary.snapshot !== store.libraryMangaSnapshot) {
           const prevCount = new Map(store.libraryMangaSnapshot.map((m) => [m.id, m.chapterCount]));
-          setLibraryMangaSnapshot(mangas.map((m: any) => ({
+          const nextMangas = mangas.map((m: any) => ({
             ...m,
             chapterCount: m.chapters?.totalCount ?? m.chapterCount ?? prevCount.get(m.id) ?? 0,
-          })));
+          }));
+          if (!sameData(store.libraryMangaSnapshot, nextMangas)) {
+            setLibraryMangaSnapshot(nextMangas);
+          }
         }
         appliedMangas = mangas;
         return Promise.all([categoriesP, trackingSummaryP] as const);
@@ -347,7 +351,10 @@
       .then((rest) => {
         if (!componentActive || !rest || !appliedMangas) return;
         const [categories, trackingSummary] = rest;
-        setCategories(keepKnownCategoryMembers(normalizeCategories(categories), store.categories));
+        const nextCategories = keepKnownCategoryMembers(normalizeCategories(categories), store.categories);
+        if (!sameData(store.categories, nextCategories)) {
+          setCategories(nextCategories);
+        }
         if (appliedLibrary?.trackingSummary !== trackingSummary) {
           trackedCompletedIds = collectTrackedCompletedMangaIds(trackingSummary);
           trackedMangaIds = collectTrackedMangaIds(trackingSummary);

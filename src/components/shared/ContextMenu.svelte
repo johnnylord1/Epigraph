@@ -154,7 +154,7 @@
     color: var(--component-menu-item-fg);
     background: none;
     font: inherit; font-size: 13px; line-height: 18px;
-    text-align: left; cursor: default; outline: none;
+    text-align: left; cursor: pointer; outline: none;
   }
   .item:hover:not(.disabled), .item.focused:not(.disabled) { background: var(--component-menu-item-hover-bg); color: var(--component-menu-item-hover-fg); }
   .item.danger { color: var(--component-menu-item-danger-fg); }

@@ -107,6 +107,7 @@
     z-index: 0;
     pointer-events: none;
     overflow: visible;
+    transform: translateZ(0);
     opacity: var(--ep-glow-opacity, 0.32);
     mix-blend-mode: var(--ep-glow-blend, screen);
     -webkit-mask-image: radial-gradient(closest-side, var(--ep-ink-1) 35%, transparent);

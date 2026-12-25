@@ -19,6 +19,9 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
+- The Library now keeps its top breathing room above the scroll edge when you scroll down, so covers are no longer clipped right against the Comics / Books header.
+- Interactive controls across the Desktop app (cards, buttons, tabs, menus, switches, sliders and selectors) now show the pointer cursor on hover, while disabled items keep the default cursor.
+- Startup and page transitions no longer stutter on larger libraries: removed animated full-screen blur layers during launch and navigation, skipped redundant library snapshot re-renders on startup, and avoided permanently promoting off-hover card progress animations.
 - Bookmarking a comic chapter in the reader or from its chapter menu now saves the bookmark to the server and syncs it with paired phones and computers, and bookmarks placed on another device show in the reader too.
 - Browse now starts on the app's language (such as Portuguese from Brazil) when no other preferred source language was chosen, matching Home.
 - Books and novels in the Books tab now sort together as one list, and the Books hero shows how many chapters of a novel are read instead of a bare number.

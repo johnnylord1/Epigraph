@@ -10828,7 +10828,7 @@
     padding: 0;
     color: var(--ep-ink-2);
     font: 500 13px/18px var(--ep-font-ui);
-    cursor: default;
+    cursor: pointer;
   }
   .searchPickFilters button:hover,
   .searchPickFilters button[aria-pressed="true"] { color: var(--ep-ink-1); }
@@ -10951,7 +10951,7 @@
     color: var(--ep-ink-1);
     font: inherit;
     text-align: left;
-    cursor: default;
+    cursor: pointer;
   }
   .searchRankRow:hover .searchRankTitle { color: var(--ep-accent); }
   .searchRankNumber {
@@ -11161,7 +11161,7 @@
     color: var(--ep-ink-1);
     font: inherit;
     text-align: left;
-    cursor: default;
+    cursor: pointer;
     transition: color var(--t-fast);
   }
   .tasteGenre:hover { color: var(--ep-accent); }
@@ -11239,7 +11239,7 @@
     background: none;
     color: var(--ep-accent);
     font: 500 13px/18px var(--ep-font-ui);
-    cursor: default;
+    cursor: pointer;
   }
   .tasteLink:focus:not(:focus-visible) { outline: none; }
   .tasteLink:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; }
@@ -11274,7 +11274,7 @@
     color: var(--ep-ink-2);
     font: 500 13px/18px var(--ep-font-ui);
     white-space: nowrap;
-    cursor: default;
+    cursor: pointer;
   }
   /* The glyph centres on the label; the label's baseline stays the line's, so the link sits like plain text. */
   .tasteNeedLink :global(svg) { align-self: center; }
@@ -11294,7 +11294,7 @@
     background: none;
     color: var(--ep-ink-2);
     font: 500 13px/18px var(--ep-font-ui);
-    cursor: default;
+    cursor: pointer;
   }
   .tasteSeed:hover { color: var(--ep-ink-1); }
   .tasteSeed.is-on { color: var(--ep-ink-1); }
@@ -11412,7 +11412,7 @@
     color: inherit;
     font: inherit;
     text-align: left;
-    cursor: default;
+    cursor: pointer;
   }
   .so { position: relative; display: inline-flex; min-width: 0; margin: 0 auto 0 -4px; }
   .sortlbl {

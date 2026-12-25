@@ -209,10 +209,11 @@
     flex-shrink: 0;
   }
 
-  /* Under the Books/Comics row the grid starts 20px down (the body's own top padding), as in
-     library.html. */
+  /* Under the Books/Comics row the grid starts 20px down (16px on the tools row + 4px inside the
+     scroll pane so scrolled cards clip with generous room and top-row focus rings stay intact). */
   .hero-slot + .body-slot {
     padding-top: 0;
+    --library-content-padding-top: 4px;
   }
 
   .branches {

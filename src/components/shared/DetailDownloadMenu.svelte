@@ -320,7 +320,7 @@
     font: inherit;
     font-size: 12px;
     font-variant-numeric: tabular-nums;
-    cursor: default;
+    cursor: pointer;
     transition: background 140ms ease, color 140ms ease;
   }
   .ddm-chip:hover:not(:disabled) { background: var(--ep-line); }
@@ -351,7 +351,7 @@
     font: inherit;
     font-size: 13px;
     text-align: left;
-    cursor: default;
+    cursor: pointer;
     transition: background 140ms ease, color 140ms ease;
   }
   .ddm-row:hover:not(:disabled) { background: var(--ep-hover); }

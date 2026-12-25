@@ -1008,7 +1008,7 @@ button.mgd-radio:not(:disabled):is(:hover, :focus-visible) > svg,
   color: var(--ep-ink-2);
   font: 500 14px var(--ep-font-ui);
   white-space: nowrap;
-  cursor: default;
+  cursor: pointer;
   transition: color 140ms var(--ep-ease-out);
 }
 .mgd-btn:hover:not(:disabled) { color: var(--ep-ink-1); }

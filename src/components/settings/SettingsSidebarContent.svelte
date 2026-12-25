@@ -228,7 +228,7 @@
     font-size: 13px;
     font-weight: 400;
     text-align: left;
-    cursor: default;
+    cursor: pointer;
     transition: color var(--t-fast);
   }
   .settings-navigator__item :global(svg) { flex: none; margin: 0 1px; }
@@ -250,7 +250,7 @@
     background: transparent;
     font: 400 13px/18px var(--ep-font-ui);
     text-align: left;
-    cursor: default;
+    cursor: pointer;
     transition: color var(--t-fast);
   }
   .settings-navigator__result span { flex: 1; min-width: 0; }
@@ -335,7 +335,7 @@
     font-size: 11.5px;
     line-height: 15px;
     text-align: left;
-    cursor: default;
+    cursor: pointer;
   }
   .settings-navigator__update-line:hover { color: var(--ep-accent); }
   .settings-navigator__status-dot {

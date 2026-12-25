@@ -3089,7 +3089,9 @@
     flex-wrap: wrap;
     gap: 8px 28px;
     min-width: 0;
-    padding: 16px var(--library-shell-padding-x, 40px) 0;
+    /* Keep the breathing space above the scroll pane so scrolled cards clip cleanly below the bar,
+       with the same room as at scroll top (16px here + 4px inside the scroll pane = 20px). */
+    padding: 16px var(--library-shell-padding-x, 40px) 16px;
   }
 
   .library-tools-row :global(.toolbar--actions-only) {

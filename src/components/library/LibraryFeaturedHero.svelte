@@ -144,7 +144,7 @@
     padding: 0;
     border-radius: var(--ep-radius-cover);
     background: transparent;
-    cursor: default;
+    cursor: pointer;
   }
 
   .feature-cover-open:focus-visible {

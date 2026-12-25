@@ -89,7 +89,7 @@
     border-radius: var(--component-window-inline-button-radius);
     background: transparent;
     color: var(--component-window-control-fg);
-    cursor: default;
+    cursor: pointer;
     transition: var(--component-window-inline-button-transition);
   }
 

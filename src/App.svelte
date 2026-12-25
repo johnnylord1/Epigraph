@@ -17,6 +17,7 @@
   import { enableBuiltinCloudflareSolver } from "./lib/flaresolverr";
   import { notifyInBackground, syncCloseToBackground } from "./lib/backgroundNotifications";
   import { mainWindowTitle } from "./lib/appTitle";
+  import { sameData } from "./lib/sameData";
   import { getServerAuthHeader, gql, LIBRARY_GQL_TIMEOUT_MS } from "./lib/startupClient";
   import { getServerTargetInfo } from "./lib/serverTarget";
   import {
@@ -1015,9 +1016,15 @@
         normalizedMangas,
         persistedSnapshot,
       );
-      setLibraryMangaSnapshot(normalizedMangas);
-      setCategories(normalizedCategories);
-      setLibraryTrackingSummarySnapshot(trackingSummary);
+      if (!sameData(store.libraryMangaSnapshot, normalizedMangas)) {
+        setLibraryMangaSnapshot(normalizedMangas);
+      }
+      if (!sameData(store.categories, normalizedCategories)) {
+        setCategories(normalizedCategories);
+      }
+      if (!sameData(store.libraryTrackingSummarySnapshot, trackingSummary)) {
+        setLibraryTrackingSummarySnapshot(trackingSummary);
+      }
       setLibraryBootstrap("ready", scopeKey, trackingSummary);
       saveLibrarySnapshot(
         {
@@ -4261,7 +4268,7 @@
     border-radius: var(--ep-radius-sm);
     color: var(--ep-ink-2);
     font: 500 13px/18px var(--ep-font-ui);
-    cursor: default;
+    cursor: pointer;
   }
   .epigraph-theme-preview-notice__steps button { width: 24px; padding: 0; }
   .epigraph-theme-preview-notice button:hover { color: var(--ep-ink-1); }

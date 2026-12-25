@@ -117,7 +117,7 @@
     line-height: 30px;
     letter-spacing: -0.022em;
     color: var(--ep-ink-3);
-    cursor: default;
+    cursor: pointer;
     transition: color 140ms var(--ep-ease-out);
   }
 
@@ -163,7 +163,7 @@
     font-weight: 500;
     line-height: 18px;
     color: var(--ep-ink-3);
-    cursor: default;
+    cursor: pointer;
     transition: color 140ms var(--ep-ease-out);
   }
 

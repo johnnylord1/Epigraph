@@ -7669,7 +7669,7 @@
   .settings-update-category {
     display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 10px;
     width: 100%; min-height: 40px; padding: 0; border: 0; border-radius: var(--ep-radius-sm);
-    background: transparent; color: var(--ep-ink-1); text-align: start; font: inherit; font-size: 13px; cursor: default;
+    background: transparent; color: var(--ep-ink-1); text-align: start; font: inherit; font-size: 13px; cursor: pointer;
   }
   .settings-update-category:hover:not(:disabled) { color: var(--ep-accent); }
   .settings-update-category:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
@@ -7791,7 +7791,7 @@
   .settings-release { display: block; }
   .settings-release__head {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 24px;
-    width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: default;
+    width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer;
   }
   .settings-release__head:not(:disabled) { cursor: pointer; }
   .settings-release__head:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 4px; border-radius: var(--ep-radius-sm); }
@@ -8008,7 +8008,7 @@
     font: inherit;
     font-size: 13px;
     font-weight: 500;
-    cursor: default;
+    cursor: pointer;
   }
   .settings-page:not(.settings-page--first-run) .settings-subtab:hover { color: var(--ep-ink-1); }
   .settings-page:not(.settings-page--first-run) .settings-subtab.is-active { color: var(--ep-ink-1); }
@@ -8054,7 +8054,7 @@
     justify-content: flex-end;
     font: 500 13px/1 var(--ep-font-ui);
     color: var(--ep-ink-1);
-    cursor: default;
+    cursor: pointer;
   }
   .settings-shortcut-button.listening { color: var(--ep-accent); }
   .settings-shortcut-button.listening::after {
@@ -8241,7 +8241,7 @@
     background: none;
     color: var(--ep-ink-2);
     font: 500 12px/18px var(--ep-font-ui);
-    cursor: default;
+    cursor: pointer;
     transition: color 150ms;
   }
   .settings-page:not(.settings-page--first-run) .settings-list-row:not(:hover):not(:focus-within) .settings-list-row__act:not(.settings-list-row__act--shown) { opacity: 0; }
@@ -8280,7 +8280,7 @@
   }
   .settings-page:not(.settings-page--first-run) .settings-line-field input[type="password"].settings-line-field__input:not(:placeholder-shown) { letter-spacing: 0.12em; }
   .settings-page:not(.settings-page--first-run) .settings-line-field input.settings-line-field__input::placeholder { color: var(--ep-ink-3); }
-  .settings-page:not(.settings-page--first-run) .settings-line-field__eye { display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--ep-ink-3); cursor: default; transition: color 150ms; }
+  .settings-page:not(.settings-page--first-run) .settings-line-field__eye { display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--ep-ink-3); cursor: pointer; transition: color 150ms; }
   .settings-page:not(.settings-page--first-run) .settings-line-field__eye:hover { color: var(--ep-ink-1); }
   .settings-page:not(.settings-page--first-run) .settings-line-field:not(:hover):not(:focus-within) .settings-line-field__eye { opacity: 0; }
   .settings-page:not(.settings-page--first-run) .settings-card:not(:hover):not(:focus-within) .settings-quiet-head-action { opacity: 0; }
@@ -8296,7 +8296,7 @@
     background: none;
     color: var(--ep-ink-3);
     font: 500 12px/18px var(--ep-font-ui);
-    cursor: default;
+    cursor: pointer;
     transition: color 150ms;
   }
   .settings-page:not(.settings-page--first-run) .settings-fold:hover { color: var(--ep-ink-1); }
@@ -8362,7 +8362,7 @@
     background: none;
     font-family: inherit;
     text-align: left;
-    cursor: default;
+    cursor: pointer;
     display: grid;
     grid-template-columns: 18px minmax(0, 1fr) auto;
     align-items: center;
@@ -8423,7 +8423,7 @@
     border: 0;
     border-radius: var(--radius-full);
     background: var(--swatch, var(--ep-accent));
-    cursor: default;
+    cursor: pointer;
     transition: transform 160ms var(--ep-ease-out);
   }
   .settings-page:not(.settings-page--first-run) .settings-accent-dot.is-selected {
@@ -8570,7 +8570,7 @@
     border-radius: var(--ep-radius-md);
     background: none;
     color: var(--ep-ink-2);
-    cursor: default;
+    cursor: pointer;
     transition: background-color 120ms var(--ep-ease-out), color 120ms var(--ep-ease-out);
   }
   .settings-page:not(.settings-page--first-run) .settings-theme-gallery-arrow:hover:not(.is-end) { color: var(--ep-ink-1); }
@@ -8609,7 +8609,7 @@
     font: 500 12px/18px var(--ep-font-ui);
     opacity: 0;
     pointer-events: none;
-    cursor: default;
+    cursor: pointer;
   }
   .settings-page:not(.settings-page--first-run) .settings-theme-choice:hover .settings-theme-preview-action,
   .settings-page:not(.settings-page--first-run) .settings-theme-choice:focus-within .settings-theme-preview-action { opacity: 1; pointer-events: auto; }
@@ -8628,7 +8628,7 @@
     background: var(--ep-win-frost);
     color: var(--ep-ink-1);
     opacity: 0;
-    cursor: default;
+    cursor: pointer;
     transition: opacity var(--t-fast);
   }
   .settings-theme-choice:hover .settings-theme-menu-action,

@@ -1105,7 +1105,7 @@
     font-size: 13px;
     font-weight: 500;
     line-height: 18px;
-    cursor: default;
+    cursor: pointer;
     transition: color 140ms var(--ep-ease-out);
   }
   .welcome-backup-link:hover {
@@ -1154,7 +1154,7 @@
     letter-spacing: inherit;
     padding: 0;
     field-sizing: content;
-    cursor: default;
+    cursor: pointer;
   }
   .welcome-lang select option {
     background: var(--ep-bg-overlay);

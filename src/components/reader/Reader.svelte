@@ -2683,7 +2683,7 @@
     font-size: var(--component-reader-core-action-font-size);
     font-weight: var(--component-reader-core-action-font-weight);
     letter-spacing: var(--component-reader-core-action-letter-spacing);
-    cursor: default;
+    cursor: pointer;
     transition: var(--component-reader-core-action-transition);
   }
   .reader-error-btn:hover {
@@ -2766,7 +2766,7 @@
   .resume-banner.fading { animation: bannerOut var(--component-reader-core-resume-out-animation); }
   @keyframes bannerIn  { from { opacity: var(--component-reader-core-fade-hidden-opacity); transform: var(--component-reader-core-banner-in-from-transform); } to { opacity: var(--component-reader-core-fade-visible-opacity); transform: var(--component-reader-core-banner-in-to-transform); } }
   @keyframes bannerOut { from { opacity: var(--component-reader-core-fade-visible-opacity); transform: var(--component-reader-core-banner-out-from-transform); } to { opacity: var(--component-reader-core-fade-hidden-opacity); transform: var(--component-reader-core-banner-out-to-transform); } }
-  .resume-jump { font-family: var(--component-reader-core-action-font); font-size: var(--component-reader-core-action-font-size); font-weight: var(--component-reader-core-action-font-weight); letter-spacing: var(--component-reader-core-action-letter-spacing); color: var(--component-reader-core-action-fg); background: var(--component-reader-core-action-bg); border: var(--component-reader-core-action-border); border-radius: var(--component-reader-core-action-radius); padding: var(--component-reader-core-resume-jump-padding); cursor: default; transition: var(--component-reader-core-resume-jump-transition); }
+  .resume-jump { font-family: var(--component-reader-core-action-font); font-size: var(--component-reader-core-action-font-size); font-weight: var(--component-reader-core-action-font-weight); letter-spacing: var(--component-reader-core-action-letter-spacing); color: var(--component-reader-core-action-fg); background: var(--component-reader-core-action-bg); border: var(--component-reader-core-action-border); border-radius: var(--component-reader-core-action-radius); padding: var(--component-reader-core-resume-jump-padding); cursor: pointer; transition: var(--component-reader-core-resume-jump-transition); }
   .resume-jump:hover { background: var(--component-reader-core-action-hover-bg); border-color: var(--component-reader-core-action-hover-border); transform: var(--component-reader-core-action-hover-transform); }
 
   .dl-backdrop { position: fixed; inset: 0; z-index: var(--component-reader-core-download-z-index); display: flex; align-items: flex-start; justify-content: flex-end; padding: var(--component-reader-core-download-backdrop-padding); }
@@ -2814,7 +2814,7 @@
     color: var(--component-reader-core-download-option-fg);
     background: var(--component-reader-core-download-option-bg);
     border: var(--component-reader-core-download-option-border);
-    cursor: default;
+    cursor: pointer;
     text-align: left;
     transition: var(--component-reader-core-download-option-transition);
   }
@@ -2853,7 +2853,7 @@
     color: var(--component-reader-core-download-step-fg);
     background: transparent;
     border: none;
-    cursor: default;
+    cursor: pointer;
     line-height: 1;
     transition: color var(--t-fast), background var(--t-fast);
   }
@@ -3067,7 +3067,7 @@
     font-family: var(--ep-font-ui);
     font-size: 12px;
     font-weight: 500;
-    cursor: default;
+    cursor: pointer;
     transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
   }
 
@@ -3113,7 +3113,7 @@
     border: 0;
     border-radius: var(--component-reader-pill-radius);
     box-shadow: var(--ep-reader-dot-border);
-    cursor: default;
+    cursor: pointer;
   }
 
   .rp-bg-dot--black { background: var(--ep-reader-bg-black); }

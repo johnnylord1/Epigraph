@@ -160,7 +160,7 @@
     font: inherit;
     font-size: 13px;
     text-align: start;
-    cursor: default;
+    cursor: pointer;
   }
   .chapter-row.numbered { grid-template-columns: 32px minmax(0, 1fr) auto; }
   .chapter-number, .chapter-meta, .chapter-sheet-footer {
@@ -214,7 +214,7 @@
     font: inherit;
     font-weight: 500;
     line-height: 18px;
-    cursor: default;
+    cursor: pointer;
     transition: color 140ms var(--ep-ease-out);
   }
   .chapter-sheet-footer button:hover { color: var(--ep-ink-1); }

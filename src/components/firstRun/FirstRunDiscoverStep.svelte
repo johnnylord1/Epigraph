@@ -288,7 +288,7 @@
   .discover-head > div:first-child { min-width: 0; }
   .discover-tools { display: flex; align-items: center; gap: 22px; margin-inline-start: auto; padding-bottom: 4px; }
   .discover-kind { display: flex; gap: 18px; }
-  .discover-kind button { padding: 0; color: var(--ep-ink-3); font-size: 17px; font-weight: 600; line-height: 22px; letter-spacing: -0.015em; cursor: default; transition: color 0.4s; }
+  .discover-kind button { padding: 0; color: var(--ep-ink-3); font-size: 17px; font-weight: 600; line-height: 22px; letter-spacing: -0.015em; cursor: pointer; transition: color 0.4s; }
   .discover-kind button:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: 4px; }
   .discover-kind button:hover,
   .discover-kind button[aria-pressed="true"] { color: var(--ep-ink-1); }
@@ -357,7 +357,7 @@
   .work-card.is-added .cover { box-shadow: 0 0 0 2px var(--ep-accent), 0 18px 40px -16px var(--ep-accent); }
   .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   /* The whole cover is the button; its mark only shows what happened. */
-  .add { position: absolute; inset: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: default; }
+  .add { position: absolute; inset: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
   .add:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: -2px; }
   .add-mark {
     position: absolute;

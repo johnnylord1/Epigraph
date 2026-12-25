@@ -20,7 +20,7 @@ The approved mockup for every screen lives in `docs/mockups/redesign/` (index in
 2. **Three levels of ink.** Every piece of text is exactly one of: data (100%), metadata (58%), label (36%). No fourth gray.
 3. **Proximity carries grouping.** 6–8px inside a group, 28–40px between groups. If two things need a line between them, first try more space.
 4. **Controls appear when wanted.** Secondary actions are invisible at rest and fade in on hover or keyboard focus.
-5. **Native, not web.** Default cursor, no hover lift, no page-load choreography, no marketing voice.
+5. **Native, not web.** No hover lift, no page-load choreography, no marketing voice.
 6. **Covers are the color.** UI neutrals carry only the violet cast; the single lavender accent marks focus, selection, progress and the one primary action. The current work's cover may tint the canvas (see allowed exceptions).
 7. **Say it once.** A count, status or progress value appears in one place per screen. If the header shows it, the row does not.
 
@@ -273,7 +273,7 @@ All controls are rounded rectangles. Nothing is round except the 6px status dot 
 - **Progress:** 2px line on `--ep-track` (accent for reading, mint for downloads); 3px bar at the bottom edge of a cover.
 - **States:** hover adds about 3% white to the fill (accent gets lighter); pressed uses `--ep-pressed` (accent drops to `--ep-accent-deep`); keyboard focus is a 2px accent outline 2px outside the control, only on `:focus-visible`; disabled is 38% opacity, keeps its shape and leaves the tab order. An invalid field gets a 1.5px rose ring and a one-line reason below it. `controls.html` shows every control in each state.
 - **Inside Settings** (`.app.sets-page`, every section): fields and selects have no fill, only a hairline under the value (accent on focus); a checkbox is just an accent check, and an unchecked row dims its label to ink-3; buttons are text: ink-1, accent on hover, Primary in accent 600, Danger in rose, Ghost in ink-2. Values are ink-2 tabular numbers with no padding, so they end on the content edge. Shortcuts are text joined by an ink-3 "+" ("Ctrl + K"); recording a shortcut shows "Press keys…" in accent over a blinking accent underline, and the keys pressed run nothing meanwhile. A key another action already uses swaps the two, said in one line under the row; one of the app's own shortcuts is refused in amber (2026-12-23). The settings sidebar search is a hairline field, and its nav items are 36px text rows: ink-3, ink-1 on hover, the current one ink-1 with an accent icon.
-- **Cursor:** `default` on buttons, rows, tabs and menu items; `text` in inputs; `pointer` only on real web links.
+- **Cursor:** `pointer` on everything that can be clicked (buttons, cards, rows, tabs, menu items, switches, links); `default` when disabled and on plain surfaces; `text` in inputs (user, 2026-12-25).
 
 ## Screen rules
 

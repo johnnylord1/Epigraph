@@ -2625,7 +2625,7 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   padding: 0;
   border: 0;
   background: transparent;
-  cursor: default;
+  cursor: pointer;
   flex: 0 0 auto;
   transition: opacity 140ms ease;
 }

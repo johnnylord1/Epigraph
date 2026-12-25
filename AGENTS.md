@@ -93,7 +93,7 @@ The frontend is being rebuilt screen by screen to the native desktop design in `
 ### Native desktop behavior
 
 - The app root fills the window and never scrolls: `height: 100vh; width: 100vw; overflow: hidden; user-select: none`. Only inner panes scroll (`overflow: auto; overscroll-behavior: contain`). Text a person may want to copy (descriptions, reader text, error details) opts back in with `user-select: text`.
-- `cursor: default` on buttons, rows, tabs and menu items; `text` in inputs; `pointer` only on links that open the web.
+- `cursor: pointer` on everything that can be clicked, `default` when it is disabled; `text` in inputs.
 - Mark title-bar and other drag areas with `data-tauri-drag-region`, and start the drag through the bridge's DOM drag handler (today `handleWindowDragMouseDown`). Never use `-webkit-app-region`: WebView2 keeps stale drag regions over kept-alive pages.
 - The window is frameless at 1280×800 by default with an 800×600 minimum (`src-tauri/tauri.conf.json`). Every screen must work at both sizes.
 - Keyboard first: visible `:focus-visible` rings, every hover-revealed action reachable by Tab, existing shortcuts in `src/lib/keybinds.ts` preserved.

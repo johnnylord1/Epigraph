@@ -434,11 +434,11 @@
     text-align: center;
     cursor: default;
     -webkit-font-smoothing: antialiased;
-    transition: opacity 620ms var(--ep-ease-out), filter 620ms var(--ep-ease-out), transform 620ms var(--ep-ease-out);
+    transition: opacity 620ms var(--ep-ease-out), transform 620ms var(--ep-ease-out);
   }
   .ep-launch::before,
   .ep-launch::after { content: none !important; display: none !important; }
-  .ep-launch.is-exiting { opacity: 0; filter: blur(6px); transform: scale(1.015); pointer-events: none; }
+  .ep-launch.is-exiting { opacity: 0; transform: scale(1.015); pointer-events: none; }
   .ep-launch :global(.ep-sky) { z-index: 0; --ep-sky-opacity: 1; }
   .ep-launch :global(.ep-sky__wash) { inset: -20%; background: none; }
   .ep-launch :global(.ep-sky__wash)::before,
@@ -486,7 +486,7 @@
   .pin-feedback { min-height: 20px; margin-top: 8px; color: var(--ep-danger); font: 500 12px/16px var(--ep-font-ui); }
   .pin-cells.is-shaking { animation: pin-shake 360ms ease-in-out; }
   .launch-actions { margin-top: 22px; display: flex; align-items: center; justify-content: center; gap: 8px; }
-  .launch-button { min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; font: 500 12px/1 var(--ep-font-ui); cursor: default; transition: color 140ms var(--ep-ease-out), background-color 140ms var(--ep-ease-out); }
+  .launch-button { min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; font: 500 12px/1 var(--ep-font-ui); cursor: pointer; transition: color 140ms var(--ep-ease-out), background-color 140ms var(--ep-ease-out); }
   .launch-button:hover { color: var(--ep-ink-1); background: var(--ep-hover); }
   .launch-button--primary { color: var(--ep-on-accent); background: var(--ep-accent); }
   .launch-button--primary:hover { color: var(--ep-on-accent); background: var(--ep-accent-deep); }
@@ -539,7 +539,7 @@
   }
   :global(html[data-epigraph-reduced-motion="true"]) .ep-launch.is-profile-failure :global(.failure-mark) { animation: none; }
 
-  .launch-settings { padding: 5px 4px; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-accent); background: transparent; font: inherit; cursor: default; }
+  .launch-settings { padding: 5px 4px; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-accent); background: transparent; font: inherit; cursor: pointer; }
   .launch-settings:hover { color: var(--ep-ink-1); background: var(--ep-hover); }
   .launch-foot { position: absolute; right: 24px; bottom: 28px; left: 24px; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--ep-ink-3); font-size: 12px; line-height: 1.4; }
   .launch-foot strong { color: var(--ep-ink-2); font-weight: 500; }

@@ -1734,13 +1734,13 @@
   .focus-secondary-actions :global(.dl-unified-count) { min-width: 0; margin-left: 0; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-3); background: transparent; font-size: 11px; }
   /* The 30px target overhangs by its padding so the dots sit where the mockup's 14px icon does. */
   .focus-more-wrap { position: relative; z-index: var(--ep-z-canvas); flex: none; margin: 0 -8px; }
-  .focus-more-trigger { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; cursor: default; }
+  .focus-more-trigger { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; cursor: pointer; }
   .focus-more-trigger:hover, .focus-more-trigger[aria-expanded="true"] { color: var(--ep-ink-1); }
   .focus-more-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: var(--ep-z-overlay); display: flex; flex-direction: column; align-items: stretch; width: min(238px, calc(100vw - 32px)); padding: 6px; border: 0; border-radius: var(--ep-radius-layer); color: var(--ep-ink-1); background: var(--ep-win-hair), var(--ep-win-fill); box-shadow: var(--ep-win-shadow); }
   /* The menus here are the app menu (ContextMenu, DetailDownloadMenu): 34px rows across the whole width, 13px ink-1 labels,
      15px ink-3 icons, a hover tint, rose for danger, accent for the chosen option, 11px ink-3 section heads. */
   .focus-more-menu :global(.series-utility), .focus-more-menu :global(.series-icon), .focus-more-menu :global(.series-action), .focus-more-menu :global(a) {
-    display: flex !important; align-items: center; justify-content: flex-start; gap: 10px; width: 100% !important; min-height: 34px; padding: 0 10px; border: 0; border-radius: var(--ep-radius-sm) !important; color: var(--ep-ink-1); background: transparent; font: inherit; font-size: 13px; font-weight: 400; line-height: 18px; text-align: left; text-decoration: none; cursor: default;
+    display: flex !important; align-items: center; justify-content: flex-start; gap: 10px; width: 100% !important; min-height: 34px; padding: 0 10px; border: 0; border-radius: var(--ep-radius-sm) !important; color: var(--ep-ink-1); background: transparent; font: inherit; font-size: 13px; font-weight: 400; line-height: 18px; text-align: left; text-decoration: none; cursor: pointer;
   }
   .focus-more-menu :global(:is(.series-utility, .series-icon, .series-action, a) svg) { flex: none; width: 15px; height: 15px; color: var(--ep-ink-3); }
   .focus-more-menu :global(.series-utility.active) { color: var(--ep-ink-1); background: transparent; }
@@ -1753,7 +1753,7 @@
   .focus-chapter-controls :global(.sort-menu) { right: 0; left: auto; border: 0; border-radius: var(--ep-radius-layer); color: var(--ep-ink-1); background: var(--ep-win-hair), var(--ep-win-fill); box-shadow: var(--ep-win-shadow); backdrop-filter: none; transform-origin: top right; }
   .focus-more-menu :global(.fp-wrap .fp-menu), .focus-chapter-controls :global(.sort-wrap .sort-menu) { gap: 0; width: min(238px, calc(100vw - 32px)); min-width: 0; padding: 6px; font-family: var(--ep-font-ui); }
   .focus-more-menu :global(:is(.fp-menu .fp-item, .fp-menu .fp-new)), .focus-chapter-controls :global(.sort-menu .sort-option) {
-    justify-content: flex-start; gap: 10px; height: 34px; min-height: 34px; padding: 0 10px; border-radius: var(--ep-radius-sm); color: var(--ep-ink-1); background: transparent; font: inherit; font-size: 13px; font-weight: 400; line-height: 18px; letter-spacing: 0; cursor: default; transform: none;
+    justify-content: flex-start; gap: 10px; height: 34px; min-height: 34px; padding: 0 10px; border-radius: var(--ep-radius-sm); color: var(--ep-ink-1); background: transparent; font: inherit; font-size: 13px; font-weight: 400; line-height: 18px; letter-spacing: 0; cursor: pointer; transform: none;
   }
   .focus-more-menu :global(.fp-menu .fp-item-active), .focus-chapter-controls :global(.sort-menu .sort-option.active) { color: var(--ep-accent); font-weight: 500; background: transparent; }
   .focus-more-menu :global(:is(.fp-menu .fp-item, .fp-menu .fp-new):hover), .focus-chapter-controls :global(.sort-menu .sort-option:hover) { background: var(--ep-hover); }
@@ -1872,9 +1872,10 @@
   .focus-description.expanded { display: block; overflow: visible; }
   /* Under the work, without the About heading, a line saying there is nothing to show is only noise. */
   .focus-description-empty { display: none; color: var(--ep-ink-3); }
-  .focus-description-more { display: inline-flex; margin-top: 4px; padding: 0; border: 0; color: var(--ep-ink-1); background: transparent; font: inherit; font-size: 12px; font-weight: 500; cursor: default; }
+  .focus-description-more { display: inline-flex; margin-top: 4px; padding: 0; border: 0; color: var(--ep-ink-1); background: transparent; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
   .focus-tags { display: block; margin-top: 14px; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; }
   .focus-tag { display: inline; padding: 0; border: 0; color: var(--ep-ink-3); background: transparent; font: inherit; font-size: inherit; line-height: inherit; text-align: left; cursor: default; }
+  button.focus-tag { cursor: pointer; }
   button.focus-tag:hover { color: var(--ep-accent); }
   .focus-about :global(.v3-track) { display: flex; flex-direction: column; gap: 8px; margin-top: 22px; }
   .focus-about :global(.v3-track-row) { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ep-ink-2); font-size: 12px; line-height: 18px; }
@@ -1883,6 +1884,7 @@
   .focus-about :global(.v3-track-name) { flex: none; color: var(--ep-ink-1); font-weight: 500; }
   .focus-about :global(.v3-track-status) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .focus-about :global(.v3-track-end) { flex: none; margin-left: auto; padding: 0; border: 0; color: var(--ep-ink-3); background: transparent; font: inherit; cursor: default; }
+  .focus-about :global(button.v3-track-end) { cursor: pointer; }
   .focus-about :global(button.v3-track-end:hover) { color: var(--ep-ink-1); }
   .focus-about :global(button.v3-track-end:focus-visible) { outline: 2px solid var(--ep-accent); outline-offset: 2px; border-radius: var(--ep-radius-sm); }
   .focus-about :global(.v3-details-stack) { display: none; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin-top: 22px; font-size: 12px; line-height: 18px; }
@@ -1893,7 +1895,7 @@
   .focus-about :global(.v3-details-stack .detail-val-link) { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; overflow-wrap: normal; }
   .focus-about :global(.detail-link-title) { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ep-ink-1); font-family: var(--ep-font-display); font-size: 13.5px; line-height: 1; }
   .focus-about :global(.detail-link-source) { flex: none; }
-  .focus-about :global(.detail-link-unlink) { flex: none; margin-left: auto; padding: 0 0 0 10px; border: 0; background: transparent; color: var(--ep-ink-2); font: inherit; font-weight: 500; cursor: default; opacity: 0; }
+  .focus-about :global(.detail-link-unlink) { flex: none; margin-left: auto; padding: 0 0 0 10px; border: 0; background: transparent; color: var(--ep-ink-2); font: inherit; font-weight: 500; cursor: pointer; opacity: 0; }
   .focus-about :global(.detail-val-link:hover .detail-link-unlink),
   .focus-about :global(.detail-link-unlink:focus-visible) { opacity: 1; }
   .focus-about :global(.detail-link-unlink:hover) { color: var(--ep-ink-1); }

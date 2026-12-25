@@ -88,7 +88,7 @@
     height: 100%;
     margin: 0;
     opacity: 0;
-    cursor: default;
+    cursor: pointer;
   }
 
   .ep-rng__track {

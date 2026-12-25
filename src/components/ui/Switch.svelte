@@ -44,7 +44,7 @@
     padding: 0;
     border: 0;
     background: transparent;
-    cursor: default;
+    cursor: pointer;
     transition: opacity 140ms var(--ep-ease-out);
   }
 
