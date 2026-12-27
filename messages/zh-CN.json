@@ -2820,7 +2820,7 @@
   "firstRun_shell_completeOnShelfOne": "书架上有 1 部作品在等你。",
   "firstRun_shell_completeOnShelf": "书架上有 {count} 部作品在等你。",
   "firstRun_sync_title": "与另一台设备同步",
-  "firstRun_sync_lede": "与同一网络中另一台电脑或手机上的 Epigraph 合并书库、进度和设置。双方的数据都会保留，以最新的进度为准。之后如需添加设备，请前往 设置 › 同步。",
+  "firstRun_sync_lede": "与同一网络中另一台电脑或手机上的 Epigraph 合并书库、进度和设置。双方的数据都会保留，以读得最远的进度为准。之后如需添加设备，请前往 设置 › 同步。",
   "firstRun_sync_matchTitle": "验证码一致吗？",
   "firstRun_sync_phoneTitle": "用手机扫描",
   "firstRun_sync_phoneLede": "在手机上的 Epigraph 应用中，打开“设置”›“Epigraph Core”›“Scan desktop QR code”。",

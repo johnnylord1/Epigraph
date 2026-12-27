@@ -1,7 +1,7 @@
 <script lang="ts">
   import { finishedDownloads } from "./lib/downloads/completions";
   import { ANILIST_LOOKUP_TOAST_ID, NOVEL_LOOKUP_TOAST_ID } from "./lib/ui/navActivity.svelte";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { playRouteArrival } from "./lib/motion/motion";
   import { createNovelReaderPreparation, registerNovelReaderPreparation, type NovelReaderPreparation } from "./lib/reader/restorePreparation";
   import {
@@ -107,6 +107,8 @@
     SERVER_READY_EVENT,
     serverProbeDelay,
   } from "./lib/serverLifecycle";
+  import { isUntouchedInstall } from "./lib/untouchedInstall";
+  import { firstRunLaunch } from "./components/firstRun/firstRunLaunch.svelte";
   import type { SyncdReplicationSnapshot } from "./lib/syncdDesktop";
   import type { TrackerCompletionTracker } from "./lib/library/completion";
   import { getBooksUpdateExcludedBookIds } from "./lib/library/bookUpdateExclusions";
@@ -551,6 +553,10 @@
   let serverProbeOk = $state(false);
   let shellReady    = $state(false);
   let startupSplashVisible = $state(true);
+  // Setup is next and what it draws first would freeze it, so the launch screen stays until that is drawn.
+  const drawingFirstRun = $derived(firstRunOpen && !firstRunLaunch.drawn);
+  firstRunLaunch.covered = untrack(() => firstRunOpen);
+  $effect(() => { if (!startupSplashVisible) firstRunLaunch.covered = false; });
   let startupLandingApplied = $state(false);
   let failed        = $state(false);
   let startupStillPreparing = $state(false);
@@ -2326,6 +2332,8 @@
   }
 
   let cancelProbe = false;
+  /** This launch started the managed server without an error, so it is on its way. */
+  let managedServerStarted = false;
   let startupProbeRun = 0;
   let stopSnapshotServerWatch = () => {};
   let pendingAuditOpen: LaunchTargetProfileOverrides["auditOpenOverride"] = null;
@@ -3106,11 +3114,25 @@
     setStartupStatusCopy();
     armStartupFailsafe();
 
+    const stillWaiting = () => !cancelProbe && run === startupProbeRun && !shellReady && !failed && !notConfigured;
+
     async function bootFromLibrarySnapshot() {
-      if (cancelProbe || run !== startupProbeRun || shellReady || failed || !canBootFromLibrarySnapshot()) return false;
+      if (!stillWaiting() || !canBootFromLibrarySnapshot()) return false;
+      return bootAheadOfServer(() => void preloadLibrarySnapshot());
+    }
+
+    /* The first start of the server is the slowest one, and setup over a new install needs nothing
+       from it yet: setup opens now, and the steps that use the server wait for it themselves. */
+    async function bootNewInstall() {
+      if (!firstRunOpen || !managedServerStarted || runtimeAttachOnly) return false;
+      const untouched = await isUntouchedInstall(store.runtimeResolvedLocalProfileId, store.runtimeServerUrl);
+      return untouched && stillWaiting() ? bootAheadOfServer() : false;
+    }
+
+    async function bootAheadOfServer(onOpen: () => void = () => {}) {
       cancelProbe = true;
       await finishStartupAfterProbe(false);
-      void preloadLibrarySnapshot();
+      onOpen();
       // Suwayomi is still starting or asleep; pages that need it load as soon as it answers.
       stopSnapshotServerWatch = announceServerWhenReady(store.runtimeServerUrl, async () => {
         for (const base of getProbeBases()) {
@@ -3123,7 +3145,7 @@
 
     async function probe() {
       if (cancelProbe || run !== startupProbeRun) return;
-      if (await bootFromLibrarySnapshot()) return;
+      if (await bootFromLibrarySnapshot() || await bootNewInstall()) return;
       for (const base of getProbeBases()) {
         const healthy = await probeServerReady(base);
         if (healthy && !cancelProbe && run === startupProbeRun) {
@@ -3360,6 +3382,7 @@
             profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? store.runtimeServerLabel,
             updateIntensity: store.settings.libraryUpdateIntensity,
           });
+          managedServerStarted = true;
         } catch (err: any) {
           if (err?.kind === "NotConfigured") {
             notConfigured = true;
@@ -3809,7 +3832,10 @@
 
   // When the splash starts dissolving, the app arrives beneath it instead of simply being uncovered.
   onMount(() => {
-    const handleSplashExit = () => playShellEntrance(document.getElementById("app-shell"));
+    const handleSplashExit = () => {
+      firstRunLaunch.covered = false;
+      playShellEntrance(document.getElementById("app-shell"));
+    };
     window.addEventListener(SPLASH_EXIT_EVENT, handleSplashExit);
     return () => window.removeEventListener(SPLASH_EXIT_EVENT, handleSplashExit);
   });
@@ -4049,7 +4075,7 @@
     startupSplashFallback = setTimeout(() => {
       startupSplashFallback = null;
       if (shellReady && !failed && !notConfigured) startupSplashVisible = false;
-    }, 2500);
+    }, firstRunOpen ? 9000 : 2500);
   }
 
   function handleBypass() {
@@ -4224,13 +4250,13 @@
     </div>
 
   {#if firstRunOpen && !devSplash}
-    <FirstRunEffectWarmup launching={startupSplashVisible} />
+    <FirstRunEffectWarmup />
   {/if}
   {#if devSplash}
     <SplashScreen mode="idle" showFps showCards={store.settings.splashCards ?? true}
       onDismiss={() => setTimeout(() => devSplash = false, 340)} />
   {:else if startupSplashVisible}
-    <SplashScreen mode="loading" interactive={!shellReady} ringFull={serverProbeOk} {failed} {notConfigured}
+    <SplashScreen mode="loading" interactive={!shellReady || drawingFirstRun} ringFull={serverProbeOk && !drawingFirstRun} {failed} {notConfigured}
       stillPreparing={startupStillPreparing}
       failureTitle={startupFailureTitle}
       failureDetail={typeof startupFailureDetail === "string" ? startupFailureDetail : presentOperationFailure(startupFailureDetail, $_)}

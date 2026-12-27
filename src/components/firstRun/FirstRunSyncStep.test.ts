@@ -494,6 +494,14 @@ describe("FirstRunSyncStep", () => {
     expect(await screen.findByText("That code doesn't match. Check it on the other device.")).toBeTruthy();
     expect(sync.connect).not.toHaveBeenCalled();
     expect(screen.getByText("Enter the code from OFFICE-PC")).toBeTruthy();
+
+    // The right code can be typed at once: each digit is selected when its turn comes, so it is replaced.
+    const slots = screen.getAllByLabelText(/^Digit \d+$/) as HTMLInputElement[];
+    await waitFor(() => expect(document.activeElement).toBe(slots[0]));
+    expect([slots[0].selectionStart, slots[0].selectionEnd]).toEqual([0, 1]);
+    await fireEvent.input(slots[0], { target: { value: "3" } });
+    expect(document.activeElement).toBe(slots[1]);
+    expect([slots[1].selectionStart, slots[1].selectionEnd]).toEqual([0, 1]);
   });
 
   it("explains a declined request and lets the user enter a new code", async () => {

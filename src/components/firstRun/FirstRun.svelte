@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import {
     CaretLeft,
     CaretRight,
@@ -22,6 +22,7 @@
   import { countComicLibrary } from "../../lib/setup/firstRunSyncReadiness";
   import { mirrorFirstRunMarker } from "../../lib/firstRunDurable";
   import { enterScene, joinScene, leaveScene } from "./sceneMotion";
+  import { firstRunLaunch } from "./firstRunLaunch.svelte";
   import {
     completeFirstRunState,
     createFirstRunState,
@@ -42,6 +43,7 @@
   } from "../../store/state.svelte";
   import { ENTRY_CHOICES } from "./entryChoices";
   import FirstRunEntryStage from "./FirstRunEntryStage.svelte";
+  import FirstRunWelcomeArt from "./FirstRunWelcomeArt.svelte";
   import FirstRunThemeStage from "./FirstRunThemeStage.svelte";
   import FirstRunShell from "./FirstRunShell.svelte";
   import FirstRunTitle from "./FirstRunTitle.svelte";
@@ -52,6 +54,8 @@
   import FirstRunDiscoverStep from "./FirstRunDiscoverStep.svelte";
   import { createProductionFirstRunBackupWorkflow } from "../../lib/backup/firstRunBackupWorkflow";
   import { createProductionFirstRunSourcesWorkflow } from "../../lib/setup/firstRunSourcesWorkflow";
+  import { createProductionFirstRunDiscoveryWorkflow, type FirstRunDiscoveryWorkflow } from "../../lib/setup/firstRunDiscoveryWorkflow";
+  import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { createProductionFirstRunTrackerWorkflow } from "../../lib/tracking/firstRunTrackerWorkflow";
 
   interface Props {
@@ -73,13 +77,6 @@
     setupCovers.spyfamily, setupCovers.jujutsu, setupCovers.sololeveling, setupCovers.frieren,
     setupCovers.onepiece, setupCovers.chainsaw, setupCovers.oshinoko,
   ];
-  const WELCOME_WALL_COLUMNS = Array.from({ length: 9 }, (_, col) =>
-    Array.from({ length: 6 }, (_, row) => ({
-      ...sampleCovers[(col * 6 + row) % sampleCovers.length],
-      key: `${col}-${row}`,
-      delay: col + row * 2,
-    })),
-  );
   let appVersion = $state("");
   getVersion().then((value) => (appVersion = value)).catch(() => {});
 
@@ -114,6 +111,10 @@
   });
   let welcomeVisible = $state(untrack(() => firstRun.step === "theme" &&
     (firstRun.welcomePending ?? (isFreshFirstRun || (!initialState && Boolean(firstRun.cancellable))))));
+  $effect(() => {
+    firstRunLaunch.welcome = welcomeVisible;
+    return () => { firstRunLaunch.welcome = false; };
+  });
   let selectedEntryPath = $state<FirstRunPath>(untrack(() => firstRun.path ?? "fresh"));
   let contentType = $state<ContentType>(untrack(() => firstRun.sourceContentType ?? "manga"));
   let backupWorkflow = $state<ReturnType<typeof createProductionFirstRunBackupWorkflow> | null>(null);
@@ -121,6 +122,46 @@
   const sourcesWorkflow = createProductionFirstRunSourcesWorkflow();
   const trackersWorkflow = createProductionFirstRunTrackerWorkflow();
   let discoveryScopeKey = $derived(JSON.stringify([store.runtimeResolvedLocalProfileId, store.runtimeServerUrl]));
+
+  /* The popular titles come from the sources' own sites and take seconds, so they are asked for while
+     the trackers are on screen. The same ones serve Add titles until the sources or a filter change. */
+  const WARM_COVERS = 16;
+  let discovery = $state.raw<{ scope: string; workflow: FirstRunDiscoveryWorkflow } | null>(null);
+  /** What was installed when the titles were asked for; unknown while that still waits for an install. */
+  let discoverySources: string | null = null;
+  let warmCovers: HTMLImageElement[] = [];
+
+  function prepareDiscovery() {
+    const scope = JSON.stringify([discoveryScopeKey, store.settings.showNsfw, store.settings.appLanguage]);
+    const installed = () => sourcesWorkflow.installedIds().join();
+    if (discovery?.scope === scope && (discoverySources === null || discoverySources === installed())) return;
+    void discovery?.workflow.dispose();
+    const workflow = createProductionFirstRunDiscoveryWorkflow();
+    discovery = { scope, workflow };
+    discoverySources = null;
+    void workflow.start(sourcesWorkflow.settled().then(() => {
+      if (discovery?.workflow === workflow) discoverySources = installed();
+    })).then(() => {
+      if (discovery?.workflow !== workflow) return;
+      const kind = workflow.items.some((item) => item.kind === "manga") ? "manga" : "novel";
+      warmCovers = workflow.items.filter((item) => item.kind === kind && item.coverUrl).slice(0, WARM_COVERS).map((item) => {
+        const image = new Image();
+        image.decoding = "async";
+        image.src = item.kind === "manga"
+          ? resolveMangaCoverUrl(item.coverUrl!, { context: "discover", cacheGeneration: store.libraryCoverCacheGeneration })
+          : item.coverUrl!;
+        return image;
+      });
+    }).catch(() => {});
+  }
+
+  onDestroy(() => { void discovery?.workflow.dispose(); });
+
+  /* What Set up lists is read one step ahead, so it opens filled in. */
+  $effect(() => {
+    if (firstRun.step !== "entry" || !store.runtimeResolvedLocalProfileId || !store.runtimeServerUrl) return;
+    untrack(() => { if (!sourcesWorkflow.hydrated) void sourcesWorkflow.hydrate().catch(() => {}); });
+  });
 
   $effect(() => {
     if (firstRun.step === "backup" && !firstRun.backupRestored && !backupWorkflow
@@ -272,6 +313,12 @@
   let comicCount = $derived(comicLibraryCount ?? store.libraryMangaSnapshot.length);
   let libraryCount = $derived(comicCount + store.books.length + novelLibraryCount);
   let hasLibraryContent = $derived(libraryCount > 0);
+  $effect.pre(() => {
+    const { step } = firstRun;
+    discoveryScopeKey;
+    if (step !== "discover" && (step !== "trackers" || hasLibraryContent)) return;
+    untrack(prepareDiscovery);
+  });
   $effect(() => {
     novelLibraryRetry;
     store.contentSetupVersion;
@@ -431,21 +478,7 @@
   {#if welcomeVisible}
     <article class="first-run-page first-run-page--welcome" data-page="welcome" use:enterScene out:leaveScene={{ direction: 1 }}>
       <div class="welcome-inner">
-        <div class="welcome-persp" aria-hidden="true">
-          <div class="welcome-wall">
-            {#each WELCOME_WALL_COLUMNS as col, colIndex (colIndex)}
-              <div class="welcome-colm" class:is-even={colIndex % 2 === 1}>
-                {#each col as tile (tile.key)}
-                  <span class="welcome-cover fr-toned-cover" style:--d={tile.delay} style:--cover-hue={tile.hue}>
-                    <img src={tile.src} alt="" loading="eager" decoding="async" />
-                  </span>
-                {/each}
-              </div>
-            {/each}
-          </div>
-        </div>
-        <div class="welcome-hush" aria-hidden="true"></div>
-        <div class="welcome-sweep" aria-hidden="true"></div>
+        <FirstRunWelcomeArt />
 
         <div class="welcome-copy">
           <div class="welcome-bloom">
@@ -557,14 +590,17 @@
         <FirstRunTrackersStep workflow={trackersWorkflow} onBack={goBack} onContinue={finishTrackers} />
 
       {:else if firstRun.step === "discover"}
-        {#key discoveryScopeKey}
+        {#if discovery}
+        {#key discovery.workflow}
         <FirstRunDiscoverStep
+          workflow={discovery.workflow}
           onBack={goBack}
           onCoverAdded={(src, title) => { selectedCovers = [{ src, title }, ...selectedCovers.filter((cover) => cover.src !== src)].slice(0, FAN_ORDER.length); }}
           onCoverRemoved={(src) => { selectedCovers = selectedCovers.filter((cover) => cover.src !== src); }}
           onContinue={() => setFirstRunStep("complete")}
         />
         {/key}
+        {/if}
 
       {:else}
         <div class="complete">
@@ -690,80 +726,12 @@
     text-align: center;
     overflow: hidden;
   }
-  .welcome-persp {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    perspective: 1400px;
-    perspective-origin: 50% 30%;
-    pointer-events: none;
-    overflow: hidden;
-  }
-  .welcome-wall {
-    position: absolute;
-    inset: -30% -18% -10%;
-    display: grid;
-    grid-template-columns: repeat(9, 1fr);
-    gap: 2.2cqw;
-    transform: rotateX(38deg) rotateZ(-14deg) translateY(-6%);
-    transform-style: preserve-3d;
-    animation: welcome-wall-in 1.4s cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-  .welcome-colm {
-    display: flex;
-    flex-direction: column;
-    gap: 2.2cqw;
-    animation: welcome-drift 70s steps(2100) infinite alternate;
-  }
-  .welcome-colm.is-even {
-    animation-direction: alternate-reverse;
-    margin-top: -9cqw;
-  }
-  .welcome-cover {
-    position: relative;
-    display: block;
-    width: 100%;
-    aspect-ratio: 2 / 3;
-    border-radius: var(--ep-radius-cover);
-    overflow: hidden;
-    background: var(--ep-bg-lift);
-    box-shadow: var(--ep-shadow-cover);
-    opacity: 0.42;
-    animation: welcome-cov-in 0.7s calc(var(--d, 0) * 20ms) ease-out both;
-  }
-  .welcome-cover img {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-  .welcome-cover::after,
   .complete-fan-card::after {
     content: "";
     position: absolute;
     inset: 0;
     background: var(--ep-fr-cover-tint, transparent);
     mix-blend-mode: color;
-  }
-  .welcome-hush {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background:
-      linear-gradient(to bottom, color-mix(in oklch, var(--ep-bg-base) 75%, transparent), transparent 11%),
-      radial-gradient(ellipse 42% 48% at 50% 50%, color-mix(in oklch, var(--ep-bg-base) 94%, transparent) 25%, color-mix(in oklch, var(--ep-bg-base) 50%, transparent) 70%, color-mix(in oklch, var(--ep-bg-base) 15%, transparent));
-  }
-  .welcome-sweep {
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 260%;
-    z-index: -1;
-    pointer-events: none;
-    background: linear-gradient(105deg, transparent 38%, color-mix(in oklch, var(--ep-accent) 16%, transparent) 48%, transparent 58%);
-    mix-blend-mode: screen;
-    animation: welcome-sweep 1.8s 0.5s cubic-bezier(0.5, 0, 0.3, 1) both;
   }
   .welcome-copy {
     grid-row: 2;
@@ -898,10 +866,6 @@
     color: var(--ep-ink-3);
     font-variant-numeric: tabular-nums;
   }
-  @keyframes welcome-wall-in { from { transform: rotateX(62deg) rotateZ(-14deg) translateY(14%); opacity: 0; } }
-  @keyframes welcome-cov-in { from { opacity: 0; transform: translateZ(-120px); } }
-  @keyframes welcome-drift { to { transform: translateY(-22cqw); } }
-  @keyframes welcome-sweep { from { transform: translateX(-73.85%); } to { transform: translateX(24.6%); } }
   @keyframes welcome-mark { from { transform: translateY(16px) scale(0.6); opacity: 0; } }
   @keyframes welcome-ring { 0% { opacity: 0.6; transform: scale(0.8); } 100% { opacity: 0; transform: scale(2.4); } }
   @keyframes complete-land { from { opacity: 0; transform: translate(var(--sx, 0px), var(--sy, 0px)) rotate(var(--sr, 0deg)) scale(0.5); } }
@@ -988,19 +952,11 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-wall,
-    :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-colm,
-    :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-cover,
-    :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-sweep,
     :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-mark,
     :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-ring,
     :global(html:not([data-epigraph-reduced-motion="false"])) .complete-fan-card,
     :global(html:not([data-epigraph-reduced-motion="false"])) .complete-bloom { animation: none !important; transition: none !important; }
   }
-  :global(html[data-epigraph-reduced-motion="true"]) .welcome-wall,
-  :global(html[data-epigraph-reduced-motion="true"]) .welcome-colm,
-  :global(html[data-epigraph-reduced-motion="true"]) .welcome-cover,
-  :global(html[data-epigraph-reduced-motion="true"]) .welcome-sweep,
   :global(html[data-epigraph-reduced-motion="true"]) .welcome-mark,
   :global(html[data-epigraph-reduced-motion="true"]) .welcome-ring,
   :global(html[data-epigraph-reduced-motion="true"]) .complete-fan-card,

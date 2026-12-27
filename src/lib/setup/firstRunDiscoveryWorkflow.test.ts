@@ -139,6 +139,77 @@ describe("first-run discovery workflow", () => {
     await Promise.all([first, duplicate]);
   });
 
+  it("shows a source's titles as it answers, and the slower ones after them without moving any", async () => {
+    let release!: () => void;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    const titles = (name: string) => [1, 2].map((n) => ({ id: `${name}${n}`, title: `${name}${n}`, coverUrl: null, inLibrary: false }));
+    const workflow = createFirstRunDiscoveryWorkflow(dependencies({
+      loadMangaSources: async () => [{ id: "slow", name: "Slow" }, { id: "fast", name: "Fast" }],
+      loadNovelSources: async () => [],
+      findManga: async (source, query) => {
+        if (query && source.id === "slow") await slow;
+        return titles(`${query ?? "popular"} ${source.id} `);
+      },
+    }));
+    await workflow.loadPopular();
+    expect(workflow.items.map((item) => item.title)).toEqual(["popular slow 1", "popular fast 1", "popular slow 2", "popular fast 2"]);
+    workflow.subscribe(() => {});
+    const searching = workflow.search("x");
+    expect(workflow.staleKinds).toContain("manga");
+    await vi.waitFor(() => expect(workflow.items.map((item) => item.title)).toEqual(["x fast 1", "x fast 2"]));
+    expect(workflow.loading).toBe(true);
+    expect(workflow.staleKinds).not.toContain("manga");
+    release();
+    await searching;
+    expect(workflow.items.map((item) => item.title)).toEqual(["x fast 1", "x fast 2", "x slow 1", "x slow 2"]);
+  });
+
+  it("reads several novels at once and still saves them one by one, in the order they were read", async () => {
+    let reading = 0;
+    let most = 0;
+    let saving = 0;
+    const workflow = createFirstRunDiscoveryWorkflow(dependencies({
+      loadMangaSources: async () => [],
+      findNovels: async () => ["a", "b", "c"].map((id) => ({ id, path: id, title: id, coverUrl: null, inLibrary: false })),
+      readNovel: async (_source, result) => {
+        most = Math.max(most, ++reading);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        reading -= 1;
+        return `read ${result.id}`;
+      },
+      addNovel: async (_source, result, read) => {
+        expect(++saving).toBe(1);
+        expect(read).toBe(`read ${result.id}`);
+        await Promise.resolve();
+        saving -= 1;
+      },
+    }));
+    await workflow.loadPopular();
+    void workflow.items.forEach((item) => void workflow.addToLibrary(item.id));
+    await workflow.settled();
+    expect(most).toBe(3);
+    expect(workflow.shelf).toHaveLength(3);
+  });
+
+  it("keeps a title added while a search replaced the grid, and marks it if the search finds it", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const workflow = createFirstRunDiscoveryWorkflow(dependencies({
+      loadNovelSources: async () => [],
+      findManga: async (_source, query) => query === "other" ? [] : [{ id: 11, title: "Popular manga", coverUrl: null, inLibrary: false }],
+      addManga: () => pending,
+    }));
+    await workflow.loadPopular();
+    const adding = workflow.addToLibrary(workflow.items[0].id);
+    await workflow.search("other");
+    expect(workflow.items).toEqual([]);
+    release();
+    await adding;
+    expect(workflow.shelf.map((item) => item.title)).toEqual(["Popular manga"]);
+    await workflow.search("popular");
+    expect(workflow.items[0]).toMatchObject({ inLibrary: true, pickedHere: true, status: "added" });
+  });
+
   it("clears a failed-add error after retry succeeds", async () => {
     let failing = true;
     const workflow = createFirstRunDiscoveryWorkflow(dependencies({ addManga: async () => { if (failing) throw new Error("offline"); } }));

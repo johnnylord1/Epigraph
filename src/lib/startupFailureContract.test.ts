@@ -22,7 +22,8 @@ describe("startup failure screen", () => {
 
   it("leaves the error by itself only when the server answers, never through the cached library", () => {
     const snapshotBoot = block("async function bootFromLibrarySnapshot() {", "return true;");
-    expect(snapshotBoot).toMatch(/shellReady \|\| failed \|\|/);
+    expect(snapshotBoot).toMatch(/if \(!stillWaiting\(\) \|\|/);
+    expect(appSource).toMatch(/const stillWaiting = \(\) => [^\n]*!shellReady && !failed\b/);
 
     const probe = block("async function probe() {", "setTimeout(probe, serverProbeDelay(");
     expect(probe).toMatch(/failed = false;\s*\n\s*await finishStartupAfterProbe\(\);/);

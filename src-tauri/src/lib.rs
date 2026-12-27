@@ -25,6 +25,7 @@ pub mod syncd;
 mod syncd_desktop;
 mod syncd_replication;
 mod syncd_sidecar;
+mod untouched_install;
 mod v4_desktop_outbox;
 mod v4_desktop_sync;
 
@@ -6418,6 +6419,26 @@ fn read_first_run_state(
         .map_err(|error| error.to_string())
 }
 
+/// The built-in profiles this launch found with nothing on disk, for setup to open without waiting
+/// for the server. An attached server is not this computer's own, so nothing is known about it.
+#[tauri::command]
+fn take_untouched_profiles(app: tauri::AppHandle) -> Vec<&'static str> {
+    if app.state::<LaunchTarget>().0.attach_only_override.unwrap_or(false) {
+        return Vec::new();
+    }
+    app.state::<untouched_install::UntouchedInstall>().take()
+}
+
+fn capture_untouched_install() -> untouched_install::UntouchedInstall {
+    let main = local_server_profile_root(LocalServerProfile::Main);
+    let test = local_server_profile_root(LocalServerProfile::Test);
+    untouched_install::UntouchedInstall::capture(
+        &[("main", main), ("test", test)],
+        &[suwayomi_data_dir(), books_data_dir()],
+        compat::has_legacy_storage(),
+    )
+}
+
 #[tauri::command]
 fn write_first_run_state(
     contents: String,
@@ -9476,6 +9497,7 @@ pub fn run() {
     ensure_process_rustls_crypto_provider();
     ensure_webview2_gpu_acceleration();
     ensure_dev_webview2_debug_port();
+    let untouched_install = capture_untouched_install();
     let isolated_instance = has_isolated_launch_instance();
     let mut builder = tauri::Builder::default();
     if !isolated_instance {
@@ -9518,6 +9540,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(LaunchTarget(parse_launch_target()))
+        .manage(untouched_install)
         .manage(ServerState(Mutex::new(None)))
         .manage(RuntimeSupervisorState(Mutex::new(
             suwayomi_runtime::RuntimeStatus::default(),
@@ -9618,6 +9641,7 @@ pub fn run() {
             read_extension_compatibility_state,
             write_extension_compatibility_state,
             read_first_run_state,
+            take_untouched_profiles,
             write_first_run_state,
             read_book_library_state,
             write_book_library_state,

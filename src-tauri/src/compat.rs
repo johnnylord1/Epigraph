@@ -94,6 +94,11 @@ pub fn migrate_legacy_core_storage() {
     }
 }
 
+/// Whether data of the app's older name is still there to be carried over.
+pub fn has_legacy_storage() -> bool {
+    migration_pairs().iter().any(|(legacy, _)| legacy.exists())
+}
+
 fn migration_pairs() -> Vec<(PathBuf, PathBuf)> {
     let mut pairs = Vec::new();
     let roaming = std::env::var_os("APPDATA")

@@ -42,7 +42,9 @@
   import { FIRST_RUN_COMPLETED_EVENT, FIRST_RUN_REOPENED_EVENT, readFirstRunPathChosen, readFirstRunPending as readFirstRunMarker, readFirstRunReopenedByUser, writeCompletedFirstRunMarker } from "../../lib/firstRun";
   import { mirrorFirstRunMarker, restoreDurableFirstRunCompletion } from "../../lib/firstRunDurable";
   import FirstRun from "../firstRun/FirstRun.svelte";
-  import { announceServerWhenReady } from "../../lib/serverLifecycle";
+  import { announceServerWhenReady, SERVER_READY_EVENT } from "../../lib/serverLifecycle";
+  import { isUntouchedInstall } from "../../lib/untouchedInstall";
+  import { firstRunLaunch } from "../firstRun/firstRunLaunch.svelte";
   import { hasDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
   import { cubicIn } from "svelte/easing";
   import type { TransitionConfig } from "svelte/transition";
@@ -162,17 +164,21 @@
   // Setup pending at launch waits until the app is known to be empty: an app that already holds
   // works, sources or repositories opens as it is, and setup is marked done without showing it.
   let firstRunLaunchCheck = $state(firstRunPendingAtLaunch && !readFirstRunReopenedByUser());
+  // Setup plays its entrance once, so it also waits for the launch screen to start leaving.
+  const firstRunHeld = $derived(firstRunLaunchCheck || firstRunLaunch.covered);
   // The check could not reach the server: setup opens with a way to skip it, and the check goes
   // on in the background until the server answers. The notice joins only if that takes long.
   let firstRunServerUnavailable = $state(false);
   let firstRunServerNotice = $state(false);
+  // Setup opened over a new install while its server starts; nothing is wrong unless it stays silent.
+  let firstRunServerStarting = $state(false);
   // The server answered later with data while the user was already working through a setup path:
   // setup stays, but can be left.
   let firstRunSkippable = $state(false);
   // The shell that replaces a finished setup arrives as it does behind the splash.
   let firstRunShown = false;
   $effect(() => {
-    if (firstRunPending && !firstRunLaunchCheck) firstRunShown = true;
+    if (firstRunPending && !firstRunHeld) firstRunShown = true;
   });
   function arriveAfterFirstRun(node: HTMLElement) {
     if (!firstRunShown) return;
@@ -253,8 +259,16 @@
     const serverUrl = store.runtimeServerUrl;
     if (!profileId || !serverUrl) return;
     let cancelled = false;
-    const probe = probeInstallContent(profileId, serverUrl).catch(() => "unknown" as const);
     void (async () => {
+      // A new install is known to be empty from the disk, before its server ever answered.
+      if (await isUntouchedInstall(profileId, serverUrl)) {
+        if (cancelled) return;
+        firstRunServerStarting = true;
+        firstRunLaunchCheck = false;
+        return;
+      }
+      if (cancelled) return;
+      const probe = probeInstallContent(profileId, serverUrl).catch(() => "unknown" as const);
       if (await restoreDurableFirstRunCompletion({ profileId, serverUrl })) {
         if (cancelled) return;
         firstRunLaunchCheck = false;
@@ -272,6 +286,21 @@
       firstRunLaunchCheck = false;
     })();
     return () => { cancelled = true; };
+  });
+
+  $effect(() => {
+    if (!firstRunServerStarting || !firstRunPending) return;
+    const ready = () => { firstRunServerStarting = false; };
+    const timer = setTimeout(() => {
+      firstRunServerStarting = false;
+      firstRunServerUnavailable = true;
+      firstRunServerNotice = true;
+    }, FIRST_RUN_SERVER_NOTICE_MS);
+    window.addEventListener(SERVER_READY_EVENT, ready, { once: true });
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener(SERVER_READY_EVENT, ready);
+    };
   });
 
   // Keeps checking while the server is silent, through the app's own background server watch.
@@ -1076,7 +1105,7 @@
   {/if}
 {/snippet}
 
-{#if firstRunPending && firstRunLaunchCheck}
+{#if firstRunPending && firstRunHeld}
   <div class="first-run-layout" aria-busy="true"></div>
 {:else if firstRunPending}
   <div class="first-run-layout" out:handOver bind:this={firstRunElement}>

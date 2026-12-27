@@ -2,26 +2,59 @@
   import FirstRunRehearsal from "./FirstRunRehearsal.svelte";
   import { warmUpSyncdQr } from "../../lib/syncdQr";
   import { getBuiltinExactThemePropertyNames } from "../../lib/theme/provider";
+  import { onDestroy } from "svelte";
   import { setupCovers } from "./setupCovers";
+  import { firstRunLaunch } from "./firstRunLaunch.svelte";
 
   /* The graphics card builds a small program for each kind of effect (a gradient, a blur, a cover in a
      rounded clip) the first time it draws one, and nothing else is drawn meanwhile: 100 to 500 ms each.
-     On a new computer that froze every first-run step the first time it opened. This draws one sample
-     of each kind while the launch screen is up, so the steps find them ready; WebView2 keeps them on
-     disk afterwards. The samples are real drawings at an opacity nobody can see: at zero, or hidden,
+     On a new computer that froze every first-run step the first time it opened. This draws the welcome
+     and then one sample of each kind, so the steps find them ready; WebView2 keeps them on disk
+     afterwards. The launch screen covers the slow ones: it leaves once they are drawn, even if the
+     server is still starting. The quick ones go on while the welcome is on screen. The samples are real drawings at an opacity nobody can see: at zero, or hidden,
      they would not be drawn. Each sample leaves room around its shape and is large enough, because the
      card uses other programs for shapes that fill their layer and for small clips. A moving layer holds a
      letter because a layer of one flat color is drawn without its texture. */
   const cover = setupCovers.frieren.src;
   // The launch mark draws itself in 680 ms; after that little on that screen moves, so a pause hides there.
-  const START_MS = 1000;
+  const START_MS = 750;
+  /** The first samples, each a freeze of its own on a new computer; the launch screen waits for these. */
+  const SLOW_SAMPLES = 8;
+  const SLOW_PAUSE_MS = 16;
   const PAUSE_MS = 60;
   const LAST_STAYS_MS = 600;
+  /** The launch screen never waits longer than this for drawings, as on a card that draws nothing. */
+  const LONGEST_COVER_MS = 6000;
+  /** Nothing is drawn while a screen comes in: the welcome takes 1.9 s, a step far less. */
+  const WELCOME_ENTRANCE_MS = 2200;
+  const STEP_ENTRANCE_MS = 1200;
 
-  /** The rehearsal needs the launch screen in front; the samples may finish without it. */
-  let { launching }: { launching: boolean } = $props();
+  let started = $state(false);
+  let welcomeDrawn = $state(false);
   let done = $state(false);
+  let quietUntil = 0;
+  /* The rehearsal needs a screen where little moves; the samples may finish on any. */
+  let entering = $state(false);
+  const mayRehearse = $derived(firstRunLaunch.covered || (firstRunLaunch.welcome && !entering));
+
+  const startTimer = setTimeout(() => { started = true; }, START_MS);
+  const coverTimer = setTimeout(() => { firstRunLaunch.drawn = true; }, LONGEST_COVER_MS);
+  onDestroy(() => {
+    clearTimeout(startTimer);
+    clearTimeout(coverTimer);
+    firstRunLaunch.drawn = true;
+  });
+
+  $effect(() => {
+    if (firstRunLaunch.covered) return;
+    const entrance = firstRunLaunch.welcome ? WELCOME_ENTRANCE_MS : STEP_ENTRANCE_MS;
+    quietUntil = performance.now() + entrance;
+    entering = true;
+    const timer = setTimeout(() => { entering = false; }, entrance);
+    return () => clearTimeout(timer);
+  });
   let rehearsed = $state(false);
+  let libraryDrawn = $state(false);
 
   /** The first theme change reads every rule of the app's CSS once; the list is kept from then on. */
   function warmUpThemeChange() {
@@ -38,19 +71,31 @@
     const afterTwoFrames = (run: () => void) => {
       frame = requestAnimationFrame(() => { frame = requestAnimationFrame(run); });
     };
+    let drawn = 0;
     const revealNext = () => {
+      if (drawn >= SLOW_SAMPLES) firstRunLaunch.drawn = true;
+      const quiet = quietUntil - performance.now();
+      if (quiet > 0) {
+        timer = window.setTimeout(revealNext, quiet);
+        return;
+      }
       const sample = samples.shift();
       if (sample) sample.style.display = "block";
-      const wait = samples.length > 0 ? PAUSE_MS : LAST_STAYS_MS;
+      drawn += 1;
+      const wait = samples.length === 0 ? LAST_STAYS_MS : drawn < SLOW_SAMPLES ? SLOW_PAUSE_MS : PAUSE_MS;
       const then = sample ? revealNext : () => { done = true; };
       afterTwoFrames(() => { timer = window.setTimeout(then, sample ? wait : 0); });
     };
-    timer = window.setTimeout(revealNext, START_MS);
+    revealNext();
     return () => { window.clearTimeout(timer); cancelAnimationFrame(frame); };
   }
 </script>
 
-{#if !done}
+{#if !started}
+  <!-- The launch mark is drawing itself. -->
+{:else if firstRunLaunch.covered && !welcomeDrawn}
+  <FirstRunRehearsal part="welcome" onDone={() => { welcomeDrawn = true; }} />
+{:else if !done}
   <div class="warmup" aria-hidden="true" {@attach revealSamples}>
     <!-- Gradients, the slowest: theme previews, sync halo, backup files. -->
     <div class="layer"><i class="stops-4"></i></div>
@@ -85,9 +130,16 @@
     <div class="layer"><svg viewBox="0 0 100 100"><g class="glow"><g mask="url(#fr-warmup-mask)"><path d="M5 80 90 5" /></g></g></svg></div>
     <div class="layer"><i class="solid node"></i></div>
     <div class="layer"><b class="blurred"><i class="solid own-layer">a</i></b></div>
+    <!-- The ring of a waiting row: a border with one side of another color. Upright, as its own layer draws it. -->
+    <div class="layer"><i class="ring"></i></div>
   </div>
-{:else if launching && !rehearsed}
+{:else if mayRehearse && !rehearsed}
   <FirstRunRehearsal onDone={() => { rehearsed = true; void warmUpSyncdQr(); warmUpThemeChange(); }} />
+{:else if !entering && !firstRunLaunch.covered && !libraryDrawn}
+  <!-- On whichever step the person is reading by now. -->
+  {#await import("./FirstRunLibraryRehearsal.svelte") then { default: FirstRunLibraryRehearsal }}
+    <FirstRunLibraryRehearsal onDone={() => { libraryDrawn = true; }} />
+  {/await}
 {/if}
 
 <style>
@@ -141,4 +193,5 @@
   .glow { filter: drop-shadow(0 0 1.5px var(--ep-accent)); }
   .layer > .node { width: 60px; height: 60px; border-radius: 50%; box-shadow: var(--ep-shadow-cover), 0 0 60px -10px var(--ep-accent); }
   .blurred { filter: blur(2px); }
+  .layer > .ring { width: 14px; height: 14px; border: 2px solid var(--ep-track); border-top-color: var(--ep-accent); border-radius: 4px; }
 </style>

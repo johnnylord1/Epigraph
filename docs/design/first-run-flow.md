@@ -51,6 +51,13 @@ flowchart TD
     T --> D
 ```
 
+## O que roda enquanto a pessoa segue
+
+- Boas-vindas: abre pelo que está no disco, sem esperar o servidor.
+- Preparar: instalações em fila; Continuar, Voltar e as outras instalações seguem livres. Uma falha que chega depois da saída vira aviso.
+- Rastreadores: já busca os títulos populares das fontes instaladas.
+- Biblioteca: cada escolha é salva em fila; Concluir espera as que faltam e fica na etapa se alguma falhar.
+
 ## Regra de dependências de backup
 
 - Mihon/Tachiyomi: restauram biblioteca, categorias e progresso, mas exigem que o usuário informe novamente o repositório de quadrinhos.

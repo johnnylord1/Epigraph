@@ -8,20 +8,56 @@ import { store } from "../../store/state.svelte";
 
 afterEach(cleanup);
 
-it("blocks search and navigation while a novel is being saved", async () => {
+it("keeps every pick made while others are saved, and only leaving waits for them", async () => {
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
+  const onContinue = vi.fn();
   const workflow = createFirstRunDiscoveryWorkflow({
     loadMangaSources: async () => [], loadNovelSources: async () => [{ id: "novel", name: "Source" }],
     findManga: async () => [],
-    findNovels: async () => [{ id: "novel", path: "/novel", title: "Pending novel", coverUrl: null, inLibrary: false }],
+    findNovels: async () => ["First", "Second", "Third"].map((title) => ({ id: title, path: `/${title}`, title, coverUrl: null, inLibrary: false })),
     addManga: async () => {}, addNovel: () => pending,
   });
-  render(FirstRunDiscoverStep, { props: { workflow } });
-  await fireEvent.click(await screen.findByRole("button", { name: "Add Pending novel" }));
-  for (const name of ["Back", "Finish setup"]) expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
+  const { container } = render(FirstRunDiscoverStep, { props: { workflow, onContinue } });
+  await fireEvent.click(await screen.findByRole("button", { name: "Add First" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Add Second" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Add Third" }));
+  for (const name of ["Back", "Finish setup"]) expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(false);
+  await fireEvent.click(screen.getByRole("button", { name: "Finish setup" }));
+  expect(onContinue).not.toHaveBeenCalled();
   release();
+  await waitFor(() => expect(onContinue).toHaveBeenCalledOnce());
+  expect(container.querySelector(".counter-number")?.textContent).toBe("3");
+});
+
+it("stays on the step when a title could not be saved, instead of leaving without it", async () => {
+  let fail!: (cause: Error) => void;
+  const pending = new Promise<void>((_, reject) => { fail = reject; });
+  const onContinue = vi.fn();
+  const workflow = createFirstRunDiscoveryWorkflow({
+    loadMangaSources: async () => [{ id: "source", name: "Source" }], loadNovelSources: async () => [],
+    findManga: async () => [{ id: 1, title: "Lost", coverUrl: null, inLibrary: false }],
+    findNovels: async () => [], addManga: () => pending, addNovel: async () => {},
+  });
+  render(FirstRunDiscoverStep, { props: { workflow, onContinue } });
+  await fireEvent.click(await screen.findByRole("button", { name: "Add Lost" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Finish setup" }));
+  fail(new Error("offline"));
+  expect(await screen.findByRole("alert")).toBeTruthy();
   await waitFor(() => expect(screen.getByRole("button", { name: "Finish setup" }).hasAttribute("disabled")).toBe(false));
+  expect(onContinue).not.toHaveBeenCalled();
+});
+
+it("shows titles that were ready before the step opened, without asking for them again", async () => {
+  const findManga = vi.fn(async () => [{ id: 1, title: "Ready title", coverUrl: null, inLibrary: false }]);
+  const workflow = createFirstRunDiscoveryWorkflow({
+    loadMangaSources: async () => [{ id: "source", name: "Source" }], loadNovelSources: async () => [],
+    findManga, findNovels: async () => [], addManga: async () => {}, addNovel: async () => {},
+  });
+  await workflow.start();
+  render(FirstRunDiscoverStep, { props: { workflow } });
+  await waitFor(() => expect(screen.getByText("Ready title")).toBeTruthy());
+  expect(findManga).toHaveBeenCalledOnce();
 });
 
 it("resolves manga covers through the current server and refreshes a failed image", async () => {
@@ -68,7 +104,7 @@ it("uses the compact discovery surface and lets setup finish with or without a L
   await fireEvent.click(screen.getByRole("button", { name: "Add Search result" }));
 
   await waitFor(() => expect(addManga).toHaveBeenCalledOnce());
-  expect(onLibraryChange).toHaveBeenCalledWith(true);
+  await waitFor(() => expect(onLibraryChange).toHaveBeenCalledWith(true));
   expect(screen.getByRole("button", { name: "Finish setup" }).hasAttribute("disabled")).toBe(false);
   await fireEvent.click(screen.getByRole("button", { name: "Finish setup" }));
   expect(onContinue).toHaveBeenCalledOnce();

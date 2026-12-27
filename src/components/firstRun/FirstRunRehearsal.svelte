@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import type { FirstRunPath } from "../../lib/firstRun";
   import FirstRunEntryStage from "./FirstRunEntryStage.svelte";
   import { firstRunScale } from "./FirstRunShell.svelte";
   import FirstRunThemeStage from "./FirstRunThemeStage.svelte";
+  import FirstRunWelcomeArt from "./FirstRunWelcomeArt.svelte";
   import { enterScene, leaveScene } from "./sceneMotion";
   import { rehearseThemeReveal } from "../../lib/motion/themeReveal";
   import { BUILTIN_THEMES } from "../../lib/theme/contract";
@@ -11,10 +13,14 @@
 
   /* The two steps with the most effects, played once where nobody can see them while the launch screen
      is up: the graphics card then has met everything they draw before the first click. They are the
-     real steps, so what is rehearsed cannot drift from what is shown. */
-  let { onDone }: { onDone: () => void } = $props();
+     real steps, so what is rehearsed cannot drift from what is shown. The welcome is rehearsed on its
+     own, first: it is what the launch screen uncovers. */
+  let { part = "steps", onDone }: { part?: "welcome" | "steps"; onDone: () => void } = $props();
 
-  const ACTS: readonly { page: "theme" | "entry"; path: FirstRunPath; pick?: true; ms: number }[] = [
+  type Act = { page: "welcome" | "theme" | "entry"; path: FirstRunPath; pick?: true; ms: number };
+  // The last covers of the wall start showing after 360 ms.
+  const WELCOME: readonly Act[] = [{ page: "welcome", path: "fresh", ms: 450 }];
+  const STEPS: readonly Act[] = [
     { page: "theme", path: "fresh", ms: 700 },
     // Choosing a card draws its own effects as the old and the new one change places, then the circle.
     { page: "theme", path: "fresh", pick: true, ms: 700 },
@@ -23,6 +29,7 @@
     { page: "entry", path: "sync", ms: 1000 },
     { page: "entry", path: "backup", ms: 900 },
   ];
+  const ACTS = untrack(() => part === "welcome" ? WELCOME : STEPS);
   let act = $state(0);
   const current = $derived(ACTS[act]);
   const otherTheme = BUILTIN_THEMES.find((theme) => theme.id !== store.settings.theme)?.id;
@@ -61,7 +68,8 @@
       {#key current.page}
         <div class="page" data-page={current.page} out:leaveScene={{ direction: 1 }}>
           <div class="inner" use:enterScene>
-            {#if current.page === "theme"}<FirstRunThemeStage rehearsedPick={current.pick ? otherTheme : undefined} />{:else}<FirstRunEntryStage selected={current.path} />{/if}
+            {#if current.page === "welcome"}<FirstRunWelcomeArt />
+            {:else if current.page === "theme"}<FirstRunThemeStage rehearsedPick={current.pick ? otherTheme : undefined} />{:else}<FirstRunEntryStage selected={current.path} />{/if}
           </div>
         </div>
       {/key}
@@ -84,4 +92,7 @@
   /* A card that stops being the chosen one gains its filter as a layer of its own. */
   .page :global(.theme-slab) { will-change: filter; }
   .inner { min-height: 100%; display: flex; flex-direction: column; }
+  /* The welcome fills the window, behind its text. */
+  .page[data-page="welcome"] { padding: 0; }
+  .page[data-page="welcome"] .inner { position: absolute; inset: 0; isolation: isolate; overflow: hidden; }
 </style>

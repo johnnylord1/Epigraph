@@ -2,6 +2,7 @@ import { cleanup, render } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import FirstRunEffectWarmup from "./FirstRunEffectWarmup.svelte";
+import { firstRunLaunch } from "./firstRunLaunch.svelte";
 
 const warmup = () => document.querySelector(".warmup");
 const samples = () => Array.from(document.querySelectorAll<HTMLElement>(".warmup > .layer"));
@@ -12,14 +13,14 @@ describe("FirstRunEffectWarmup", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "performance", "Date"] });
   });
-  afterEach(() => { cleanup(); vi.useRealTimers(); });
+  afterEach(() => { cleanup(); vi.useRealTimers(); Object.assign(firstRunLaunch, { covered: false, drawn: false, welcome: false }); });
+  const covered = () => { Object.assign(firstRunLaunch, { covered: true, drawn: false, welcome: false }); return render(FirstRunEffectWarmup); };
 
   it("draws the samples one at a time, keeps them until the end, then removes them all", () => {
-    render(FirstRunEffectWarmup, { launching: false });
+    render(FirstRunEffectWarmup);
+    expect(warmup()).toBeNull();
+    for (let tick = 0; tick < 500 && drawn() === 0; tick += 1) pass(10);
     expect(warmup()?.getAttribute("aria-hidden")).toBe("true");
-    expect(drawn()).toBe(0);
-
-    pass(1000);
     const total = samples().length;
     let before = drawn();
     expect(before).toBe(1);
@@ -38,26 +39,26 @@ describe("FirstRunEffectWarmup", () => {
 
   it("waits for the frames of a busy graphics card before drawing the next sample", () => {
     const request = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
-    render(FirstRunEffectWarmup, { launching: false });
+    render(FirstRunEffectWarmup);
+    pass(10_000);
     pass(10_000);
     expect(drawn()).toBe(1);
     request.mockRestore();
   });
 
   it("stops when it is removed halfway", () => {
-    const { unmount } = render(FirstRunEffectWarmup, { launching: false });
-    pass(1100);
+    const { unmount } = render(FirstRunEffectWarmup);
+    for (let tick = 0; tick < 300; tick += 1) pass(10);
+    expect(drawn()).toBeGreaterThan(0);
     unmount();
     expect(warmup()).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it("rehearses the first steps behind the launch screen, out of reach, then leaves", () => {
-    render(FirstRunEffectWarmup, { launching: true });
-    pass(20_000);
-    flushSync();
+    covered();
     const pages = new Set<string | undefined>();
-    for (let tick = 0; tick < 100; tick += 1) {
+    for (let tick = 0; tick < 250; tick += 1) {
       const rehearsal = document.querySelector(".rehearsal");
       if (rehearsal) {
         expect(rehearsal.getAttribute("aria-hidden")).toBe("true");
@@ -66,15 +67,62 @@ describe("FirstRunEffectWarmup", () => {
       }
       pass(100);
     }
-    expect([...pages]).toEqual(["theme", "entry"]);
+    expect([...pages]).toEqual(["welcome", "theme", "entry"]);
     expect(document.querySelector(".rehearsal")).toBeNull();
   });
 
-  it("drops the rehearsal when the launch screen leaves", async () => {
-    const { rerender } = render(FirstRunEffectWarmup, { launching: true });
-    for (let tick = 0; tick < 400 && !document.querySelector(".rehearsal"); tick += 1) pass(50);
-    expect(document.querySelector(".rehearsal")).not.toBeNull();
-    await rerender({ launching: false });
-    expect(document.querySelector(".rehearsal")).toBeNull();
+  const rehearsing = () => document.querySelector<HTMLElement>(".rehearsal .page")?.dataset.page ?? null;
+  const passUntil = (done: () => boolean, ms = 10_000) => {
+    for (let spent = 0; spent < ms && !done(); spent += 50) pass(50);
+    expect(done()).toBe(true);
+  };
+
+  it("lets the launch screen leave once the slow effects are drawn, with the quick ones still to come", () => {
+    covered();
+    passUntil(() => firstRunLaunch.drawn);
+    expect(drawn()).toBeGreaterThanOrEqual(8);
+    expect(drawn()).toBeLessThan(samples().length);
+  });
+
+  it("does not hold the launch screen on a card that draws nothing", () => {
+    const request = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
+    covered();
+    pass(5900);
+    expect(firstRunLaunch.drawn).toBe(false);
+    pass(200);
+    expect(firstRunLaunch.drawn).toBe(true);
+    request.mockRestore();
+  });
+
+  it("draws nothing while the welcome comes in, then goes on behind it, and drops the rehearsal at the first step", () => {
+    covered();
+    passUntil(() => firstRunLaunch.drawn);
+    Object.assign(firstRunLaunch, { covered: false, welcome: true });
+    flushSync();
+    pass(50);
+    const before = drawn();
+    for (let spent = 0; spent < 2000; spent += 50) pass(50);
+    expect(drawn()).toBeLessThanOrEqual(before + 1);
+    passUntil(() => rehearsing() === "theme");
+    firstRunLaunch.welcome = false;
+    flushSync();
+    expect(rehearsing()).toBeNull();
+  });
+
+  it("draws the Library out of reach on a step that is already in, once, then leaves", async () => {
+    const library = () => document.querySelector(".library-rehearsal");
+    covered();
+    passUntil(() => firstRunLaunch.drawn);
+    firstRunLaunch.covered = false;
+    flushSync();
+    passUntil(() => drawn() === 0 && !warmup());
+    expect(rehearsing()).toBeNull();
+    await vi.dynamicImportSettled();
+    flushSync();
+    expect(library()?.getAttribute("aria-hidden")).toBe("true");
+    expect(library()?.hasAttribute("inert")).toBe(true);
+    passUntil(() => !library());
+    pass(5000);
+    expect(library()).toBeNull();
   });
 });

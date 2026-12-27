@@ -2820,7 +2820,7 @@
   "firstRun_shell_completeOnShelfOne": "Una obra te espera en tu estante.",
   "firstRun_shell_completeOnShelf": "{count} obras te esperan en tu estante.",
   "firstRun_sync_title": "Sincroniza con otro dispositivo",
-  "firstRun_sync_lede": "Une la biblioteca, el progreso y los ajustes con Epigraph en otro equipo o móvil de la misma red. Ambos conservan sus datos; gana el progreso más reciente. Para añadir dispositivos más adelante, usa Ajustes › Sincronización.",
+  "firstRun_sync_lede": "Une la biblioteca, el progreso y los ajustes con Epigraph en otro equipo o móvil de la misma red. Ambos conservan sus datos; gana el progreso más avanzado. Para añadir dispositivos más adelante, usa Ajustes › Sincronización.",
   "firstRun_sync_matchTitle": "¿Coinciden los códigos?",
   "firstRun_sync_phoneTitle": "Escanéalo con tu teléfono",
   "firstRun_sync_phoneLede": "En la app de Epigraph de tu teléfono, abre Ajustes › Epigraph Core › Scan desktop QR code.",

@@ -2820,7 +2820,7 @@
   "firstRun_shell_completeOnShelfOne": "本棚に1作品が追加されました。",
   "firstRun_shell_completeOnShelf": "本棚に{count}作品が追加されました。",
   "firstRun_sync_title": "別のデバイスと同期",
-  "firstRun_sync_lede": "同じネットワーク上の別のコンピューターやスマートフォンのEpigraphとライブラリ・進行状況・設定をまとめます。両方のデータが残り、より新しい進行状況が優先されます。後からデバイスを追加するには、設定 › 同期 を使います。",
+  "firstRun_sync_lede": "同じネットワーク上の別のコンピューターやスマートフォンのEpigraphとライブラリ・進行状況・設定をまとめます。両方のデータが残り、より先まで読んだ進行状況が優先されます。後からデバイスを追加するには、設定 › 同期 を使います。",
   "firstRun_sync_matchTitle": "コードは一致していますか?",
   "firstRun_sync_phoneTitle": "スマートフォンでスキャン",
   "firstRun_sync_phoneLede": "スマートフォンのEpigraphアプリで「設定」›「Epigraph Core」›「Scan desktop QR code」を開きます。",

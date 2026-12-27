@@ -68,6 +68,8 @@ export async function mockInvoke<T>(cmd: string, _args?: InvokeArgs): Promise<T>
         { time: "09:12:05", level: "INFO", message: "Library update finished" },
         { time: "09:12:06", level: "WARN", message: "Source answered slowly" },
       ] as unknown as T;
+    case "take_untouched_profiles":
+      return [] as unknown as T;
     case "get_platform_ui_scale":
       return 1 as unknown as T;
     case "is_gpu_acceleration_setting_supported":
