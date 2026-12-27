@@ -1,3 +1,4 @@
+import { rememberFor } from "./memory";
 import { normalizeToken } from "./normalization";
 import type {
   RecommendationCandidate,
@@ -15,14 +16,14 @@ export function recommendationTitleKey(title: string, contentType: Recommendatio
   return `${recommendationContentFamily(contentType)}:${normalizeToken(title)}`;
 }
 
-export function recommendationCandidateTitleKeys(candidate: RecommendationCandidate): string[] {
+export const recommendationCandidateTitleKeys = rememberFor((candidate: RecommendationCandidate): readonly string[] => {
   const titles = [candidate.title, ...(candidate.alternativeTitles ?? [])]
     .map((title) => recommendationTitleKey(title, candidate.contentType))
     .filter((key) => !key.endsWith(":"));
   return [...new Set(titles)];
-}
+});
 
-export function recommendationCandidateIdentityKeys(candidate: RecommendationCandidate): string[] {
+export const recommendationCandidateIdentityKeys = rememberFor((candidate: RecommendationCandidate): readonly string[] => {
   const providerKeys = candidate.providers
     .map((provider) => recommendationProviderRemoteKey(provider))
     .filter((key): key is string => Boolean(key));
@@ -33,7 +34,7 @@ export function recommendationCandidateIdentityKeys(candidate: RecommendationCan
     ...providerKeys,
     ...idKey,
   ])];
-}
+});
 
 export function recommendationTrackerRemoteKey(
   providerId: string | number | null | undefined,

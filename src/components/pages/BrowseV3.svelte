@@ -772,7 +772,7 @@
   let browseTab: BrowseTab = $state("featured");
   let activeContentType = $state<"manga" | "novels">("manga");
   let activeBrowseTab = $state<SearchTab>("keyword");
-  let searchRecommendationsReady = $state(false);
+  let searchBootDelayOver = $state(false);
   const SEARCH_RECOMMENDATIONS_BOOT_DELAY_MS = 450;
   let searchQuery = $state("");
   let browseSearchInput: HTMLInputElement | null = $state(null);
@@ -913,6 +913,11 @@
   // Country-of-origin format per tracker entry ("trackerId:remoteId"), from AniList.
   let searchComicOrigins: Map<string, ComicContentType> = $state(new Map());
   let searchTrackRecordsLoaded = $state(false);
+  // The feeds are asked for once the sources, trackers and records they build on are here, or after the
+  // boot delay when one of those is slow.
+  const searchRecommendationsReady = $derived(
+    searchBootDelayOver || (searchTrackRecordsLoaded && !loadingSources && !loadingTrackers),
+  );
   // AniList genres, titles and country per AniList tracker entry ("trackerId:remoteId").
   let searchAniListProfiles: Map<string, AniListMediaProfile> = $state(new Map());
   // Library works with no AniList entry, matched to AniList by title (manga id -> profile).
@@ -5115,7 +5120,7 @@
 
   onMount(() => {
     const recommendationsTimer = window.setTimeout(() => {
-      searchRecommendationsReady = true;
+      searchBootDelayOver = true;
     }, SEARCH_RECOMMENDATIONS_BOOT_DELAY_MS);
     const handleServerReady = () => {
       void refreshSetupState();

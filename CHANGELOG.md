@@ -25,6 +25,7 @@ All notable user-facing changes to Epigraph are documented here.
 - Comic chapters open almost at once. The chapter Continue reading leads to, and the one under the pointer in a work's list, are ready before you click, and so is the next chapter while you read the last pages. Opening a chapter again no longer asks the source for its pages if it was open in the last few minutes.
 - Continue reading on Home opens the chapter; it used to stop at the work's page.
 - Home, Browse and Settings open without a hitch the first time: saving a setting no longer restyles the whole window and redraws the stars, and Browse ranks its picks with much less work.
+- Browse shows its picks right after the first click instead of waiting half a second, and no longer hitches while the sources answer.
 - The comic server starts faster when it was not running, so the library is live sooner after opening the app. The first start after an update prepares the faster ones, and uses about 100 MB of disk for it.
 - Settings opens faster: it prepares only the page you are on instead of all of them, and its search gathers the settings one page at a time, so the field answers as soon as you click it. Shelf counts and recent books in the sidebar take less work on large book libraries.
 - Startup and page transitions no longer stutter on larger libraries: removed animated full-screen blur layers during launch and navigation, skipped redundant library snapshot re-renders on startup, and avoided permanently promoting off-hover card progress animations.
