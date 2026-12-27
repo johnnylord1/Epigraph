@@ -111,7 +111,7 @@
   import { BUILTIN_THEMES } from "../../lib/theme/contract";
   import { builtinThemeDescription, builtinThemeLabel } from "../../lib/theme/themeLabels";
   import {
-    countBooksForCategory,
+    countBooksByCategory,
     createBooksCategory,
     deleteBooksCategory,
     getBooksUpdateExcludedBookIds,
@@ -583,40 +583,6 @@
     ".settings-mini-row__label",
     ".settings-mini-row__hint",
   ].join(", ");
-  type PaneRenderPolicy = {
-    shell: "mounted";
-    subtree: "mounted" | "lazy";
-    continuity: string[];
-  };
-  const SETTINGS_PANE_RENDER_POLICY: Record<Tab, PaneRenderPolicy> = {
-    general: { shell: "mounted", subtree: "mounted", continuity: [] },
-    appearance: { shell: "mounted", subtree: "mounted", continuity: [] },
-    keybinds: { shell: "mounted", subtree: "mounted", continuity: [] },
-    reader: { shell: "mounted", subtree: "mounted", continuity: [] },
-    library: { shell: "mounted", subtree: "mounted", continuity: [] },
-    categories: { shell: "mounted", subtree: "mounted", continuity: [] },
-    content: { shell: "mounted", subtree: "mounted", continuity: [] },
-    tracking: {
-      shell: "mounted",
-      subtree: "lazy",
-      continuity: ["selection", "filters", "oauth state", "provider context"],
-    },
-    storage: {
-      shell: "mounted",
-      subtree: "lazy",
-      continuity: ["scroll", "selection", "filters", "expansion state", "toolbar context"],
-    },
-    performance: { shell: "mounted", subtree: "mounted", continuity: [] },
-    security: { shell: "mounted", subtree: "mounted", continuity: [] },
-    sync: { shell: "mounted", subtree: "lazy", continuity: ["pairing state", "device permissions", "replication details"] },
-    about: { shell: "mounted", subtree: "mounted", continuity: [] },
-    devtools: { shell: "mounted", subtree: "mounted", continuity: [] },
-  };
-  const LAZY_TAB_SUBTREES = new Set<Tab>(
-    (Object.entries(SETTINGS_PANE_RENDER_POLICY) as Array<[Tab, PaneRenderPolicy]>)
-      .filter(([, policy]) => policy.subtree === "lazy")
-      .map(([pane]) => pane),
-  );
   const INITIAL_PANE_SCROLL_TOP: Record<Tab, number> = {
     general: 0,
     appearance: 0,
@@ -632,22 +598,6 @@
     sync: 0,
     about: 0,
     devtools: 0,
-  };
-  const INITIAL_PANE_HYDRATION: Record<Tab, boolean> = {
-    general: true,
-    appearance: true,
-    keybinds: true,
-    reader: true,
-    library: true,
-    categories: true,
-    content: true,
-    tracking: false,
-    storage: false,
-    performance: true,
-    security: true,
-    sync: false,
-    about: true,
-    devtools: true,
   };
   function idleTimeoutLabel(value: number | null | undefined): string {
     const minutes = Number(value ?? 5);
@@ -745,7 +695,7 @@
     return custom?.name ?? "Nocturne";
   }
   // short card lines from the Appearance mockup; the long ones stay for first run
-  let tab = $state<Tab>("general");
+  let tab = $state<Tab>(untrack(() => firstRunPane ?? "general"));
   let activeGroup: SettingsGroupId = $state("app");
   let askBeforeLibraryRefresh = $state(true);
   $effect(() => {
@@ -755,7 +705,6 @@
   });
   $effect(() => {
     if (firstRunPane === "tracking") {
-      ensurePaneHydrated("tracking");
       tab = "tracking";
       activeGroup = "content";
     }
@@ -766,7 +715,8 @@
   let backupSectionEl: HTMLDivElement | undefined = $state();
   let backupSectionScrollKey = $state<string | null>(null);
   let paneScrollTop = $state<Record<Tab, number>>({ ...INITIAL_PANE_SCROLL_TOP });
-  let paneHydrated = $state<Record<Tab, boolean>>({ ...INITIAL_PANE_HYDRATION });
+  // Keep visited controls and their drafts alive, but skip every unseen pane on entry.
+  let visited = $state<Partial<Record<Tab, boolean>>>({});
   let settingsSearchQuery = $state("");
   let settingsNavQuery = $state("");
   let systemThemeChoice = $state(false);
@@ -803,7 +753,7 @@
   // Open the gallery on the theme in use, so a light or saved theme is not scrolled out of view.
   $effect(() => {
     const gallery = themeGalleryEl;
-    if (!gallery) return;
+    if (!gallery || tab !== "appearance") return;
     const frame = requestAnimationFrame(() => {
       const picked = gallery.querySelector<HTMLElement>(".settings-theme-select.is-selected");
       const card = picked?.closest<HTMLElement>(".settings-theme-choice") ?? picked;
@@ -861,10 +811,6 @@
     if (requestedTab === "sync-pair" || requestedTab === "sync-device") return "sync";
     return requestedTab as Tab;
   }
-  function ensurePaneHydrated(nextTab: Tab) {
-    if (!LAZY_TAB_SUBTREES.has(nextTab) || paneHydrated[nextTab]) return;
-    paneHydrated = { ...paneHydrated, [nextTab]: true };
-  }
   function rememberPaneScroll() {
     if (!contentBodyEl || (tab === "reader" && readerPage !== "main")) return;
     paneScrollTop = { ...paneScrollTop, [tab]: contentBodyEl.scrollTop };
@@ -882,7 +828,7 @@
     if (nextTab === tab) return;
     if (tab === "sync" && syncDialog !== null) closeSyncDialog();
     rememberPaneScroll();
-    ensurePaneHydrated(nextTab);
+    visited[tab] = true;
     if (nextTab === "library" && !catsLoading && !pendingComicUpdates.size &&
       (!updateComicCategories.length || updateComicCategories.some((category) => !category.mangas))) {
       void loadCategories(true);
@@ -893,7 +839,7 @@
     restorePaneScroll(nextTab);
   }
   function shouldRenderPane(nextTab: Tab) {
-    return !LAZY_TAB_SUBTREES.has(nextTab) || paneHydrated[nextTab];
+    return tab === nextTab || visited[nextTab];
   }
   $effect(() => { activeGroup = TAB_TO_GROUP[tab]; });
   $effect(() => {
@@ -964,27 +910,49 @@
   // the pages not opened yet are drawn hidden, and the reader's other tabs off screen for a moment.
   let finderEntries = $state.raw<FinderEntry[]>([]);
   const finderResults = $derived(settingsNavQuery.trim() ? findSettings(finderEntries, settingsNavQuery) : []);
+  let finderRun = 0;
+  onDestroy(() => { finderRun = -1; });
+  // Drawing every page at once held the window right as the person started typing. The pages' names are there at
+  // once, so a quick Enter still opens one, and their settings fill in one page per turn.
   async function indexSettings() {
-    for (const lazy of LAZY_TAB_SUBTREES) ensurePaneHydrated(lazy);
-    await tick();
-    const entries: FinderEntry[] = [];
-    for (const group of settingsNavGroups) {
-      for (const item of group.items) {
-        const section = item.id as Tab;
-        entries.push({
-          id: section, section, page: "", label: item.label, hint: item.description,
-          words: [...item.keywords, ...settingsSearchWords(section === "categories" ? "folders" : section, translate)],
-        });
-        if (section === "reader") entries.push(...readReaderRows());
-        else {
-          const pane = getSettingsPaneElement(section);
-          if (pane) entries.push(...readFinderRows(pane, section, item.label));
+    const run = ++finderRun;
+    const nextTurn = async () => {
+      await new Promise((resolve) => setTimeout(resolve));
+      return run === finderRun;
+    };
+    const pages = settingsNavGroups.flatMap((group) => group.items).map((item) => {
+      const section = item.id as Tab;
+      return [{
+        id: section, section, page: "", label: item.label, hint: item.description,
+        words: [...item.keywords, ...settingsSearchWords(section === "categories" ? "folders" : section, translate)],
+      }] as FinderEntry[];
+    });
+    // A second visit to the field keeps the full list until the new one is as long.
+    const publish = () => {
+      const entries = pages.flat();
+      if (entries.length >= finderEntries.length) finderEntries = entries;
+    };
+    publish();
+    if (!await nextTurn()) return;
+    for (const entries of pages) {
+      const section = entries[0].section as Tab;
+      if (section === "reader") {
+        for (const rows of readReaderRows()) {
+          entries.push(...rows);
+          if (!await nextTurn()) return;
         }
+      } else {
+        visited[section] = true;
+        await tick();
+        const pane = getSettingsPaneElement(section);
+        if (pane) entries.push(...readFinderRows(pane, section, entries[0].label));
+        if (!await nextTurn()) return;
       }
+      publish();
     }
-    finderEntries = entries;
+    finderEntries = pages.flat();
   }
-  function readReaderRows(): FinderEntry[] {
+  function* readReaderRows(): Generator<FinderEntry[]> {
     const tabs = [
       ["comics", "manga", translate("library.sections.comics")],
       ["novels", "novel", translate("ui.novels")],
@@ -997,15 +965,18 @@
       void unmount(component);
       return rows;
     };
-    const rows = tabs.flatMap(([reader, , name]) => read(reader, name, (target) =>
-      mount(ReaderSettings, { target, props: { reader, tts: readTtsPreferences(), openPage: () => {} } })));
-    const controls = translate("settings_readerPane_controls");
-    for (const [reader, kind] of tabs) {
-      for (const row of read(`controls:${reader}`, controls, (target) => mount(ReaderChromeSettings, { target, props: { kind } }))) {
-        if (!rows.some((known) => known.page === controls && known.label === row.label)) rows.push(row);
-      }
+    for (const [reader, , name] of tabs) {
+      yield read(reader, name, (target) =>
+        mount(ReaderSettings, { target, props: { reader, tts: readTtsPreferences(), openPage: () => {} } }));
     }
-    return rows;
+    const controls = translate("settings_readerPane_controls");
+    const known = new Set<string>();
+    for (const [reader, kind] of tabs) {
+      const rows = read(`controls:${reader}`, controls, (target) => mount(ReaderChromeSettings, { target, props: { kind } }))
+        .filter((row) => !known.has(row.label));
+      for (const row of rows) known.add(row.label);
+      yield rows;
+    }
   }
   async function openFinderResult(result: FinderResult) {
     openTab(result.section as Tab);
@@ -1105,7 +1076,7 @@
     flareInstanceChoice = null;
     backupError = null;
     backupSectionScrollKey = null;
-    paneHydrated = { ...INITIAL_PANE_HYDRATION };
+    visited = {};
     paneScrollTop = { ...INITIAL_PANE_SCROLL_TOP };
     addToast({
       kind: "success",
@@ -1140,7 +1111,6 @@
       settingsSearchAnnouncement = translate("settings.search.noMatch", { query: settingsSearchQuery });
       return;
     }
-    ensurePaneHydrated(targetTab);
     if (targetTab !== tab) openTab(targetTab);
     await tick();
     const hit = findSettingsSearchHit(targetTab, query);
@@ -3233,14 +3203,7 @@
     }
     return chips;
   });
-  const booksCategoryCounts = $derived(
-    Object.fromEntries(
-      sortedBooksCategories.map((category) => [
-        category.id,
-        countBooksForCategory(category.id, store.settings.booksCategoryAssignments),
-      ]),
-    ),
-  );
+  const booksCategoryCounts = $derived(countBooksByCategory(store.settings.booksCategoryAssignments));
   let refreshableNovels = $state<Awaited<ReturnType<typeof loadNovelLibraryState>>["entries"] | null>(null);
   $effect(() => {
     if (tab !== "library") return;
@@ -4655,6 +4618,7 @@
           hidden={tab !== "general"}
           aria-hidden={tab !== "general"}
         >
+          {#if shouldRenderPane("general")}
           <div class="settings-grid">
             <div class="settings-card" data-preview-anchor="startup">
               <p class="settings-card__title">{$_("settings.general.startup.title")}</p>
@@ -5132,6 +5096,7 @@
                 </div>
             </div>
           </div>
+          {/if}
         </section>
         <section
           class="settings-pane"
@@ -5140,6 +5105,7 @@
           hidden={tab !== "appearance"}
           aria-hidden={tab !== "appearance"}
         >
+          {#if shouldRenderPane("appearance")}
           <div class="settings-grid">
             <div class="settings-card settings-card--wide">
               <div class="settings-theme-gallery" aria-label={$_("settings_appearance_themeChoices")} onscroll={readThemeGalleryEnds} bind:this={themeGalleryEl}>
@@ -5344,6 +5310,7 @@
               </div>
             </div>
           </div>
+          {/if}
         </section>
         <section
           class="settings-pane"
@@ -5352,6 +5319,7 @@
           hidden={tab !== "reader"}
           aria-hidden={tab !== "reader"}
         >
+          {#if shouldRenderPane("reader")}
           {#if readerPage === "main" || readerPage === "controls"}
           <div class="settings-subtabs" role="tablist" aria-label={$_("settings_readerPane_tabs")}>
             <button type="button" role="tab" aria-selected={readerSubtab === "comics"} class="settings-subtab" class:is-active={readerSubtab === "comics"} onclick={() => { if (readerPage !== "controls") readerPage = "main"; readerSubtab = "comics"; }}>{$_("library_sections_comics")}</button>
@@ -5366,6 +5334,7 @@
           {:else}
             <ReaderSettings reader={readerSubtab} bind:tts={readerTts} openPage={openReaderPage} />
           {/if}
+          {/if}
         </section>
         <section
           class="settings-pane"
@@ -5374,6 +5343,7 @@
           hidden={tab !== "library"}
           aria-hidden={tab !== "library"}
         >
+          {#if shouldRenderPane("library")}
           <div class="settings-grid">
             <div class="settings-card" data-preview-anchor="library-display">
               <p class="settings-card__title">{$_("settings_inline_display")}</p>
@@ -5699,7 +5669,7 @@
               <h2 class="settings-card__title" id="settings-library-books-update">{$_("settings_library_books_to_update")}</h2>
               {#each sortedBooksCategories as category (category.id)}
                 {@const included = normalizeBooksCategoryUpdateRule(category.includeInUpdate) !== "EXCLUDE"}
-                {@const count = booksCategoryCounts[category.id] ?? 0}
+                {@const count = booksCategoryCounts.get(category.id) ?? 0}
                 <button class="settings-update-category" type="button" role="checkbox" aria-checked={included}
                   aria-label={category.name} onclick={() => toggleBooksFolderUpdates(category)}>
                   <span class="settings-update-category__check" aria-hidden="true">{#if included}<Check size={13} weight="bold" />{/if}</span>
@@ -5746,6 +5716,7 @@
               </div>
             </div>
           </div>
+          {/if}
         </section>
         <section
           class="settings-pane"
@@ -5754,6 +5725,7 @@
           hidden={tab !== "performance"}
           aria-hidden={tab !== "performance"}
         >
+          {#if shouldRenderPane("performance")}
           <div class="settings-grid">
             <div class="settings-card" data-preview-anchor="performance-mode">
               <p class="settings-card__title">{$_("settings.mode")}</p>
@@ -5865,6 +5837,7 @@
               </div>
             </div>
           </div>
+          {/if}
         </section>
         <section
           class="settings-pane"
@@ -5873,6 +5846,7 @@
           hidden={tab !== "keybinds"}
           aria-hidden={tab !== "keybinds"}
         >
+          {#if shouldRenderPane("keybinds")}
           <div class="settings-grid">
             <div class="settings-card settings-card--wide" data-preview-anchor="shortcuts">
               <p class="settings-card__title">{$_("settings_nav_app")}</p>
@@ -5933,6 +5907,7 @@
               </div>
             </div>
           </div>
+          {/if}
         </section>
         <section
           class="settings-pane"
@@ -6408,6 +6383,7 @@
           hidden={tab !== "categories"}
           aria-hidden={tab !== "categories"}
         >
+          {#if shouldRenderPane("categories")}
           <div class="settings-grid">
             <div class="settings-card settings-card--wide" data-preview-anchor="categories">
               <div class="settings-card__head">
@@ -6434,12 +6410,13 @@
               </div>
               <div class="settings-card__stack">
                 {#each sortedBooksCategories as bcat, i (bcat.id)}
-                  {@render catRow("books", bcat.id, bcat.name, i, booksCategoryCounts[bcat.id] ?? 0, (store.settings.defaultBooksCategoryId ?? null) === bcat.id, normalizeBooksCategoryUpdateRule(bcat.includeInUpdate) === "EXCLUDE", (store.settings.hiddenBooksCategoryIds ?? []).includes(bcat.id))}
+                  {@render catRow("books", bcat.id, bcat.name, i, booksCategoryCounts.get(bcat.id) ?? 0, (store.settings.defaultBooksCategoryId ?? null) === bcat.id, normalizeBooksCategoryUpdateRule(bcat.includeInUpdate) === "EXCLUDE", (store.settings.hiddenBooksCategoryIds ?? []).includes(bcat.id))}
                 {/each}
                 {@render catAddRow("books")}
               </div>
             </div>
           </div>
+          {/if}
         </section>
         <section
           class="settings-pane"
@@ -6739,6 +6716,7 @@
           hidden={tab !== "security"}
           aria-hidden={tab !== "security"}
         >
+          {#if shouldRenderPane("security")}
           <div class="settings-grid">
             {#if secError}
               <div class="settings-card settings-card--wide">
@@ -7049,6 +7027,7 @@
               </div>
             </div>
           </div>
+          {/if}
         </section>
         <section
           class="settings-pane"
@@ -7057,6 +7036,7 @@
           hidden={tab !== "content"}
           aria-hidden={tab !== "content"}
         >
+          {#if shouldRenderPane("content")}
           <div class="settings-grid">
             <div class="settings-card" data-preview-anchor="content-filters">
               <p class="settings-card__title">{$_("settings_inline_contentFilters")}</p>
@@ -7172,6 +7152,7 @@
               </div>
             </div>
           </div>
+          {/if}
         </section>
         <section
           class="settings-pane"
@@ -7180,6 +7161,7 @@
           hidden={tab !== "about"}
           aria-hidden={tab !== "about"}
         >
+          {#if shouldRenderPane("about")}
           <div class="settings-grid">
             <div class="settings-card">
               <p class="settings-card__title">{$_("settings_about_thisBuild")}</p>
@@ -7285,6 +7267,7 @@
               </button>
             </div>
           </div>
+          {/if}
         </section>
         <section
           class="settings-pane"
@@ -7293,6 +7276,7 @@
           hidden={tab !== "devtools"}
           aria-hidden={tab !== "devtools"}
         >
+          {#if shouldRenderPane("devtools")}
           <div class="settings-grid">
             <div class="settings-card" data-preview-anchor="devtools">
               <p class="settings-card__title">{$_("settings_inline_devTools")}</p>
@@ -7346,6 +7330,7 @@
               </div>
             </div>
           </div>
+          {/if}
         </section>
       </div>
       {#if firstRunPane === null && tab !== "appearance" && tab !== "storage" && tab !== "about" && !(tab === "reader" && readerPage !== "main")}

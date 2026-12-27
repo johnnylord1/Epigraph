@@ -703,8 +703,11 @@ describe("Settings", () => {
     expect(screen.getByRole("heading", { name: "Storage" })).toBeTruthy();
   });
 
-  test("keeps heavy storage and tracking subtrees lazy until their panes are visited", async () => {
-    renderSettings();
+  test("mounts only the current pane and keeps visited controls intact", async () => {
+    const { container } = renderSettings();
+    expect(container.querySelectorAll("[data-settings-pane][hidden] > *")).toHaveLength(0);
+    const general = container.querySelector('[data-settings-pane="general"] > *');
+    expect(general).toBeTruthy();
 
     expect(screen.queryByText("Usage")).toBeNull();
     expect(screen.queryByText("Connected services")).toBeNull();
@@ -718,6 +721,8 @@ describe("Settings", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Tracking" }));
     expect(screen.getByText("Connected services")).toBeTruthy();
+    expect(container.querySelector('[data-settings-pane="general"] > *')).toBe(general);
+    expect(container.querySelector(".settings-theme-gallery")).toBeNull();
   });
 
   test("renders tracker services and their actions when embedded in first-run setup", async () => {
@@ -727,6 +732,7 @@ describe("Settings", () => {
     expect(await screen.findByAltText("Hardcover")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Login" })).toBeTruthy();
     expect(container.querySelector<HTMLElement>('[data-settings-pane="tracking"]')?.hidden).toBe(false);
+    expect(container.querySelectorAll("[data-settings-pane][hidden] > *")).toHaveLength(0);
     expect(screen.queryByRole("navigation", { name: "Settings groups" })).toBeNull();
   });
 

@@ -15,7 +15,7 @@
   } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { normalizeCategories } from "../../lib/library/categories";
-  import { buildVisibleBooksCategories, countBooksForCategory } from "../../lib/library/domainCategories";
+  import { buildVisibleBooksCategories, countBooksByCategory } from "../../lib/library/domainCategories";
   import {
     closeLibraryRecent,
     libraryRecent,
@@ -26,6 +26,7 @@
   import { comicHasNewChapters, lastReadByManga } from "../../lib/library/comicFilters";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { extractedChapterNumber } from "../../lib/migration/chapterMapping";
+  import { recentBooks } from "../../lib/library/recentBooks";
   import { presentBook } from "../../lib/books/presentation";
   import { swapPage } from "../../lib/motion/motion";
   import { ANILIST_LOOKUP_TOAST_ID, createDownloadBatch, extensionUpdates, navProgress, NOVEL_LOOKUP_TOAST_ID } from "../../lib/ui/navActivity.svelte";
@@ -121,15 +122,15 @@
   );
 
   // Shelves follow the library's section: Books lists the book shelves, Comics the comic categories.
+  const shelfCounts = $derived(countBooksByCategory(store.settings.booksCategoryAssignments ?? {}));
   const shelves = $derived.by(() => {
     if (store.librarySection === "books") {
-      const assignments = store.settings.booksCategoryAssignments ?? {};
       const activeId = store.settings.booksLibraryUi?.activeCategoryId ?? null;
       // Like the comic shelves: categories hidden from Saved stay out of the sidebar.
       return buildVisibleBooksCategories(store.settings.booksCategories ?? [], null, store.settings.hiddenBooksCategoryIds ?? []).map((cat) => ({
         key: `book:${cat.id}`,
         name: cat.name,
-        count: countBooksForCategory(cat.id, assignments),
+        count: shelfCounts.get(cat.id) ?? 0,
         active: activeId === cat.id,
         open: () => openBookShelf(cat.id),
       }));
@@ -187,10 +188,7 @@
       if (items.length >= 6) break;
     }
 
-    const progressById = new Map(store.bookProgress.map((p) => [p.bookId, p] as const));
-    for (const book of store.books) {
-      const progress = progressById.get(book.id);
-      if (!progress || !progress.lastReadAt) continue;
+    for (const { book, progress } of recentBooks(store.books, store.bookProgress)) {
       const presented = presentBook(book, progress);
       items.push({
         key: `b:${book.id}`,

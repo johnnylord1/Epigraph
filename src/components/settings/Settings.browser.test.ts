@@ -706,6 +706,18 @@ describe("Settings (browser)", () => {
     expect(screen.getByRole("button", { name: "General" })).toBeTruthy();
   });
 
+  test("fills the finder with the settings of pages not opened yet, without leaving the current one", async () => {
+    renderSettings("general", 1280, true);
+    const search = screen.getByRole("combobox", { name: "Find a setting" });
+    search.focus();
+    await fireEvent.input(search, { target: { value: "theme" } });
+    await waitFor(() => {
+      const found = [...document.querySelectorAll(".settings-navigator__result")];
+      expect(found.length).toBeGreaterThan(1);
+    });
+    expect(document.querySelector("[data-settings-pane].is-active")?.getAttribute("data-settings-pane")).toBe("general");
+  });
+
   test("counts only library titles in each comics folder", async () => {
     // A Mihon backup keeps folder links for titles removed from the library; Suwayomi restores those links too.
     store.categories = [{

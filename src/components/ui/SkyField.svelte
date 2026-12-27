@@ -80,8 +80,9 @@
     /* Minimized or in the tray (the app sets this from the window, since WebView2 keeps the page
        visible): nobody sees the stars, so they hold and pick up where they stopped. */
     function sync() {
-      stop();
       const moving = !still() && !hidden();
+      if (moving && (timer !== undefined || frame)) return;
+      stop();
       canvas.dataset.moving = String(moving);
       if (moving) frame = requestAnimationFrame(tick);
       else draw();
@@ -105,9 +106,17 @@
     // Right after a theme change the computed color is still the old one; this fires on the new one.
     const recolor = () => { paint(); draw(); };
     canvas.addEventListener("transitionend", recolor);
-    // Themes, the out-of-sight flag and the motion setting all land on the root's attributes.
-    const attributes = new MutationObserver(() => { paint(); sync(); });
-    attributes.observe(root, { attributes: true });
+    // Only what the sky depends on: the root's other flags change with every click and pause.
+    const attributes = new MutationObserver((changes) => {
+      if (changes.some(({ attributeName }) => attributeName === "data-theme" ||
+        attributeName === "data-custom-theme" || attributeName === "style")) recolor();
+      sync();
+    });
+    attributes.observe(root, {
+      attributeFilter: [
+        "data-theme", "data-custom-theme", "style", "data-epigraph-out-of-sight", "data-epigraph-reduced-motion",
+      ],
+    });
     const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     media?.addEventListener("change", sync);
     document.addEventListener("visibilitychange", sync);

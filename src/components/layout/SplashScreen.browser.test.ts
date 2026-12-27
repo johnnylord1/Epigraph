@@ -6,9 +6,38 @@ import { render } from "@testing-library/svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { setAnimationPreference } from "../../lib/motion/motion";
 import SplashScreen from "./SplashScreen.svelte";
+import SkyField from "../ui/SkyField.svelte";
 
 describe("SplashScreen (browser)", () => {
   afterEach(() => setAnimationPreference(null));
+
+  test("keeps the sky twinkling while the app rests and holds it only out of sight", async () => {
+    const data = document.documentElement.dataset;
+    const flags = ["epigraphMotion", "epigraphBackground", "epigraphOutOfSight"] as const;
+    const previous = flags.map((key) => data[key]);
+    try {
+      setAnimationPreference(true);
+      data.epigraphOutOfSight = "false";
+      const { container } = render(SkyField);
+      const moving = () => container.querySelector("canvas")?.dataset.moving;
+      expect(moving()).toBe("true");
+      data.epigraphMotion = "idle";
+      data.epigraphBackground = "true";
+      await new Promise(requestAnimationFrame);
+      expect(moving()).toBe("true");
+      data.epigraphOutOfSight = "true";
+      await expect.poll(moving).toBe("false");
+      data.epigraphOutOfSight = "false";
+      await expect.poll(moving).toBe("true");
+      setAnimationPreference(false);
+      await expect.poll(moving).toBe("false");
+    } finally {
+      flags.forEach((key, index) => {
+        if (previous[index] === undefined) delete data[key];
+        else data[key] = previous[index];
+      });
+    }
+  });
 
   test("keeps the window controls at the screen edge and outside the dismiss action", async () => {
     await page.viewport(1280, 800);
