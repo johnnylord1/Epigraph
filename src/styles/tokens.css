@@ -2378,6 +2378,9 @@
   --ep-cal-2: color-mix(in oklch, oklch(0.80 0.105 293) 60%, transparent);
   --ep-cal-3: oklch(0.80 0.105 293);
   --ep-cover-ring: oklch(1 0 0 / 0.08);
+  /* Light on the first-run primary button; the second is for themes with white text on a deep accent. */
+  --ep-first-run-sheen: linear-gradient(to bottom, oklch(1 0 0 / 0.26), oklch(1 0 0 / 0.06));
+  --ep-first-run-sheen-light: linear-gradient(to bottom, oklch(1 0 0 / 0.12), transparent);
   --ep-fr-sky-a: oklch(0.45 0.16 292);
   --ep-fr-sky-b: oklch(0.36 0.12 262);
   --ep-fr-sky-c: oklch(0.38 0.12 335);

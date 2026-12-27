@@ -451,6 +451,11 @@
     slotsElement?.querySelectorAll<HTMLInputElement>("input")[Math.max(0, Math.min(PIN_LENGTH - 1, index))]?.focus();
   }
 
+  /** A slot holds one digit, so typing on a filled one has to replace it. */
+  function selectSlot(event: Event) {
+    (event.currentTarget as HTMLInputElement).select();
+  }
+
   function onSlotInput(index: number, event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     const value = input.value.replace(/\D/g, "");
@@ -519,6 +524,10 @@
     } finally {
       connecting = false;
     }
+    if (!pinError) return;
+    // The slots were off while it connected, which drops the focus: the next digit typed starts over.
+    await tick();
+    focusSlot(0);
   }
 
   function cancelApproval() {
@@ -671,6 +680,8 @@
               disabled={connecting}
               aria-label={$_("firstRun.sync.digit", { index: index + 1 })}
               oninput={(event) => onSlotInput(index, event)}
+              onfocus={selectSlot}
+              onclick={selectSlot}
               onkeydown={(event) => onSlotKeydown(index, event)}
             />
           {/each}

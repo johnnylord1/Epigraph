@@ -5,6 +5,7 @@ import { normalizeLogCount, normalizeRank, normalizeRecency, normalizeScore } fr
 import { comicOriginForRecords, comicTypeFromCountry, type ComicOriginsByTrackerEntry } from "./comicOrigin";
 import { aniListAlternativeTitles, withAniListGenres, type AniListMediaProfile } from "./anilistMedia";
 import { recommendationCandidateIdentityKeys } from "./identity";
+import { rememberWith } from "./memory";
 import type {
   RecommendationCandidate,
   RecommendationContentType,
@@ -47,19 +48,38 @@ export function mangaToTasteProfileSeed(
   manga: Manga,
   options: MangaLibrarySeedOptions = {},
 ): TasteProfileSeedItem {
-  const records = options.trackRecordsByMangaId?.get(manga.id) ?? [];
+  const records = options.trackRecordsByMangaId?.get(manga.id) ?? NO_RECORDS;
+  const tracked = records.length > 0;
+  return mangaSeed(
+    manga,
+    records,
+    options.aniListByMangaId?.get(manga.id),
+    tracked ? options.comicOrigins : undefined,
+    tracked ? options.trackerStatusNamesById : undefined,
+  );
+}
+
+const NO_RECORDS: TrackRecord[] = [];
+
+// A pass over a large library builds these for every work, and most passes only bring news about a few.
+const mangaSeed = rememberWith((
+  manga: Manga,
+  records: TrackRecord[],
+  aniList: AniListMediaProfile | undefined,
+  comicOrigins: ComicOriginsByTrackerEntry | undefined,
+  trackerStatusNamesById: Map<number, Map<number, string>> | undefined,
+): TasteProfileSeedItem => {
   const bestRecord = records
     .filter((record) => Number.isFinite(record.score) && record.score > 0)
     .sort((a, b) => b.score - a.score)[0];
   const statusRecord = bestRecord ?? records[0];
-  const aniList = options.aniListByMangaId?.get(manga.id);
 
   return {
     id: `manga:${manga.id}`,
     title: manga.title,
     // Many sources list no genres; AniList's fill the gap so the work still shapes the profile.
     tags: withAniListGenres(manga.genre, aniList),
-    contentType: comicOriginForRecords(records, options.comicOrigins)
+    contentType: comicOriginForRecords(records, comicOrigins)
       ?? comicTypeFromCountry(aniList?.country)
       ?? inferMangaContentType(manga),
     sourceId: manga.source?.id ?? null,
@@ -71,11 +91,11 @@ export function mangaToTasteProfileSeed(
     status: statusRecord
       ? trackRecordSeedStatus(
         statusRecord,
-        options.trackerStatusNamesById?.get(statusRecord.trackerId)?.get(statusRecord.status),
+        trackerStatusNamesById?.get(statusRecord.trackerId)?.get(statusRecord.status),
       )
       : "unknown",
   };
-}
+});
 
 export function novelToTasteProfileSeed(novel: PersistedNovelLibraryEntry): TasteProfileSeedItem {
   return {
@@ -111,8 +131,35 @@ export function mangaToRecommendationCandidate(
 ): RecommendationCandidate {
   const sourceId = String(options.sourceId ?? manga.source?.id ?? "source");
   const sourceName = options.sourceName ?? manga.source?.displayName ?? manga.source?.name ?? "Source";
-  const records = options.trackRecordsByMangaId?.get(manga.id) ?? [];
-  const aniList = options.aniListByMangaId?.get(manga.id);
+  const records = options.trackRecordsByMangaId?.get(manga.id) ?? NO_RECORDS;
+  const tracked = records.length > 0;
+  return mangaCandidate(
+    manga,
+    sourceId,
+    sourceName,
+    records,
+    options.aniListByMangaId?.get(manga.id),
+    tracked ? options.comicOrigins : undefined,
+    tracked ? options.trackerNameById : undefined,
+    tracked ? options.trackerIconById : undefined,
+    options.nowMs,
+    // How recent a record is fades over a year.
+    tracked ? Math.floor(Date.now() / 3_600_000) : 0,
+  );
+}
+
+const mangaCandidate = rememberWith((
+  manga: Manga,
+  sourceId: string,
+  sourceName: string,
+  records: TrackRecord[],
+  aniList: AniListMediaProfile | undefined,
+  comicOrigins: ComicOriginsByTrackerEntry | undefined,
+  trackerNameById: Map<number, string> | undefined,
+  trackerIconById: Map<number, string> | undefined,
+  nowMs: number | undefined,
+  _hour: number,
+): RecommendationCandidate => {
   const tags = withAniListGenres(manga.genre, aniList);
   const alternativeTitles = aniListAlternativeTitles(manga.title, aniList);
 
@@ -122,7 +169,7 @@ export function mangaToRecommendationCandidate(
     ...(alternativeTitles.length > 0 ? { alternativeTitles } : {}),
     coverUrl: manga.thumbnailUrl,
     tags,
-    contentType: comicOriginForRecords(records, options.comicOrigins)
+    contentType: comicOriginForRecords(records, comicOrigins)
       ?? comicTypeFromCountry(aniList?.country)
       ?? inferMangaContentType(manga),
     status: manga.status ?? null,
@@ -136,10 +183,10 @@ export function mangaToRecommendationCandidate(
         kind: "source",
         availability: normalizeScore(1, 1, 0.75),
       },
-      ...records.map((record) => trackRecordToProviderSignal(record, options)),
+      ...records.map((record) => trackRecordToProviderSignal(record, { trackerNameById, trackerIconById, nowMs })),
     ],
   };
-}
+});
 
 export function novelToRecommendationCandidate(novel: PersistedNovelLibraryEntry): RecommendationCandidate {
   const providerId = novel.source.sourceId ?? novel.source.pluginId ?? "novel-source";
@@ -284,8 +331,7 @@ export function mergeRecommendationCandidates(
   }> = [];
   const identityToRecord = new Map<string, number>();
 
-  for (const candidate of candidates) {
-    const incoming = cloneRecommendationCandidate(candidate);
+  for (const incoming of candidates) {
     const matchingRecords = new Set<number>();
     const incomingKeys = recommendationCandidateIdentityKeys(incoming);
     for (const key of incomingKeys) {
@@ -327,15 +373,6 @@ export function mergeRecommendationCandidates(
   }
 
   return records.filter((record) => record.active).map((record) => record.candidate);
-}
-
-function cloneRecommendationCandidate(candidate: RecommendationCandidate): RecommendationCandidate {
-  return {
-    ...candidate,
-    tags: [...candidate.tags],
-    alternativeTitles: candidate.alternativeTitles ? [...candidate.alternativeTitles] : undefined,
-    providers: [...candidate.providers],
-  };
 }
 
 function mergeCandidateValues(

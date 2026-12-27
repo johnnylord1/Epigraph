@@ -20,7 +20,7 @@
   import { acquireResolvedMediaUrl, preloadBlobUrls, resetImageCache, resolvedImage, warmResolvedMediaUrl } from "../../lib/imageCache";
   import { ENQUEUE_DOWNLOAD, ENQUEUE_CHAPTERS_DOWNLOAD, UPDATE_CHAPTERS_PROGRESS } from "../../lib/queries";
   import { requestProgressMirror } from "../../lib/syncdProgressMirror";
-  import { fetchSourceChapterPages } from "../../lib/manga/runtime";
+  import { prepareChapter, readChapterPages } from "../../lib/reader/chapterReadahead";
   import { toSuwayomiWebViewUrl } from "../../lib/suwayomiWebView";
   import { openChapterPage } from "../../lib/reader/chapterPage";
   import { classifySourceAccessError } from "../../lib/sourceAccess";
@@ -91,6 +91,8 @@
 
   const pageCache = new Map<number, string[]>();
   const inflight  = new Map<number, Promise<string[]>>();
+  /** Chapters whose pages failed or came back empty: their next load asks the source again. */
+  const askAgain  = new Set<number>();
   // Used by the first load only; every later load fetches its own page list.
   let handedOverPages = untrack(() => initialPages);
 
@@ -123,6 +125,7 @@
   function clearChapterPageCache(chapterId: number) {
     pageCache.delete(chapterId);
     inflight.delete(chapterId);
+    askAgain.add(chapterId);
   }
 
   function downloadedChapterInput(chapterId: number) {
@@ -152,7 +155,7 @@
       : Promise.resolve([] as string[]);
     return local.then((urls) => urls.length
       ? urls
-      : fetchSourceChapterPages({ chapterId }).then((d) => d.fetchChapterPages.pages.map(thumbUrl)));
+      : readChapterPages({ chapterId }, { fresh: askAgain.delete(chapterId) }).then((pages) => pages.map(thumbUrl)));
   }
 
   function fetchPages(chapterId: number, signal?: AbortSignal): Promise<string[]> {
@@ -1517,6 +1520,16 @@
     }
   });
 
+  // Turning past the last page opens the next chapter; the strip gets its own ready while it scrolls.
+  const nextToPrepare = $derived(
+    style !== "longstrip" && store.pageUrls.length > 0 && store.pageNumber / store.pageUrls.length >= 0.8
+      ? adjacent.next
+      : null,
+  );
+  $effect(() => {
+    if (nextToPrepare) prepareChapter(nextToPrepare);
+  });
+
   $effect(() => {
     const pageUrl = store.pageUrls[store.pageNumber - 1];
     const pageNumber = store.pageNumber;
@@ -2683,7 +2696,7 @@
     font-size: var(--component-reader-core-action-font-size);
     font-weight: var(--component-reader-core-action-font-weight);
     letter-spacing: var(--component-reader-core-action-letter-spacing);
-    cursor: default;
+    cursor: pointer;
     transition: var(--component-reader-core-action-transition);
   }
   .reader-error-btn:hover {
@@ -2766,7 +2779,7 @@
   .resume-banner.fading { animation: bannerOut var(--component-reader-core-resume-out-animation); }
   @keyframes bannerIn  { from { opacity: var(--component-reader-core-fade-hidden-opacity); transform: var(--component-reader-core-banner-in-from-transform); } to { opacity: var(--component-reader-core-fade-visible-opacity); transform: var(--component-reader-core-banner-in-to-transform); } }
   @keyframes bannerOut { from { opacity: var(--component-reader-core-fade-visible-opacity); transform: var(--component-reader-core-banner-out-from-transform); } to { opacity: var(--component-reader-core-fade-hidden-opacity); transform: var(--component-reader-core-banner-out-to-transform); } }
-  .resume-jump { font-family: var(--component-reader-core-action-font); font-size: var(--component-reader-core-action-font-size); font-weight: var(--component-reader-core-action-font-weight); letter-spacing: var(--component-reader-core-action-letter-spacing); color: var(--component-reader-core-action-fg); background: var(--component-reader-core-action-bg); border: var(--component-reader-core-action-border); border-radius: var(--component-reader-core-action-radius); padding: var(--component-reader-core-resume-jump-padding); cursor: default; transition: var(--component-reader-core-resume-jump-transition); }
+  .resume-jump { font-family: var(--component-reader-core-action-font); font-size: var(--component-reader-core-action-font-size); font-weight: var(--component-reader-core-action-font-weight); letter-spacing: var(--component-reader-core-action-letter-spacing); color: var(--component-reader-core-action-fg); background: var(--component-reader-core-action-bg); border: var(--component-reader-core-action-border); border-radius: var(--component-reader-core-action-radius); padding: var(--component-reader-core-resume-jump-padding); cursor: pointer; transition: var(--component-reader-core-resume-jump-transition); }
   .resume-jump:hover { background: var(--component-reader-core-action-hover-bg); border-color: var(--component-reader-core-action-hover-border); transform: var(--component-reader-core-action-hover-transform); }
 
   .dl-backdrop { position: fixed; inset: 0; z-index: var(--component-reader-core-download-z-index); display: flex; align-items: flex-start; justify-content: flex-end; padding: var(--component-reader-core-download-backdrop-padding); }
@@ -2814,7 +2827,7 @@
     color: var(--component-reader-core-download-option-fg);
     background: var(--component-reader-core-download-option-bg);
     border: var(--component-reader-core-download-option-border);
-    cursor: default;
+    cursor: pointer;
     text-align: left;
     transition: var(--component-reader-core-download-option-transition);
   }
@@ -2853,7 +2866,7 @@
     color: var(--component-reader-core-download-step-fg);
     background: transparent;
     border: none;
-    cursor: default;
+    cursor: pointer;
     line-height: 1;
     transition: color var(--t-fast), background var(--t-fast);
   }
@@ -3067,7 +3080,7 @@
     font-family: var(--ep-font-ui);
     font-size: 12px;
     font-weight: 500;
-    cursor: default;
+    cursor: pointer;
     transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
   }
 
@@ -3113,7 +3126,7 @@
     border: 0;
     border-radius: var(--component-reader-pill-radius);
     box-shadow: var(--ep-reader-dot-border);
-    cursor: default;
+    cursor: pointer;
   }
 
   .rp-bg-dot--black { background: var(--ep-reader-bg-black); }

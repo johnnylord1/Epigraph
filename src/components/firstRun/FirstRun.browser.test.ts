@@ -5,7 +5,7 @@ import { tick } from "svelte";
 import { createFirstRunState } from "../../lib/firstRun";
 import { DEFAULT_SETTINGS, store } from "../../store/state.svelte";
 import { applyAppLanguage, translate } from "../../lib/i18n/runtime";
-import { setAnimationPreference } from "../../lib/motion/motion";
+import { handOver, setAnimationPreference, startHandOver } from "../../lib/motion/motion";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null), convertFileSrc: (path: string) => path }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn(async () => {}), emitTo: vi.fn(async () => {}) }));
@@ -443,43 +443,126 @@ test("with motion on, leaving Welcome mounts the next step a frame later and foc
   }
 });
 
-test("the sky lights and stars hold still only while the window is out of sight", () => {
+test("with motion on, a step leaves in the click's frame without restyling its content, and the next one follows", async () => {
+  setAnimationPreference(true);
+  try {
+    const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
+    const steps = () => [...container.querySelectorAll<HTMLElement>(".first-run-page")].map((step) => step.dataset.page);
+    const leaving = container.querySelector<HTMLElement>("[data-page='theme']")!;
+    const chosen = leaving.querySelector(".theme-option.is-selected");
+    const next = screen.getByRole<HTMLButtonElement>("button", { name: "Continue" });
+    next.click();
+    await tick();
+    expect(steps()).toEqual(["theme"]);
+    expect(leaving.getAnimations().length).toBeGreaterThan(0);
+    // Inherited, so either one would restyle every element of the step in that frame.
+    expect(leaving.inert).toBe(false);
+    expect(getComputedStyle(next).pointerEvents).not.toBe("none");
+    // The step that leaves takes no more input all the same.
+    leaving.querySelector<HTMLButtonElement>(".theme-option:not(.is-selected)")!.click();
+    expect(leaving.querySelector(".theme-option.is-selected")).toBe(chosen);
+    await waitFor(() => expect(steps()).toContain("entry"));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+    if (leaving.isConnected) expect(leaving.inert).toBe(true);
+    await waitFor(() => expect(steps()).toEqual(["entry"]));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })));
+  } finally {
+    setAnimationPreference(null);
+  }
+});
+
+test("setup starts leaving before the shell exists, and its outro only waits for that exit", async () => {
+  setAnimationPreference(true);
+  const node = document.createElement("div");
+  document.body.append(node);
+  try {
+    expect(startHandOver(node)).toBe(true);
+    expect(node.getAnimations()).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const outro = handOver(node);
+    expect(outro.css).toBeUndefined();
+    expect(outro.duration).toBeGreaterThan(0);
+    expect(outro.duration).toBeLessThan(620);
+
+    const untouched = document.createElement("div");
+    expect(handOver(untouched).css).toBeTypeOf("function");
+    setAnimationPreference(false);
+    expect(startHandOver(untouched)).toBe(false);
+  } finally {
+    node.remove();
+    setAnimationPreference(null);
+  }
+});
+
+test("pressing a first-run button adds nothing to it, so its width and caret hold still", () => {
+  setAnimationPreference(true);
+  try {
+    render(FirstRun, { props: { initialState: { ...createFirstRunState(), welcomePending: true } } });
+    const start = screen.getByRole<HTMLButtonElement>("button", { name: "Get started" });
+    const width = start.offsetWidth;
+    start.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    expect(start.offsetWidth).toBe(width);
+    expect(start.lastElementChild?.tagName.toLowerCase()).toBe("svg");
+  } finally {
+    setAnimationPreference(null);
+  }
+});
+
+test("the sky lights and stars hold still only while the window is out of sight", async () => {
+  setAnimationPreference(true);
   const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), welcomePending: true } } });
-  const animated = [
-    ...container.querySelectorAll<HTMLElement>(".first-run-sky i"),
-    ...container.querySelectorAll<HTMLElement>(".ep-sky__dot, .ep-sky__spark"),
-  ];
-  expect(animated.length).toBeGreaterThan(3);
+  const animated = [...container.querySelectorAll<HTMLElement>(".first-run-sky i")];
+  expect(animated).toHaveLength(3);
+  const stars = container.querySelector<HTMLElement>(".ep-sky__stars")!;
   const playStates = () => new Set(animated.map((element) => getComputedStyle(element).animationPlayState));
   const root = document.documentElement;
-  // As App sets it with animations on; with them off the sky has no animation to hold.
-  root.dataset.epigraphReducedMotion = "false";
   try {
     // Blurred or idle but on screen: the sky keeps moving.
     root.dataset.epigraphOutOfSight = "false";
     expect(playStates()).toEqual(new Set(["running"]));
+    await expect.poll(() => stars.dataset.moving).toBe("true");
     // Minimized or in the tray.
     root.dataset.epigraphOutOfSight = "true";
     expect(playStates()).toEqual(new Set(["paused"]));
+    await expect.poll(() => stars.dataset.moving).toBe("false");
     delete root.dataset.epigraphOutOfSight;
     expect(playStates()).toEqual(new Set(["running"]));
   } finally {
     delete root.dataset.epigraphOutOfSight;
-    delete root.dataset.epigraphReducedMotion;
+    setAnimationPreference(null);
   }
 });
 
-test("a click during the theme reveal still reaches the theme under the pointer", async () => {
+test("a theme change answers on its card at once, opens over the page and lets the next click through", async () => {
   setAnimationPreference(true);
   try {
     const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
-    const [first, second] = [...container.querySelectorAll<HTMLButtonElement>(".theme-option[aria-pressed='false']")];
+    const rail = container.querySelector<HTMLElement>(".theme-row")!;
+    // Scrolled along the rail, so the copy has to be scrolled too.
+    const [first, second] = [...container.querySelectorAll<HTMLButtonElement>(".theme-option[aria-pressed='false']")].slice(8);
+    await Promise.all(first.getAnimations().map((animation) => animation.finished));
+    rail.scrollTo({ left: first.offsetLeft - 200, behavior: "instant" });
+    let settled = -1;
+    await waitFor(() => { const last = settled; settled = rail.scrollLeft; expect(settled).toBe(last); });
+    const before = store.settings.theme;
     await userEvent.click(first);
-    // While the reveal plays the browser hit-tests the root element, not the card under the pointer.
-    const rect = second.getBoundingClientRect();
-    await waitFor(() => expect(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)).toBe(document.documentElement));
-    await userEvent.click(second, { force: true });
-    await waitFor(() => expect(second.getAttribute("aria-pressed")).toBe("true"));
+    expect(first.getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(document.querySelector(".theme-reveal")).not.toBeNull());
+    const circle = document.querySelector<HTMLElement>(".theme-reveal")!;
+    expect(store.settings.theme).toBe(before);
+    expect(circle.dataset.theme).not.toBe(before);
+    // The copy sits exactly on the page, or the page would jump as the circle leaves.
+    const place = (element: Element) => { const { left, top, width } = element.getBoundingClientRect(); return [left, top, width].map(Math.round); };
+    expect(rail.scrollLeft).toBeGreaterThan(0);
+    expect(circle.querySelector(".theme-row")!.scrollLeft).toBe(rail.scrollLeft);
+    expect(place(circle.querySelector("h1")!)).toEqual(place(container.querySelector("h1")!));
+
+    await userEvent.click(second);
+    expect(second.getAttribute("aria-pressed")).toBe("true");
+    expect(first.getAttribute("aria-pressed")).toBe("false");
+    await waitFor(() => expect(document.querySelector(".theme-reveal")).toBeNull(), { timeout: 4000 });
+    expect(second.getAttribute("aria-pressed")).toBe("true");
+    expect(store.settings.theme).not.toBe(before);
   } finally {
     setAnimationPreference(null);
   }

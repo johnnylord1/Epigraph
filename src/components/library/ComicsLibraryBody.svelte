@@ -1361,7 +1361,7 @@
     background: transparent;
     color: var(--ep-ink-2);
     font: 500 13px/18px var(--ep-font-ui);
-    cursor: default;
+    cursor: pointer;
     transition: background-color var(--t-base);
   }
 

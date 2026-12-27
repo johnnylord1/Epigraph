@@ -1,3 +1,10 @@
+<script lang="ts" module>
+  /** How much the virtual 1360 x 850 window is scaled to fill the real one. */
+  export function firstRunScale(width: number, height: number): number {
+    return Math.min(1.6, Math.max(0.85, Math.min(width / 1360, height / 850)));
+  }
+</script>
+
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { createSubscriber } from "svelte/reactivity";
@@ -50,7 +57,7 @@
 
   let windowWidth = $state(typeof window === "undefined" ? 1360 : window.innerWidth);
   let windowHeight = $state(typeof window === "undefined" ? 850 : window.innerHeight);
-  const scale = $derived(Math.min(1.6, Math.max(0.85, Math.min(windowWidth / 1360, windowHeight / 850))));
+  const scale = $derived(firstRunScale(windowWidth, windowHeight));
 
   // The welcome is always drawn in Nocturne. When the app itself already wears plain Nocturne,
   // the shell's own data-theme adds nothing, and dropping it on "Get started" made the browser

@@ -5,7 +5,8 @@
   import { SvelteMap } from "svelte/reactivity";
   import { afterPaint, enterView, playRouteArrival, popIn, popOut, prefersReducedMotion } from "../../lib/motion/motion";
   import { ArrowClockwise, Books, CaretDown, CaretLeft, CaretRight, Check, Funnel, FunnelSimple, MagnifyingGlass, Plus, PuzzlePiece, Sparkle, Star, Target, WarningCircle, X } from "phosphor-svelte";
-  import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
+  import { gql } from "../../lib/client";
+  import { readLibraryWorks } from "../../lib/library/readLibrary";
   import { resumeLibraryAniListLookup } from "../../lib/recommendations/anilistLibraryLookup";
   import { libraryLookupsWaitForSync, requestLibraryAnalysis } from "../../lib/recommendations/libraryLookupGate.svelte";
   import { hasTasteSignal, preferenceWeight } from "../../lib/recommendations/tasteProfile";
@@ -20,7 +21,7 @@
   import { isRecommendationMetadataTag, recommendationTagTokens } from "../../lib/recommendations/metadata";
   import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
-  import { GET_SOURCES, GET_TRACKERS, SEARCH_TRACKER, GET_LIBRARY, GET_ALL_TRACKER_RECORDS, GET_CHAPTERS, UPDATE_MANGA } from "../../lib/queries";
+  import { GET_SOURCES, GET_TRACKERS, SEARCH_TRACKER, GET_ALL_TRACKER_RECORDS, GET_CHAPTERS, UPDATE_MANGA } from "../../lib/queries";
   import { fetchSourceMangaSearchWithFallback } from "../../lib/manga/sourceSearch";
   import { fetchSourceFilters, searchSourceManga, type SourceFilter, type SourceFilterChange } from "../../lib/manga/runtime";
   import { setNavigationPresence, setSearchingPresence } from "../../lib/discord";
@@ -107,6 +108,7 @@
     type RecommendationProviderSignal,
     type TasteProfileSeedItem,
   } from "../../lib/recommendations";
+  import { createLanding } from "../../lib/recommendations/landing";
   import hardcoverLogo from "../../assets/service-icons/hardcover.png";
 
   // Sources is a desktop page even though it shares the Browse keep-alive shell.
@@ -772,8 +774,10 @@
   let browseTab: BrowseTab = $state("featured");
   let activeContentType = $state<"manga" | "novels">("manga");
   let activeBrowseTab = $state<SearchTab>("keyword");
-  let searchRecommendationsReady = $state(false);
+  let searchBootDelayOver = $state(false);
   const SEARCH_RECOMMENDATIONS_BOOT_DELAY_MS = 450;
+  // Many sources and trackers answer within moments of each other; ranking for each one held the screen.
+  const feedsLandTogether = createLanding(50);
   let searchQuery = $state("");
   let browseSearchInput: HTMLInputElement | null = $state(null);
   // Search searches every source; Sources filters its extension list by kind. Discover has no local search.
@@ -803,7 +807,7 @@
   let discoverShowScores = $state(true);
   let discoverScroller: HTMLElement | null = $state(null);
   let consumedGenreHint = $state("");
-  let setupState: SetupState | null = $state(null);
+  let setupState = $state<SetupState | null>(null);
   let setupLoading = $state(true);
   let discoverLoading = $state(false);
   let discoverLoadedKey = $state("");
@@ -913,6 +917,11 @@
   // Country-of-origin format per tracker entry ("trackerId:remoteId"), from AniList.
   let searchComicOrigins: Map<string, ComicContentType> = $state(new Map());
   let searchTrackRecordsLoaded = $state(false);
+  // The feeds are asked for once the sources, trackers and records they build on are here, or after the
+  // boot delay when one of those is slow.
+  const searchRecommendationsReady = $derived(
+    searchBootDelayOver || (searchTrackRecordsLoaded && !loadingSources && !loadingTrackers),
+  );
   // AniList genres, titles and country per AniList tracker entry ("trackerId:remoteId").
   let searchAniListProfiles: Map<string, AniListMediaProfile> = $state(new Map());
   // Library works with no AniList entry, matched to AniList by title (manga id -> profile).
@@ -1618,12 +1627,7 @@
     try {
       const nodes = await cache.get(
         CACHE_KEYS.LIBRARY,
-        () => gql<{ mangas?: { nodes?: Manga[] } }>(
-          GET_LIBRARY,
-          undefined,
-          undefined,
-          LIBRARY_GQL_TIMEOUT_MS,
-        ).then((data) => data.mangas?.nodes ?? []),
+        () => readLibraryWorks(),
         DEFAULT_TTL_MS,
         CACHE_GROUPS.LIBRARY,
       );
@@ -1884,6 +1888,9 @@
   });
 
   /** Why no installed source can be browsed: the catalogue is not empty, a filter hides it or nothing is installed. */
+  /* The setup state is the comics server's: novel sources run without it, so Books never waits on it. */
+  const comicsSetup = $derived(activeContentType === "manga" && setupState && setupState.kind !== "ready" ? setupState : null);
+
   const sourceGap = $derived.by<"adult" | "language" | "novels" | null>(() => {
     if (loadingSources) return null;
     if (activeContentType === "novels") return allNovelSources.some((source) => source.enabled) ? null : "novels";
@@ -1911,7 +1918,7 @@
   }
 
   async function kwDoSearch(q: string) {
-    if (setupState?.kind && setupState.kind !== "ready") return;
+    if (comicsSetup) return;
     const trimmed = q.trim();
     if (!trimmed) return;
     if (activeContentType === "novels") {
@@ -3093,6 +3100,12 @@
     implicitWeight: 1,
   })));
 
+  // The same list while it is unchanged: saving any other setting must not rank everything again.
+  const NO_BLOCKED_TAGS: string[] = [];
+  const searchBlockedTags = $derived(store.settings.filterBlockedTags
+    ? store.settings.nsfwFilteredTags ?? NO_BLOCKED_TAGS
+    : NO_BLOCKED_TAGS);
+
   const searchRecommendationResult = $derived.by(() => {
     if (activeContentType === "novels") {
       return buildSearchRecommendations({
@@ -3109,7 +3122,7 @@
         knownTitleKeys: searchKnownTitleKeys,
         knownProviderKeys: searchKnownProviderKeys,
         includeNsfw: includeNsfwSources,
-        blockedTags: store.settings.filterBlockedTags ? store.settings.nsfwFilteredTags ?? [] : [],
+        blockedTags: searchBlockedTags,
         limitPerSection: SEARCH_RECOMMENDATION_MAX_LIMIT,
       });
     }
@@ -3141,7 +3154,7 @@
       knownTitleKeys: searchKnownTitleKeys,
       knownProviderKeys: searchKnownProviderKeys,
       includeNsfw: includeNsfwSources,
-      blockedTags: store.settings.filterBlockedTags ? store.settings.nsfwFilteredTags ?? [] : [],
+      blockedTags: searchBlockedTags,
       limitPerSection: SEARCH_RECOMMENDATION_MAX_LIMIT,
     });
   });
@@ -3637,8 +3650,8 @@
   });
 
   const searchHeroStatusText = $derived.by(() => {
-    if (setupState?.kind && setupState.kind !== "ready") {
-      return setupState.kind === "server_offline"
+    if (comicsSetup) {
+      return comicsSetup.kind === "server_offline"
         ? $_("browse.search.suwayomiOffline")
         : $_("browse.search.finishSetup");
     }
@@ -3658,8 +3671,8 @@
   });
 
   const searchEmptyStateMessage = $derived.by(() => {
-    if (setupState?.kind && setupState.kind !== "ready") {
-      return setupState.kind === "server_offline"
+    if (comicsSetup) {
+      return comicsSetup.kind === "server_offline"
         ? $_("browse.search.suwayomiOffline")
         : $_("browse.search.finishSetup");
     }
@@ -5109,7 +5122,7 @@
 
   onMount(() => {
     const recommendationsTimer = window.setTimeout(() => {
-      searchRecommendationsReady = true;
+      searchBootDelayOver = true;
     }, SEARCH_RECOMMENDATIONS_BOOT_DELAY_MS);
     const handleServerReady = () => {
       void refreshSetupState();
@@ -5354,6 +5367,7 @@
             entry,
           );
           if (popular.length > 0) {
+            await feedsLandTogether();
             publishPartial(popular);
             return popular;
           }
@@ -5374,6 +5388,7 @@
             entry,
           );
           if (visible.length > 0) {
+            await feedsLandTogether();
             publishPartial(visible);
             return visible;
           }
@@ -5404,6 +5419,7 @@
           entry,
         );
       }));
+      await feedsLandTogether();
       if (searchSourceSeedKey !== key || ctrl.signal.aborted) return;
       const latestIncoming = latestSettled.flatMap((result) => result.status === "fulfilled" ? result.value : []);
       const nextFreshResults = capMangaRecommendationSeeds(balanceMangaBySource(dedupeMangaByTitle(
@@ -5673,6 +5689,7 @@
           const popular = await fetchNovelRecommendationSourcePage(entry, 1, scopeInput, fallbackTerms);
           if (ctrl.signal.aborted) return [] as NovelSourceSearchResult[];
           if (popular.length > 0) {
+            await feedsLandTogether();
             publishPartial(popular);
             return popular;
           }
@@ -7011,6 +7028,7 @@
           collected.push(...await fetchTrackerScoreByTitle(tracker, title, ctrl.signal));
         }
       }
+      await feedsLandTogether();
       if (ctrl.signal.aborted || searchTrackerScoreKey !== key) return;
       searchTrackerScoreResults = mergeTrackerScoreResults(collected);
     } finally {
@@ -7044,6 +7062,7 @@
     }
 
     if (collected.length === 0) return false;
+    await feedsLandTogether();
     searchTrackerScoreResults = mergeTrackerScoreResults(collected);
     return true;
   }
@@ -7442,6 +7461,7 @@
         // A source whose filtered search fails (one behind a browser challenge) is not asked again.
         if (result.status === "rejected") wave[index]!.done = true;
       });
+      await feedsLandTogether();
       if (signal.aborted || searchGenreSourceKey !== key) return added;
       added += addSearchGenreSourceResults(settled.flatMap((result) => result.status === "fulfilled" ? result.value : []));
     }
@@ -7597,6 +7617,7 @@
         const matches = await Promise.all(wave.map((entry) =>
           findSearchTrackerWorkInSources(entry.item, entry.sources, feed, ctrl.signal),
         ));
+        await feedsLandTogether();
         if (ctrl.signal.aborted || feed.key !== searchGenreSourceKey) return added;
         const found = wave.flatMap((entry, index) => {
           const manga = matches[index];
@@ -7687,6 +7708,7 @@
         failed = true;
         break;
       }
+      await feedsLandTogether();
       if (ctrl.signal.aborted || searchTrackerExploreKey !== key) return;
       searchTrackerExploreResults = capProviderResults(dedupeTrackSearches(results));
     }
@@ -7797,6 +7819,7 @@
         collected.push(...fresh);
         if (results.length < TRACKER_CATALOG_PAGE_SIZE) break;
       }
+      await feedsLandTogether();
       if (ctrl.signal.aborted || searchTrackerTasteKey !== key) return;
       searchTrackerTasteResults = capProviderResults(dedupeTrackSearches(collected));
     }
@@ -7839,6 +7862,7 @@
       let collected: TrackSearch[] = [];
       await Promise.all(requests.map(async (request) => {
         const results = await request;
+        await feedsLandTogether();
         if (searchTrackerTrendingKey !== key || results.length === 0) return;
         collected = [...collected, ...results];
         searchTrackerTrendingResults = capProviderResults(dedupeTrackSearches(collected));
@@ -9060,9 +9084,9 @@
           {:else if searchEmptyStateMessage && sourceGap}
             {@render sourceGapState()}
           {:else if searchEmptyStateMessage}
-            {#if setupState && setupState.kind !== "ready"}
+            {#if comicsSetup}
               <SetupStatusCard
-                state={setupState}
+                state={comicsSetup}
                 surface="search"
                 onAddManually={openRepoManagerFlow}
                 onOpenExtensions={() => selectBrowseTab("source")}
@@ -9719,11 +9743,11 @@
             {@render discoverMangaTile(m, !discoverFocusedSource)}
           {/each}
         </div>
-      {:else if activeContentType === "manga" && setupState && setupState.kind !== "ready"}
+      {:else if comicsSetup}
         <!-- An empty grid while the server is away is not "nothing found": say what Search says. -->
         <div class="dstate">
           <SetupStatusCard
-            state={setupState}
+            state={comicsSetup}
             surface="search"
             onAddManually={openRepoManagerFlow}
             onOpenExtensions={() => selectBrowseTab("source")}
@@ -9935,7 +9959,7 @@
   }
   .browseHeaderTab:hover,
   .browseHeaderTab.is-active { color: var(--ep-ink-1); }
-  .browseHeaderTab.is-active::after {
+  .browseHeaderTab::after {
     position: absolute;
     right: 0;
     bottom: 0;
@@ -9943,6 +9967,14 @@
     height: 2px;
     background: var(--ep-accent);
     content: "";
+    transform: scaleX(0);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 155ms var(--ep-ease-out), opacity 120ms var(--ep-ease-out);
+  }
+  .browseHeaderTab.is-active::after {
+    transform: scaleX(1);
+    opacity: 1;
   }
   /* The window's search, one size down (Sidebar .ep-side__search): the same hairline, glyph and inks. */
   .browseHeaderSearch {
@@ -10177,9 +10209,6 @@
     color: var(--component-browse-searchrailcontrols-color-2);
     background: var(--component-browse-searchrailcontrols-background);
     transform: var(--component-browse-searchrailcontrols-transform);
-  }
-  .searchRailControls button:active {
-    transform: translateY(0);
   }
   .searchRecommendationRow {
     display: flex;
@@ -10828,7 +10857,7 @@
     padding: 0;
     color: var(--ep-ink-2);
     font: 500 13px/18px var(--ep-font-ui);
-    cursor: default;
+    cursor: pointer;
   }
   .searchPickFilters button:hover,
   .searchPickFilters button[aria-pressed="true"] { color: var(--ep-ink-1); }
@@ -10951,7 +10980,7 @@
     color: var(--ep-ink-1);
     font: inherit;
     text-align: left;
-    cursor: default;
+    cursor: pointer;
   }
   .searchRankRow:hover .searchRankTitle { color: var(--ep-accent); }
   .searchRankNumber {
@@ -11161,7 +11190,7 @@
     color: var(--ep-ink-1);
     font: inherit;
     text-align: left;
-    cursor: default;
+    cursor: pointer;
     transition: color var(--t-fast);
   }
   .tasteGenre:hover { color: var(--ep-accent); }
@@ -11239,7 +11268,7 @@
     background: none;
     color: var(--ep-accent);
     font: 500 13px/18px var(--ep-font-ui);
-    cursor: default;
+    cursor: pointer;
   }
   .tasteLink:focus:not(:focus-visible) { outline: none; }
   .tasteLink:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; }
@@ -11274,7 +11303,7 @@
     color: var(--ep-ink-2);
     font: 500 13px/18px var(--ep-font-ui);
     white-space: nowrap;
-    cursor: default;
+    cursor: pointer;
   }
   /* The glyph centres on the label; the label's baseline stays the line's, so the link sits like plain text. */
   .tasteNeedLink :global(svg) { align-self: center; }
@@ -11294,7 +11323,7 @@
     background: none;
     color: var(--ep-ink-2);
     font: 500 13px/18px var(--ep-font-ui);
-    cursor: default;
+    cursor: pointer;
   }
   .tasteSeed:hover { color: var(--ep-ink-1); }
   .tasteSeed.is-on { color: var(--ep-ink-1); }
@@ -11412,7 +11441,7 @@
     color: inherit;
     font: inherit;
     text-align: left;
-    cursor: default;
+    cursor: pointer;
   }
   .so { position: relative; display: inline-flex; min-width: 0; margin: 0 auto 0 -4px; }
   .sortlbl {
@@ -11859,7 +11888,6 @@
   .kwCard:hover .kwAdd,
   .kwCard:focus-within .kwAdd { opacity: 1; }
   .kwAdd:hover:not(:disabled) { color: var(--ep-accent); }
-  .kwAdd:active:not(:disabled) { transform: scale(0.88); }
   .kwAdd:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 0; }
   .kwAdd:disabled { cursor: default; }
   /* library.html .pop .in .add, bare: a work in the library keeps a mint check in Add's exact place, shown at all

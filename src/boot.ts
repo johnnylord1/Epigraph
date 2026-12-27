@@ -2,11 +2,14 @@ import { mount } from "svelte";
 import App from "./App.svelte";
 import "./styles/global.css";
 import { isDetachedReaderWindow } from "./lib/reader/detachedChannel";
+import { pressFeedback } from "./lib/motion/press";
 import { applyAppLanguage, messagesReady } from "./lib/i18n/runtime";
 import { store } from "./store/state.svelte";
 
 const target = document.getElementById("app")!;
 const LANGUAGE_WAIT_MS = 1500;
+
+pressFeedback();
 
 // The first frame uses the saved language; a catalog that is slow to arrive must not keep the window blank.
 function savedLanguageReady() {

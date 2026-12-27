@@ -5,11 +5,12 @@
   import { formatRelativeTime } from "../../lib/i18n/format";
   import { dateFormatter, numberFormatter } from "../../lib/i18n/intlCache";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
+  import { readLibraryWorks } from "../../lib/library/readLibrary";
   import {
     GET_CATEGORIES_SUMMARY,
+    GET_CHAPTERS,
     GET_DOWNLOAD_STATUS,
     GET_EXTENSIONS,
-    GET_LIBRARY,
     GET_LIBRARY_TRACKING_SUMMARY,
     GET_SOURCES,
     GET_TRACKERS,
@@ -24,9 +25,11 @@
   } from "../../lib/library/completion";
   import { comicSourceName } from "../../lib/library/comicFilters";
   import { chapterLabel } from "../../lib/library/chapterLabel";
-  import { resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
+  import { resumeChapterInReadingOrder, resumeElsewhere } from "../../lib/library/resumeChapter";
+  import { prepareResumeSoon } from "../../lib/reader/chapterReadahead";
   import { isCompletedCategory, keepKnownCategoryMembers, normalizeCategories } from "../../lib/library/categories";
   import { dedupeSources, preferredSourceLanguage, shouldHideSource } from "../../lib/util";
+  import { sameData } from "../../lib/sameData";
   import { presentBook } from "../../lib/books/presentation";
   import { isBookFinished, isBookInProgress } from "../../lib/books/progress";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
@@ -36,6 +39,8 @@
   import {
     buildNovelDetailRecordFromLibrary,
     getNovelLibraryChapters,
+    getNovelReaderTarget,
+    getNovelResumeChapter,
     getNovelReadingHistory,
     loadNovelLibraryState,
     type NovelReadingHistoryItem,
@@ -60,6 +65,7 @@
     setActiveBookId,
     setActiveDownloads,
     setActiveNovelDetail,
+    setActiveNovelReader,
     setCategories,
     setLibraryFilter,
     setLibraryMangaSnapshot,
@@ -73,7 +79,7 @@
   import { extensionUpdates, knownSources } from "../../lib/ui/navActivity.svelte";
   import type { HistoryEntry, LibrarySortDir, LibrarySortMode } from "../../store/state.svelte";
   import type { BookEntry, BookProgress } from "../../lib/books/types";
-  import type { Category, DownloadStatus, Extension, Manga, Source, Tracker } from "../../lib/types";
+  import type { Category, Chapter, DownloadStatus, Extension, Manga, Source, Tracker } from "../../lib/types";
   import Cover from "../ui/Cover.svelte";
   import CoverLight from "../ui/CoverLight.svelte";
   import ContinueRibbon from "../ui/ContinueRibbon.svelte";
@@ -97,15 +103,17 @@
     return rh === 0 ? `${d}d` : `${d}d ${rh}h`;
   }
 
-  let trackedCompletedIds = $state<Set<number>>(new Set());
-  let trackedMangaIds = $state<Set<number>>(new Set());
-  let trackedChapterTotalsByMangaId = $state<Map<number, number>>(new Map());
-  let homeSources = $state<Source[]>([]);
-  let homeTrackers = $state<Tracker[]>([]);
-  let homeExtensions = $state<Extension[]>([]);
+  let trackedCompletedIds = $state.raw<Set<number>>(new Set());
+  let trackedMangaIds = $state.raw<Set<number>>(new Set());
+  let trackedChapterTotalsByMangaId = $state.raw<Map<number, number>>(new Map());
+  let homeSources = $state.raw<Source[]>([]);
+  let homeTrackers = $state.raw<Tracker[]>([]);
+  let homeExtensions = $state.raw<Extension[]>([]);
   let trackingProviderVersion = $state(0);
-  let novelLibraryState = $state<PersistedNovelLibraryState | null>(null);
+  let novelLibraryState = $state.raw<PersistedNovelLibraryState | null>(null);
   let novelSourceCount = $state(0);
+  /** The server gave this Home its library, so it can be asked for more. */
+  let libraryAnswered = $state(false);
   let loadLibraryRequest: Promise<void> | null = null;
   let loadHomeMetaRequest: Promise<void> | null = null;
   let appliedLibrary: { mangas: unknown; snapshot: unknown; trackingSummary: unknown } | null = null;
@@ -313,7 +321,7 @@
     if (loadLibraryRequest) return loadLibraryRequest;
     const libraryP = cache.get(
       CACHE_KEYS.LIBRARY,
-      () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((d) => d.mangas.nodes),
+      () => readLibraryWorks(),
       DEFAULT_TTL_MS,
       CACHE_GROUPS.LIBRARY,
     );
@@ -336,18 +344,25 @@
         if (!componentActive) return;
         if (!appliedLibrary || appliedLibrary.mangas !== mangas || appliedLibrary.snapshot !== store.libraryMangaSnapshot) {
           const prevCount = new Map(store.libraryMangaSnapshot.map((m) => [m.id, m.chapterCount]));
-          setLibraryMangaSnapshot(mangas.map((m: any) => ({
+          const nextMangas = mangas.map((m: any) => ({
             ...m,
             chapterCount: m.chapters?.totalCount ?? m.chapterCount ?? prevCount.get(m.id) ?? 0,
-          })));
+          }));
+          if (!sameData(store.libraryMangaSnapshot, nextMangas)) {
+            setLibraryMangaSnapshot(nextMangas);
+          }
         }
         appliedMangas = mangas;
+        libraryAnswered = true;
         return Promise.all([categoriesP, trackingSummaryP] as const);
       })
       .then((rest) => {
         if (!componentActive || !rest || !appliedMangas) return;
         const [categories, trackingSummary] = rest;
-        setCategories(keepKnownCategoryMembers(normalizeCategories(categories), store.categories));
+        const nextCategories = keepKnownCategoryMembers(normalizeCategories(categories), store.categories);
+        if (!sameData(store.categories, nextCategories)) {
+          setCategories(nextCategories);
+        }
         if (appliedLibrary?.trackingSummary !== trackingSummary) {
           trackedCompletedIds = collectTrackedCompletedMangaIds(trackingSummary);
           trackedMangaIds = collectTrackedMangaIds(trackingSummary);
@@ -530,7 +545,7 @@
         eyebrow: chapters.length > 0
           ? $_("home_whereYouStoppedProgress", { values: { read, total: chapters.length } })
           : $_("home_whereYouStopped"),
-        chapterLabel: chapterLabel(item.entry.chapterTitle),
+        chapterLabel: chapterLabel((novelLibraryState && getNovelResumeChapter(novelLibraryState, item.novel.id)?.title) || item.entry.chapterTitle),
         actionLabel: $_("home_continueReading"),
         ts: item.entry.readAt,
         novelId: item.novel.id,
@@ -930,16 +945,40 @@
   const novelCount = $derived(novelLibraryState?.entries.length ?? 0);
 
   // ── Actions ──
+  async function resumeTarget(entry: HistoryEntry) {
+    const data = await gql<{ chapters: { nodes: Chapter[] } }>(GET_CHAPTERS, { mangaId: entry.mangaId });
+    const chapters = [...data.chapters.nodes].sort((a, b) => a.sourceOrder - b.sourceOrder);
+    return { chapters, target: resumeChapterInReadingOrder(chapters, entry.chapterId) };
+  }
+
+  // Continue reading is the likeliest click here, so its chapter is ready before it.
+  const continueEntry = $derived(featuredWork?.kind === "manga" ? featuredWork.historyEntry ?? null : null);
+  const continueKey = $derived(
+    libraryAnswered && continueEntry && store.frontPage === "home" && !store.activeChapter
+      ? `${continueEntry.mangaId}:${continueEntry.chapterId}`
+      : null,
+  );
+  $effect(() => {
+    if (!continueKey) return;
+    const entry = untrack(() => continueEntry);
+    if (entry) return prepareResumeSoon(async () => {
+      const { chapters, target } = await resumeTarget(entry);
+      continueElsewhere = { key: continueKey, name: resumeElsewhere(chapters, target, entry.chapterId)?.name ?? null };
+      return target;
+    });
+  });
+  // After a look at another chapter, the hero names the one Continue opens instead.
+  let continueElsewhere = $state.raw<{ key: string; name: string | null } | null>(null);
+  const continueLabel = $derived(
+    (continueEntry && continueElsewhere?.key === `${continueEntry.mangaId}:${continueEntry.chapterId}` && chapterLabel(continueElsewhere.name))
+      || featuredWork?.chapterLabel,
+  );
+
   async function resumeMangaEntry(entry: HistoryEntry, manga?: Manga) {
     try {
-      const data = await gql<{ chapters: { nodes: any[] } }>(
-        `query($mangaId:LongString!){ chapters(condition:{mangaId:$mangaId}){ nodes { id mangaId chapterNumber sourceOrder url name isRead uploadDate pageCount pagesFetched scanlator sourceId } } }`,
-        { mangaId: entry.mangaId },
-      );
-      const chapters = [...data.chapters.nodes].sort((a, b) => a.sourceOrder - b.sourceOrder);
-      const target = resumeChapterInReadingOrder(chapters, entry.chapterId);
+      const { chapters, target } = await resumeTarget(entry);
       if (target) {
-        openReader(target, chapters as any, (manga ?? {
+        openReader(target, chapters, (manga ?? {
           id: entry.mangaId,
           title: entry.mangaTitle,
           thumbnailUrl: entry.thumbnailUrl,
@@ -959,13 +998,9 @@
       return;
     }
     if (item.kind === "novel" && item.novelId && novelLibraryState) {
-      const novel = novelLibraryState.entries.find((n) => n.id === item.novelId);
-      if (novel) {
-        setActiveNovelDetail({
-          novel: buildNovelDetailRecordFromLibrary(novel, getNovelLibraryChapters(novelLibraryState, novel.id)),
-          inLibrary: true,
-        });
-      }
+      const target = getNovelReaderTarget(novelLibraryState, item.novelId);
+      if (target) setActiveNovelReader(target);
+      else openFeaturedDetail(item);
       return;
     }
     if (item.historyEntry) {
@@ -1158,7 +1193,7 @@
               {/if}
               <ContinueRibbon
                 eyebrow={featuredWork.eyebrow}
-                detail={featuredWork.chapterLabel}
+                detail={continueLabel}
                 actionLabel={featuredWork.actionLabel}
                 onAction={() => openFeatured(featuredWork)}
                 className="ep-cont__rib"

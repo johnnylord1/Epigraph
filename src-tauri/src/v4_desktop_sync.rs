@@ -463,15 +463,15 @@ fn restarted_book_keys(previous: Option<&Value>, next: &Value) -> HashSet<String
         .collect()
 }
 
-/// Read chapters the user marked unread in this save. Core keeps a chapter read once any device
-/// read it, so only these may take it back; a stale save that merely lost the mark may not.
+/// Read or half-read chapters the user marked unread in this save. Core keeps the furthest progress
+/// any device reports, so only these may take it back; a stale save that merely lost the mark may not.
 fn restarted_novel_chapter_keys(
     previous: Option<&Value>,
     next: &Value,
     device_id: &str,
     now: i64,
 ) -> HashSet<String> {
-    let rows = |doc: &Value| -> HashMap<String, (bool, i64)> {
+    let rows = |doc: &Value| -> HashMap<String, i64> {
         doc.get("chapters")
             .and_then(Value::as_array)
             .into_iter()
@@ -479,10 +479,7 @@ fn restarted_novel_chapter_keys(
             .filter_map(|row| {
                 Some((
                     row.get("id")?.as_str()?.to_owned(),
-                    (
-                        row.get("unread").and_then(Value::as_bool).unwrap_or(true),
-                        row.get("resetAt").and_then(Value::as_i64).unwrap_or(0),
-                    ),
+                    row.get("resetAt").and_then(Value::as_i64).unwrap_or(0),
                 ))
             })
             .collect()
@@ -499,7 +496,7 @@ fn restarted_novel_chapter_keys(
             row.get("unread").and_then(Value::as_bool).unwrap_or(true)
                 && before
                     .get(id)
-                    .is_some_and(|(unread, reset_before)| !unread && reset_at > *reset_before)
+                    .is_some_and(|reset_before| reset_at > *reset_before)
         })
         .cloned()
         .collect::<Vec<_>>();
@@ -5012,6 +5009,16 @@ mod tests {
             serde_json::from_value(marked[0].payload["explicitResetHlc"].clone()).unwrap();
         assert!(clock < marked[0].hlc);
         assert!(marked[1].payload.get("explicitResetHlc").is_none());
+
+        // A chapter read only in part starts over the same way.
+        let parsed = |doc: String| serde_json::from_str::<Value>(&doc).unwrap();
+        let half_read = parsed(doc(true, 0.4, None));
+        let restarted = parsed(doc(true, 0.0, Some(300)));
+        assert_eq!(
+            restarted_novel_chapter_keys(Some(&half_read), &restarted, "desktop", 300).len(),
+            1
+        );
+        assert!(restarted_novel_chapter_keys(Some(&restarted), &restarted, "desktop", 300).is_empty());
 
         // The Core keeps chapter 1 unread at its top, and chapter 2 read.
         use crate::syncd::v4::merge::{merge_record, StoredRecordState};

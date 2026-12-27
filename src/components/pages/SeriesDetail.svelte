@@ -6,7 +6,7 @@
   import { BookmarkSimple, Check, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, CaretDown, ArrowsClockwise, ArrowsLeftRight, FolderSimplePlus, Target, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak } from "phosphor-svelte";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import { _ } from "../../lib/i18n/runtime";
-  import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTER_READ, MARK_CHAPTERS_READ, UPDATE_CHAPTERS_PROGRESS, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_LIBRARY_CHAPTER_COUNTS, GET_CATEGORIES, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
+  import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTERS_READ, UPDATE_CHAPTERS_PROGRESS, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_LIBRARY_CHAPTER_COUNTS, GET_CATEGORIES_WITH_MANGA_IDS, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
   import { fetchSourceMangaChapters } from "../../lib/manga/runtime";
   import { cache, CACHE_GROUPS, CACHE_KEYS, recordSourceAccess } from "../../lib/cache";
   import { getCategoryDisplayName, isCompletedCategory, normalizeCategories, withCategoryMember } from "../../lib/library/categories";
@@ -39,6 +39,7 @@
   import { comicSourceName, LOCAL_COMIC_SOURCE_ID } from "../../lib/library/comicFilters";
   import { chapterLabel, chapterLabelParts } from "../../lib/library/chapterLabel";
   import { latestHistoryEntry, resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
+  import { prepareChapterSoon } from "../../lib/reader/chapterReadahead";
 
   type MenuEntry = any;
 
@@ -483,26 +484,34 @@
 
   const continueChapter = $derived((() => {
     if (!chaptersAsc.length) return null;
-    const asc        = chaptersAsc;
-    const anyRead    = asc.some(c => c.isRead);
-    // The chapter Home and the Library send you back to; the list's own state only decides without history.
-    const lastRead   = store.activeManga ? latestHistoryEntry(store.history, store.activeManga.id) : null;
-    if (lastRead && asc.some(c => c.id === lastRead.chapterId)) {
-      const chapter = resumeChapterInReadingOrder(asc, lastRead.chapterId);
-      if (chapter && !chapter.isRead) return { chapter, type: "continue" as const };
-    }
-    const inProgress = asc.find(c => !c.isRead && (c.lastPageRead ?? 0) > 0);
-    if (inProgress) return { chapter: inProgress, type: "continue" as const };
-    // Continue after the furthest read chapter; an unread prologue/extra before it is not "next".
-    let lastReadIndex = -1;
-    asc.forEach((c, index) => { if (c.isRead) lastReadIndex = index; });
-    const firstUnread = asc.find((c, index) => !c.isRead && index > lastReadIndex) ?? asc.find(c => !c.isRead);
-    if (firstUnread) {
-      const type = anyRead ? "continue" : "start";
-      return { chapter: firstUnread, type };
-    }
-    return { chapter: asc[0], type: "reread" as const };
+    const asc     = chaptersAsc;
+    const lastRead = store.activeManga ? latestHistoryEntry(store.history, store.activeManga.id) : null;
+    // The chapter Home and the Library send you back to.
+    const chapter = resumeChapterInReadingOrder(asc, lastRead?.chapterId);
+    if (!chapter || chapter.isRead) return { chapter: asc[0], type: "reread" as const };
+    const started = lastRead?.chapterId === chapter.id || (chapter.lastPageRead ?? 0) > 0 || asc.some(c => c.isRead);
+    return { chapter, type: started ? "continue" as const : "start" as const };
   })());
+
+  // The chapter most likely to be opened from here is ready before the click, and so is the row under the pointer.
+  const PREPARE_CONTINUE_MS = 400;
+  const PREPARE_ROW_MS = 120;
+  const continueId = $derived(store.activeChapter ? null : continueChapter?.chapter.id ?? null);
+  $effect(() => {
+    if (continueId === null) return;
+    const chapter = untrack(() => continueChapter?.chapter);
+    if (chapter) return prepareChapterSoon(chapter, PREPARE_CONTINUE_MS);
+  });
+
+  let forgetRow: (() => void) | null = null;
+  function leaveRow() {
+    forgetRow?.();
+    forgetRow = null;
+  }
+  function enterRow(chapter: Chapter) {
+    leaveRow();
+    forgetRow = prepareChapterSoon(chapter, PREPARE_ROW_MS);
+  }
 
   // The ribbon says where you stopped; an untitled chapter leaves room for the page as well.
   const resumeEyebrow = $derived.by(() => {
@@ -521,7 +530,7 @@
 
   function loadCategories(mangaId: number) {
     catsLoading = true;
-    gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS)
+    gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_WITH_MANGA_IDS, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS)
       .then(d => {
         allCategories   = normalizeCategories(d.categories.nodes.filter(c => c.id !== 0));
         mangaCategories = normalizeCategories(allCategories.filter(c => c.mangas?.nodes.some(m => m.id === mangaId)));
@@ -755,12 +764,17 @@
     await enqueueChapterIds(chapterIds);
   }
 
+  /** Marked unread, a chapter starts over from its first page; the page left behind would still count as reading it. */
+  const saveRead = (ids: number[], isRead: boolean) => isRead
+    ? gql(MARK_CHAPTERS_READ, { ids, isRead })
+    : gql(UPDATE_CHAPTERS_PROGRESS, { ids, isRead, lastPageRead: 0 });
+
   async function markRead(chapterId: number, isRead: boolean) {
     const mangaId = store.activeManga?.id;
-    const marked = await gql(MARK_CHAPTER_READ, { id: chapterId, isRead }).then(() => true, (error) => { console.error(error); return false; });
+    const marked = await saveRead([chapterId], isRead).then(() => true, (error) => { console.error(error); return false; });
     if (!marked) return;
     requestProgressMirror({ mangaIds: mangaId ? [mangaId] : [], chapterIds: [chapterId], byHand: true });
-    chapters = chapters.map(c => c.id === chapterId ? { ...c, isRead } : c);
+    chapters = chapters.map(c => c.id === chapterId ? { ...c, isRead, ...(isRead ? {} : { lastPageRead: 0 }) } : c);
     if (mangaId) {
       if (isRead) afterChaptersRead(mangaId, [chapterId]);
       chapterStore.set(mangaId, { data: chapters, fetchedAt: Date.now() });
@@ -784,11 +798,11 @@
   async function markBulk(ids: number[], isRead: boolean) {
     if (!ids.length) return;
     const mangaId = store.activeManga?.id;
-    const marked = await gql(MARK_CHAPTERS_READ, { ids, isRead }).then(() => true, (error) => { console.error(error); return false; });
+    const marked = await saveRead(ids, isRead).then(() => true, (error) => { console.error(error); return false; });
     if (!marked) return;
     requestProgressMirror({ mangaIds: mangaId ? [mangaId] : [], chapterIds: ids, byHand: true });
     const idSet = new Set(ids);
-    chapters = chapters.map(c => idSet.has(c.id) ? { ...c, isRead } : c);
+    chapters = chapters.map(c => idSet.has(c.id) ? { ...c, isRead, ...(isRead ? {} : { lastPageRead: 0 }) } : c);
     if (mangaId) {
       if (isRead) afterChaptersRead(mangaId, ids);
       chapterStore.set(mangaId, { data: chapters, fetchedAt: Date.now() });
@@ -796,10 +810,12 @@
     }
   }
 
+  // Marking unread also takes back a chapter read only in part.
+  const wasRead         = (c: Chapter) => c.isRead || (c.lastPageRead ?? 0) > 0;
   const markAboveRead   = (i: number) => markBulk(sortedChapters.slice(0, i + 1).filter(c => !c.isRead).map(c => c.id), true);
   const markBelowRead   = (i: number) => markBulk(sortedChapters.slice(i).filter(c => !c.isRead).map(c => c.id), true);
-  const markAboveUnread = (i: number) => markBulk(sortedChapters.slice(0, i + 1).filter(c => c.isRead).map(c => c.id), false);
-  const markBelowUnread = (i: number) => markBulk(sortedChapters.slice(i).filter(c => c.isRead).map(c => c.id), false);
+  const markAboveUnread = (i: number) => markBulk(sortedChapters.slice(0, i + 1).filter(wasRead).map(c => c.id), false);
+  const markBelowUnread = (i: number) => markBulk(sortedChapters.slice(i).filter(wasRead).map(c => c.id), false);
 
   async function deleteDownloaded(chapterId: number) {
     await deleteDownloadedChapters([chapterId]);
@@ -849,10 +865,10 @@
       { label: bookmarked ? translate("detail_actions_removeBookmark") : translate("reader_more_bookmarkChapter"), icon: BookmarkSimple, onClick: () => toggleChapterBookmark(ch) },
       { separator: true },
       { label: translate("ui_markAboveAsRead"),   icon: CheckCircle, onClick: () => markAboveRead(idx),   disabled: above.filter(c => !c.isRead).length === 0 },
-      { label: translate("ui_markAboveAsUnread"), icon: Circle,      onClick: () => markAboveUnread(idx), disabled: above.filter(c => c.isRead).length === 0 },
+      { label: translate("ui_markAboveAsUnread"), icon: Circle,      onClick: () => markAboveUnread(idx), disabled: !above.some(wasRead) },
       { separator: true },
       { label: translate("ui_markBelowAsRead"),   icon: CheckCircle, onClick: () => markBelowRead(idx),   disabled: idx === last || below.filter(c => !c.isRead).length === 0 },
-      { label: translate("ui_markBelowAsUnread"), icon: Circle,      onClick: () => markBelowUnread(idx), disabled: idx === last || below.filter(c => c.isRead).length === 0 },
+      { label: translate("ui_markBelowAsUnread"), icon: Circle,      onClick: () => markBelowUnread(idx), disabled: idx === last || !below.some(wasRead) },
       { separator: true },
       { label: ch.isDownloaded ? translate("detail_download_delete") : translate("detail_actions_download"), icon: ch.isDownloaded ? Trash : Download, danger: ch.isDownloaded, onClick: () => ch.isDownloaded ? deleteDownloaded(ch.id) : enqueueChapterIds([ch.id], ch.name) },
       { separator: true },
@@ -969,6 +985,7 @@
       chapterAbort?.abort();
       clearChapterReconnect();
       clearDownloadQueuePoll();
+      leaveRow();
     };
   });
 
@@ -1065,12 +1082,23 @@
   function loadLinkList() {
     loadingLinkList = true;
     linkListError = null;
+    linkChapterCounts = new Map(store.libraryMangaSnapshot.flatMap((work) => {
+      const count = work.chapters?.totalCount ?? work.chapterCount;
+      return count === undefined ? [] : [[work.id, count] as const];
+    }));
     gql<{ mangas: { nodes: Manga[] } }>(GET_ALL_MANGA)
-      .then(d => { allMangaForLink = d.mangas.nodes; })
+      .then(d => {
+        allMangaForLink = d.mangas.nodes;
+        if (allMangaForLink.some((work) => work.inLibrary && !linkChapterCounts.has(work.id))) loadLinkChapterCounts();
+      })
       // A failed load is not an empty library: say so and let the user retry.
       .catch((error) => { linkListError = error instanceof Error ? error.message : String(error); })
       .finally(() => { loadingLinkList = false; });
-    // The counts only add a detail to each row, so the list never waits for them or fails with them.
+  }
+
+  // The counts only add a detail to each row, so the list never waits for them or fails with them.
+  // Suwayomi goes through every chapter for them, so it is only asked when the library here does not know one.
+  function loadLinkChapterCounts() {
     gql<{ mangas?: { nodes: Array<{ id: number; chapters?: { totalCount: number } | null }> } }>(GET_LIBRARY_CHAPTER_COUNTS)
       .then((d) => { linkChapterCounts = new Map((d.mangas?.nodes ?? []).map((work) => [work.id, work.chapters?.totalCount ?? 0])); })
       .catch(() => {});
@@ -1355,7 +1383,7 @@
             {@const secondaryLabel = mangaChapterSecondaryLabel(ch)}
             {@const inProgress = !ch.isRead && (ch.lastPageRead ?? 0) > 0}
             {@const gridProgress = ch.isRead ? 100 : (ch.pageCount > 0 ? Math.min(100, ((ch.lastPageRead ?? 0) / ch.pageCount) * 100) : 0)}
-            <button class="grid-cell" class:read={ch.isRead} class:in-progress={inProgress} onclick={() => openChapterReader(ch)} oncontextmenu={(e) => { e.preventDefault(); ctx = { x: e.clientX, y: e.clientY, chapter: ch, idx: i }; }} title={mangaChapterTitle(ch)}>
+            <button class="grid-cell" class:read={ch.isRead} class:in-progress={inProgress} onpointerenter={() => enterRow(ch)} onpointerleave={leaveRow} onclick={() => openChapterReader(ch)} oncontextmenu={(e) => { e.preventDefault(); ctx = { x: e.clientX, y: e.clientY, chapter: ch, idx: i }; }} title={mangaChapterTitle(ch)}>
               <span class="grid-cell-title">{mangaChapterPrimaryLabel(ch)}</span>
               {#if secondaryLabel}<span class="grid-cell-sub">{secondaryLabel}</span>{/if}
               <span class="chapter-progress" class:is-empty={gridProgress <= 0}><span class="chapter-progress__fill" style={`width: ${gridProgress}%`}></span></span>
@@ -1367,7 +1395,7 @@
         {:else}
           {#each pageChapters as ch (ch.id)}
             {@const idxInSorted = sortedIndexById.get(ch.id) ?? -1}{@const isSelected = selectedIds.has(ch.id)}{@const rowProgress = ch.isRead ? 100 : (ch.pageCount > 0 ? Math.min(100, ((ch.lastPageRead ?? 0) / ch.pageCount) * 100) : 0)}{@const secondaryLabel = mangaChapterSecondaryLabel(ch)}{@const hasDistinctTitle = Boolean(secondaryLabel)}{@const isResumeChapter = continueChapter?.type === "continue" && continueChapter.chapter.id === ch.id}{@const activeDownload = downloadQueueByChapterId.get(ch.id)}{@const isDownloading = Boolean(activeDownload && activeDownload.state !== "ERROR" && activeDownload.state !== "FINISHED") || enqueueing.has(ch.id)}{@const downloadPct = activeDownload && activeDownload.state === "DOWNLOADING" && activeDownload.progress > 0 ? Math.min(99, Math.max(1, Math.round(activeDownload.progress * 100))) : null}
-            <div role="button" tabindex="0" class="ch-row v3-ch-row" class:read={ch.isRead} class:ch-selected={isSelected} class:has-chapter-title={hasDistinctTitle} class:is-current={isResumeChapter} onclick={(e) => hasSelection ? toggleSelect(ch.id, e) : openChapterReader(ch)} onkeydown={(e) => e.key === "Enter" && (hasSelection ? toggleSelect(ch.id, e) : openChapterReader(ch))} oncontextmenu={(e) => { e.preventDefault(); ctx = { x: e.clientX, y: e.clientY, chapter: ch, idx: idxInSorted }; }}>
+            <div role="button" tabindex="0" class="ch-row v3-ch-row" class:read={ch.isRead} class:ch-selected={isSelected} class:has-chapter-title={hasDistinctTitle} class:is-current={isResumeChapter} onpointerenter={() => enterRow(ch)} onpointerleave={leaveRow} onclick={(e) => hasSelection ? toggleSelect(ch.id, e) : openChapterReader(ch)} onkeydown={(e) => e.key === "Enter" && (hasSelection ? toggleSelect(ch.id, e) : openChapterReader(ch))} oncontextmenu={(e) => { e.preventDefault(); ctx = { x: e.clientX, y: e.clientY, chapter: ch, idx: idxInSorted }; }}>
               <div class="ch-left">
                 <button class="ch-check" class:ch-check-visible={hasSelection} onclick={(e) => toggleSelect(ch.id, e)} title={$_("detail.selection.select")}>{#if isSelected}<CheckCircle size={15} weight="fill" />{:else}<Circle size={15} weight="light" />{/if}</button>
                 <span class="ch-number">{mangaChapterDisplayNumber(ch, idxInSorted + 1)}</span>
@@ -1454,7 +1482,7 @@
   .chapter-scanlators summary {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 8px 0 10px;
     border-radius: var(--ep-radius-md); background: transparent; color: var(--ep-ink-1);
-    font-size: 13px; font-weight: 500; list-style: none; cursor: default;
+    font-size: 13px; font-weight: 500; list-style: none; cursor: pointer;
   }
   .chapter-scanlators summary > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chapter-scanlators summary :global(svg), .chapter-list-select :global(svg) { flex: none; color: var(--ep-ink-3); }
@@ -1462,7 +1490,7 @@
   .chapter-scanlators > div { display: grid; padding: 3px 0; }
   .chapter-scanlators button {
     min-height: 30px; padding: 0 10px; border: 0; border-radius: var(--ep-radius-sm);
-    background: transparent; color: var(--ep-ink-2); text-align: start; font: inherit; font-size: 12px; cursor: default;
+    background: transparent; color: var(--ep-ink-2); text-align: start; font: inherit; font-size: 12px; cursor: pointer;
   }
   .chapter-scanlators button[aria-pressed="true"] { color: var(--ep-accent); }
   .chapter-list-select select:hover:not(:disabled), .chapter-scanlators summary:hover, .chapter-scanlators button:hover { color: var(--ep-accent); }
@@ -1470,7 +1498,7 @@
   .chapter-list-select { position: relative; display: inline-flex; align-items: center; min-width: 0; }
   .chapter-list-select select {
     appearance: none; max-width: 150px; height: 30px; padding: 0 20px 0 0; border: 0; border-radius: var(--ep-radius-md);
-    background: transparent; color: var(--ep-ink-1); font: inherit; font-size: 13px; font-weight: 500; text-overflow: ellipsis; cursor: default;
+    background: transparent; color: var(--ep-ink-1); font: inherit; font-size: 13px; font-weight: 500; text-overflow: ellipsis; cursor: pointer;
   }
   .chapter-list-select select:disabled { color: var(--ep-ink-3); }
   .chapter-list-select :global(svg) { position: absolute; right: 0; pointer-events: none; }
@@ -1502,7 +1530,6 @@
     color: var(--component-detail-dl-next-btn-color-2);
     background: var(--component-detail-dl-next-btn-background);
   }
-  .sort-option:active, .fp-item:active, .fp-new:active { transform: scale(0.985); }
   .sort-section-label {
     margin: 5px 8px;
     color: var(--component-detail-dl-next-sub-color);
@@ -1535,7 +1562,6 @@
     transition: background 140ms ease, color 140ms ease, transform 140ms ease;
   }
   .fp-confirm:hover, .fp-cancel:hover { color: var(--component-detail-dl-range-go-color-2); background: var(--component-detail-dl-range-go-background-2); }
-  .fp-confirm:active, .fp-cancel:active { transform: scale(0.97); }
   .dl-unified-btn { min-width: 0; }
   .dl-unified-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--component-detail-dl-unified-count-border-radius); background: var(--component-detail-dl-unified-count-background); font-size: 9px; font-variant-numeric: tabular-nums; }
   .dl-unified-count-empty { display: none; }

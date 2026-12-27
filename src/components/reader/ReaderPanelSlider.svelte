@@ -131,7 +131,7 @@
     background: transparent;
     appearance: none;
     -webkit-appearance: none;
-    cursor: default;
+    cursor: pointer;
   }
 
   input::-webkit-slider-runnable-track {

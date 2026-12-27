@@ -15,11 +15,12 @@
     firstRunExtensionLanguages,
     isMultiLanguageExtension,
     visibleFirstRunExtensions,
+    type FirstRunExtension,
     type FirstRunRepository,
     type FirstRunSourceKind,
     type FirstRunSourcesWorkflow,
   } from "../../lib/setup/firstRunSourcesWorkflow";
-  import { store, updateSettings } from "../../store/state.svelte";
+  import { addToast, store, updateSettings } from "../../store/state.svelte";
   import { repositoryAvatar } from "../../lib/repositoryIdentity";
 
   const BADGE_TONES = ["a", "b", "c", "d", "e", "f", "g"] as const;
@@ -69,7 +70,8 @@
   let repositories = $state<FirstRunRepository[]>(untrack(() => [...workflow.repositories]));
   let workflowVersion = $state(0);
   let working = $state(false);
-  let loading = $state(true);
+  // A list read while the step before was open shows at once; a newer one replaces it quietly.
+  let loading = $state(untrack(() => !workflow.hydrated));
   let error = $state<{ cause: unknown; fallback: string } | null>(null);
   let warnings = $state<readonly string[]>([]);
   let missingRepositoryAvatars = $state<string[]>([]);
@@ -80,25 +82,32 @@
       : requiredKinds.every((required) => workflow.isReady(required));
   });
 
+  let mounted = false;
   onMount(() => {
-    let mounted = true;
+    mounted = true;
     const unsubscribe = workflow.subscribe(() => {
       warnings = workflow.warnings;
       repositories = workflow.repositories.map((repository) => ({ ...repository, extensions: repository.extensions.map((extension) => ({ ...extension })) }));
       workflowVersion += 1;
     });
-    void workflow.hydrate().catch((cause) => {
-      if (mounted) error = { cause, fallback: "firstRun.sources.loadError" };
-    }).finally(() => {
-      if (mounted) loading = false;
-    });
+    // Coming back while extensions still install, the list on screen is the current one.
+    if (!workflow.busy) {
+      void workflow.hydrate().catch((cause) => {
+        if (mounted && loading) error = { cause, fallback: "firstRun.sources.loadError" };
+      }).finally(() => {
+        if (mounted) loading = false;
+      });
+    }
     return () => { mounted = false; unsubscribe(); };
   });
 
   let refreshingId = $state<string | null>(null);
+  /* Installs queue behind each other and leave the rest of the step free; adding a repository or
+     reading one again changes the list itself, so those wait for a quiet moment. */
+  const installing = $derived.by(() => { workflowVersion; return workflow.busy && !working; });
 
   async function refreshRepository(repository: FirstRunRepository) {
-    if (working || loading) return;
+    if (working || loading || workflow.busy) return;
     working = true;
     refreshingId = repository.id;
     error = null;
@@ -113,7 +122,7 @@
   }
 
   async function retryLoad() {
-    if (working || loading) return;
+    if (working || loading || workflow.busy) return;
     loading = true;
     error = null;
     try {
@@ -171,35 +180,31 @@
     }
   }
 
-  async function install(repository: FirstRunRepository, extensionId: string) {
-    if (working || loading) return;
-    working = true;
+  async function install(repository: FirstRunRepository, extension: FirstRunExtension) {
+    if (loading) return;
     error = null;
     try {
-      await workflow.installExtension(repository.id, extensionId);
-      void tick().then(() => flash(findByData(document, "extension", `${repository.id}:${extensionId}`)));
+      await workflow.installExtension(repository.id, extension.id);
+      if (mounted) void tick().then(() => flash(findByData(document, "extension", `${repository.id}:${extension.id}`)));
     } catch (cause) {
-      error = { cause, fallback: "firstRun.sources.installError" };
-    } finally {
-      repositories = [...workflow.repositories];
-      workflowVersion += 1;
-      working = false;
+      reportInstallFailure(cause, "firstRun.sources.installError", extension.name);
     }
+  }
+
+  /** The step may be behind by the time an install fails; the notice strip says it then. */
+  function reportInstallFailure(cause: unknown, fallback: string, name?: string) {
+    if (mounted) error = { cause, fallback };
+    else addToast({ kind: "error", title: operationError(cause, fallback, $_), body: name });
   }
 
   async function installAll(repository: FirstRunRepository) {
     const selectedIds = backupExtensionIds[repository.id] ?? [];
-    if (working || loading || selectedIds.length === 0) return;
-    working = true;
+    if (loading || selectedIds.length === 0) return;
     error = null;
     try {
       await workflow.installAll(repository.id, selectedIds);
     } catch (cause) {
-      error = { cause, fallback: "firstRun.sources.installAllError" };
-    } finally {
-      repositories = [...workflow.repositories];
-      workflowVersion += 1;
-      working = false;
+      reportInstallFailure(cause, "firstRun.sources.installAllError");
     }
   }
 
@@ -208,7 +213,7 @@
   });
 
   function continueSetup() {
-    if (!ready || working || loading) return;
+    if (!ready || loading) return;
     onContinue();
   }
 
@@ -232,7 +237,7 @@
   const installable = $derived(visibleRepositories.map((repository) => ({
     repository,
     ids: filteredExtensions(repository).slice(0, visibleCounts[repository.id] ?? 12)
-      .filter((extension) => !extension.installed).map((extension) => extension.id),
+      .filter((extension) => !extension.installed && extension.status !== "installing").map((extension) => extension.id),
   })).filter(({ ids }) => ids.length > 0));
 
   const languageOptions = $derived(firstRunExtensionLanguages(visibleRepositories.flatMap((repository) => visibleFirstRunExtensions(repository.extensions, showNsfw))));
@@ -277,18 +282,12 @@
   }
 
   async function installShownExtensions() {
-    if (working || loading || !entireResultsVisible || installable.length === 0) return;
-    const batch = installable;
-    working = true;
+    if (loading || !entireResultsVisible || installable.length === 0) return;
     error = null;
     try {
-      for (const { repository, ids } of batch) await workflow.installAll(repository.id, ids);
+      await Promise.all(installable.map(({ repository, ids }) => workflow.installAll(repository.id, ids)));
     } catch (cause) {
-      error = { cause, fallback: "firstRun.sources.installAllError" };
-    } finally {
-      repositories = [...workflow.repositories];
-      workflowVersion += 1;
-      working = false;
+      reportInstallFailure(cause, "firstRun.sources.installAllError");
     }
   }
 
@@ -318,7 +317,7 @@
 
     <form class="repo-entry" data-enter onsubmit={(event) => { event.preventDefault(); void addRepository(); }}>
       <span class="fr-select repo-type">
-        <select aria-label={$_("firstRun.sources.type")} bind:value={kind} disabled={working || loading}>
+        <select aria-label={$_("firstRun.sources.type")} bind:value={kind} disabled={loading}>
           <option value="manga">{$_("firstRun.sources.comics")}</option>
           <option value="novels">{$_("common_books")}</option>
         </select>
@@ -334,8 +333,8 @@
     </form>
     <div class="fr-field-error" class:is-visible={urlError} role="alert">{urlError}</div>
 
-    {#if error}<div class="fr-error" role="alert"><WarningCircle size={18} /><span>{operationError(error.cause, error.fallback, $_)}</span><button class="fr-link" type="button" disabled={working || loading} onclick={retryLoad}>{$_("firstRun.sources.reload")}</button></div>{/if}
-    {#each warnings as warning}<div class="fr-notice" role="status"><Info size={18} /><span>{restoreNote(warning, $_)}</span><button class="fr-link" type="button" disabled={working || loading} onclick={retryLoad}>{$_("firstRun.sources.retry")}</button></div>{/each}
+    {#if error}<div class="fr-error" role="alert"><WarningCircle size={18} /><span>{operationError(error.cause, error.fallback, $_)}</span><button class="fr-link" type="button" disabled={working || loading || installing} onclick={retryLoad}>{$_("firstRun.sources.reload")}</button></div>{/if}
+    {#each warnings as warning}<div class="fr-notice" role="status"><Info size={18} /><span>{restoreNote(warning, $_)}</span><button class="fr-link" type="button" disabled={working || loading || installing} onclick={retryLoad}>{$_("firstRun.sources.retry")}</button></div>{/each}
 
     {#if repositories.length > 0}
       <div class="repo-summary-block" data-enter use:joinScene={{ order: 2 }}>
@@ -356,11 +355,20 @@
               <small>{extensions.before}<b>{extensions.count}</b>{extensions.after}{#if repo.builtin}{" · "}{$_("firstRun.sources.builtinChip").toLowerCase()}{/if}</small>
             </span>
             {#if (backupExtensionIds[repo.id]?.length ?? 0) > 0 && repo.extensions.some((extension) => !extension.installed && backupExtensionIds[repo.id].includes(extension.id))}
-              <button class="fr-link" type="button" disabled={working} onclick={() => installAll(repo)}><DownloadSimple size={15} /> {$_("firstRun.sources.installAll")}</button>
+              <button class="fr-link" type="button" disabled={loading} onclick={() => installAll(repo)}><DownloadSimple size={15} /> {$_("firstRun.sources.installAll")}</button>
             {/if}
-            <button class="fr-link fr-link--quiet repo-refresh" class:is-refreshing={refreshingId === repo.id} type="button" aria-busy={refreshingId === repo.id} disabled={working || loading} aria-label={$_("firstRun.sources.refresh", { name: repo.name })} onclick={() => refreshRepository(repo)}><ArrowClockwise size={15} /></button>
+            <button class="fr-link fr-link--quiet repo-refresh" class:is-refreshing={refreshingId === repo.id} type="button" aria-busy={refreshingId === repo.id} disabled={working || loading || installing} aria-label={$_("firstRun.sources.refresh", { name: repo.name })} onclick={() => refreshRepository(repo)}><ArrowClockwise size={15} /></button>
           </div>
         {/each}
+      </div>
+    {:else if loading}
+      <!-- Keeps the room of the row that is coming, so the title and the form stay where they are. -->
+      <div class="repo-summary-block" aria-hidden="true">
+        <div class="fr-section-label">{$_("firstRun.sources.repositories")}</div>
+        <div class="fr-row">
+          <span class="fr-repo-avatar is-loading"></span>
+          <span class="fr-row-copy"><strong>&nbsp;</strong><small>&nbsp;</small></span>
+        </div>
       </div>
     {/if}
 
@@ -369,7 +377,7 @@
           <strong>{$_("firstRun.sources.showNsfw")}</strong>
           <small>{$_("firstRun.sources.showNsfwHint")}</small>
         </div>
-        <button class="fr-switch nsfw-toggle" type="button" role="switch" aria-checked={showNsfw} aria-label={$_("firstRun.sources.showNsfw")} title={$_("firstRun.sources.showNsfwHint")} disabled={working} onclick={toggleNsfw}>
+        <button class="fr-switch nsfw-toggle" type="button" role="switch" aria-checked={showNsfw} aria-label={$_("firstRun.sources.showNsfw")} title={$_("firstRun.sources.showNsfwHint")} onclick={toggleNsfw}>
           <span class="fr-switch-track"><span class="fr-switch-knob"></span></span>
         </button>
     </div>
@@ -379,14 +387,14 @@
     <div class="catalog-head" data-enter>
       <div class="catalog-kinds" role="group" aria-label={$_("firstRun.sources.type")}>
         {#each catalogs as type (type)}
-          <button type="button" aria-pressed={kind === type} disabled={working || loading} onclick={() => { kind = type; }}>
+          <button type="button" aria-pressed={kind === type} disabled={loading} onclick={() => { kind = type; }}>
             {$_(type === "manga" ? "firstRun.sources.comics" : "common_books")}
             <small aria-hidden="true">{numbers.format(catalogCounts[type])}</small>
           </button>
         {/each}
       </div>
       {#if entireResultsVisible && installable.length > 0 && Object.keys(backupExtensionIds).length === 0}
-        <button class="fr-link install-shown" type="button" disabled={working || loading} onclick={installShownExtensions}>{$_("firstRun.sources.installAll")}</button>
+        <button class="fr-link install-shown" type="button" disabled={loading} onclick={installShownExtensions}>{$_("firstRun.sources.installAll")}</button>
       {/if}
     </div>
     {#if visibleRepositories.length > 0}
@@ -431,7 +439,7 @@
                 {:else if extension.status === "installing"}
                   <span class="install-state" role="status"><span class="fr-spinner"></span>{$_(extension.action === "enable" ? "firstRun.sources.enabling" : "firstRun.sources.installing")}</span>
                 {:else}
-                  <button class={extension.error ? "install-state install-retry" : "fr-btn fr-btn--small"} data-install type="button" disabled={working || loading} title={extension.error ? operationError(extension.error, "firstRun.sources.installError", $_) : undefined} aria-label={$_(extension.action === "enable" ? "firstRun.sources.enableNamed" : "firstRun.sources.installNamed", { name: extension.name })} onclick={() => install(repository, extension.id)}>
+                  <button class={extension.error ? "install-state install-retry" : "fr-btn fr-btn--small"} data-install type="button" disabled={loading} title={extension.error ? operationError(extension.error, "firstRun.sources.installError", $_) : undefined} aria-label={$_(extension.action === "enable" ? "firstRun.sources.enableNamed" : "firstRun.sources.installNamed", { name: extension.name })} onclick={() => install(repository, extension)}>
                     {#if extension.error}<WarningCircle size={14} weight="bold" />{$_("firstRun.sources.retry")}{:else}{$_(extension.action === "enable" ? "firstRun.sources.enable" : "firstRun.sources.install")}{/if}
                   </button>
                 {/if}
@@ -439,7 +447,7 @@
             {:else}
               {@const hidden = hiddenMatches(repository)}
               {#if hidden === "adult"}
-                <div class="fr-empty no-match"><span>{$_("firstRun.sources.noMatchAdult")}</span><button class="fr-link" type="button" disabled={working} onclick={toggleNsfw}>{$_("firstRun.sources.showNsfw")}</button></div>
+                <div class="fr-empty no-match"><span>{$_("firstRun.sources.noMatchAdult")}</span><button class="fr-link" type="button" onclick={toggleNsfw}>{$_("firstRun.sources.showNsfw")}</button></div>
               {:else if hidden === "language"}
                 <div class="fr-empty no-match"><span>{$_("firstRun.sources.noMatchLanguage")}</span><button class="fr-link" type="button" onclick={() => (chosenLanguage = "")}>{$_("firstRun.sources.allLanguages")}</button></div>
               {:else}
@@ -465,7 +473,7 @@
 </div>
 
 <div class="fr-footer">
-  <button class="fr-btn" type="button" disabled={working || loading} onclick={() => { if (!working && !loading) onBack(); }}><CaretLeft class="fr-arrow-back" size={16} /> {$_("firstRun.sources.back")}</button>
+  <button class="fr-btn" type="button" onclick={onBack}><CaretLeft class="fr-arrow-back" size={16} /> {$_("firstRun.sources.back")}</button>
   {#if !ready && !loading && onSkip}<small class="footer-hint">{$_("firstRun.sources.needsExtension")}</small>{/if}
   <span class="fr-spacer"></span>
   {#if installedCount > 0}<span class="installed-meta">{installedCount === 1 ? $_("firstRun.sources.installedOne") : $_("firstRun.sources.installedCount", { count: numbers.format(installedCount) })}</span>{/if}
@@ -491,7 +499,7 @@
   .repo-field { flex: 1; min-width: 0; }
   .repo-entry .fr-btn { height: 34px; }
   .fr-select { position: relative; display: inline-flex; align-items: center; flex: none; color: var(--ep-ink-2); }
-  .fr-select select { appearance: none; max-width: 100%; padding: 0 18px 0 0; border: 0; color: inherit; background: transparent; font: inherit; letter-spacing: inherit; cursor: default; }
+  .fr-select select { appearance: none; max-width: 100%; padding: 0 18px 0 0; border: 0; color: inherit; background: transparent; font: inherit; letter-spacing: inherit; cursor: pointer; }
   .fr-select select:hover:not(:disabled) { color: var(--ep-ink-1); }
   .fr-select select:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; border-radius: 4px; }
   .fr-select :global(svg) { position: absolute; right: 2px; pointer-events: none; color: var(--ep-ink-3); }
@@ -513,7 +521,7 @@
 
   .catalog-head { flex: none; display: flex; align-items: baseline; gap: 12px; }
   .catalog-kinds { margin-right: auto; display: flex; align-items: baseline; gap: 18px; }
-  .catalog-kinds button { display: flex; align-items: center; padding: 0; color: var(--ep-ink-3); font-size: 17px; font-weight: 600; line-height: 22px; letter-spacing: -0.015em; cursor: default; }
+  .catalog-kinds button { display: flex; align-items: center; padding: 0; color: var(--ep-ink-3); font-size: 17px; font-weight: 600; line-height: 22px; letter-spacing: -0.015em; cursor: pointer; }
   .catalog-kinds button[aria-pressed="true"] { color: var(--ep-ink-1); }
   .catalog-kinds button:hover:not(:disabled) { color: var(--ep-ink-1); }
   .catalog-kinds small { margin-left: 6px; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; line-height: 16px; letter-spacing: normal; font-variant-numeric: tabular-nums; }
@@ -560,6 +568,7 @@
   [data-tone="g"] { --tone: var(--ep-tracker-mu); }
   .fr-repo-avatar,
   .ext-mark { background: linear-gradient(140deg, color-mix(in oklch, var(--tone) 92%, var(--ep-bg-base)), color-mix(in oklch, var(--tone) 68%, var(--ep-bg-base))); }
+  .fr-repo-avatar.is-loading { background: var(--ep-hover); }
   .nsfw-badge { margin-left: 6px; color: var(--ep-danger); font-size: 11px; font-style: normal; font-weight: 600; }
 
   .extension { position: relative; overflow: hidden; }
@@ -581,13 +590,13 @@
   .install-state.is-done { gap: 6px; color: var(--ep-ink-2); }
   .install-state.is-done :global(svg) { color: var(--ep-ok); animation: sources-pop 0.5s cubic-bezier(0.34, 1.8, 0.64, 1); }
   /* A failed install keeps its place in the row. */
-  .install-retry { gap: 6px; color: var(--ep-danger); cursor: default; }
+  .install-retry { gap: 6px; color: var(--ep-danger); cursor: pointer; }
   .install-retry:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 4px; border-radius: var(--ep-radius-sm); }
   /* The whole row installs. */
   .extension [data-install]::after { content: ""; position: absolute; inset: 0; }
   .show-more { flex: none; display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 6px; }
   .show-more:empty { display: none; }
-  .show-more button { padding: 0; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; cursor: default; }
+  .show-more button { padding: 0; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; cursor: pointer; }
   .show-more button:hover { color: var(--ep-ink-1); }
   .show-more button:focus-visible,
   .catalog-kinds button:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: 4px; }

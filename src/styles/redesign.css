@@ -33,9 +33,41 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   --ep-cover-dlg-alpha: 0.11;
 }
 
-.ep-shell button,
-.ep-shell [role="button"],
-.ep-shell [role="tab"] {
+:where(
+  .ep-shell button,
+  .ep-shell [role="button"],
+  .ep-shell [role="tab"],
+  .ep-shell [role="menuitem"],
+  .ep-shell [role="menuitemradio"],
+  .ep-shell [role="option"],
+  .ep-shell [role="switch"],
+  .ep-shell [role="checkbox"],
+  .ep-shell a[href],
+  .ep-shell summary,
+  .ep-shell select,
+  .ep-shell input[type="checkbox"],
+  .ep-shell input[type="radio"],
+  .ep-shell input[type="range"],
+  .ep-shell label:has(> input[type="checkbox"], > input[type="radio"])
+) {
+  cursor: pointer;
+}
+
+.ep-shell :where(
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="option"],
+  [role="switch"],
+  [role="checkbox"],
+  a[href],
+  select,
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="range"]
+):is(:disabled, [aria-disabled="true"]) {
   cursor: default;
 }
 
@@ -148,8 +180,14 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   background: transparent;
   white-space: nowrap;
   flex: none;
-  transition: color 140ms var(--ep-ease-out);
+  transition: color 120ms var(--ep-ease-out), scale 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* Every control fades between its colors unless it says otherwise. The press is press.ts, for all of them. */
+:where(button, a[href], summary, [role="button"], [role="tab"], [role="switch"], [role="option"], [role^="menuitem"]) {
+  transition: color 120ms ease-out, background-color 120ms ease-out, border-color 120ms ease-out, opacity 120ms ease-out;
+}
+
 
 .ep-btn:hover {
   color: var(--ep-accent);
@@ -230,7 +268,7 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   color: var(--ep-ink-2);
   background: transparent;
   flex: none;
-  transition: color 140ms var(--ep-ease-out);
+  transition: color 120ms var(--ep-ease-out), scale 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ep-ib:hover {
@@ -263,7 +301,7 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   white-space: nowrap;
   background: transparent;
   border-radius: var(--ep-radius-sm);
-  transition: color 140ms var(--ep-ease-out);
+  transition: color 120ms var(--ep-ease-out), scale 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ep-link:hover {
@@ -448,7 +486,8 @@ html[data-epigraph-blur-dialogs="false"] .ep-dlg-backdrop {
 @keyframes ep-dlg-scrim-in { from { opacity: 0; } }
 @keyframes ep-dlg-in { from { opacity: 0; translate: 0 6px; } }
 
-.ep-dlg button { cursor: default; }
+:where(.ep-dlg button) { cursor: pointer; }
+.ep-dlg button:is(:disabled, [aria-disabled="true"]) { cursor: default; }
 .ep-dlg__head { flex: none; }
 
 .ep-dlg h2 {

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use sysinfo::{Disks, Pid, System};
+use sysinfo::{Disks, Pid};
 use tauri::{AppHandle, Manager};
 use url::Url;
 use uuid::Uuid;
@@ -4160,7 +4160,7 @@ where
 }
 
 fn java_pid_uses_jar(pid: u32, jar_path: &Path) -> bool {
-    let system = System::new_all();
+    let system = crate::suwayomi_runtime::process_with_command_line(Pid::from_u32(pid));
     let Some(process) = system.process(Pid::from_u32(pid)) else {
         return false;
     };

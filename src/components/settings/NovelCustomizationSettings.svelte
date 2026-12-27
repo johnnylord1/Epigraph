@@ -450,7 +450,7 @@
   .is-code .settings-column { display: grid; grid-template-columns: var(--settings-group-columns); gap: 8px var(--settings-group-gap); align-items: start; }
 
   .tabs { grid-column: 1 / -1; display: flex; gap: 22px; margin-bottom: 10px; }
-  .tabs button { position: relative; height: 28px; padding: 0; border: 0; background: none; font: 500 13px/18px var(--ep-font-ui); color: var(--ep-ink-2); cursor: default; transition: color 150ms; }
+  .tabs button { position: relative; height: 28px; padding: 0; border: 0; background: none; font: 500 13px/18px var(--ep-font-ui); color: var(--ep-ink-2); cursor: pointer; transition: color 150ms; }
   .tabs button:hover, .tabs .is-on { color: var(--ep-ink-1); }
   .tabs .is-on::after { content: ""; position: absolute; bottom: 1px; left: 50%; width: 16px; height: 2px; margin-left: -8px; border-radius: var(--radius-full); background: var(--ep-accent); }
 

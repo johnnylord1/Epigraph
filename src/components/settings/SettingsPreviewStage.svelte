@@ -18,7 +18,7 @@
   import type { SyncdPairedDeviceView } from "../../lib/syncdDesktop";
   import { resolvePerformanceSettings } from "../../lib/runtimeSettings";
   import { store } from "../../store/state.svelte";
-  import { countBooksForCategory, sortBooksCategories } from "../../lib/library/domainCategories";
+  import { countBooksByCategory, sortBooksCategories } from "../../lib/library/domainCategories";
   import Cover from "../ui/Cover.svelte";
   import { setupCovers } from "../firstRun/setupCovers";
   import EpigraphMark from "../ui/EpigraphMark.svelte";
@@ -209,10 +209,11 @@
     const own = store.categories.filter((category) => category.id !== 0 && !hidden.includes(category.id)).sort((a, b) => a.order - b.order);
     const hiddenBooks = store.settings.hiddenBooksCategoryIds ?? [];
     const ownBooks = sortBooksCategories(store.settings.booksCategories).filter((category) => !hiddenBooks.includes(category.id));
+    const counts = !own.length && ownBooks.length ? countBooksByCategory(store.settings.booksCategoryAssignments) : null;
     const shelves = own.length
       ? own.slice(0, 8).map((category) => ({ id: String(category.id), name: category.name, count: category.mangas?.nodes?.length ?? 0 }))
       : ownBooks.length
-      ? ownBooks.slice(0, 8).map((category) => ({ id: `b${category.id}`, name: category.name, count: countBooksForCategory(category.id, store.settings.booksCategoryAssignments) }))
+      ? ownBooks.slice(0, 8).map((category) => ({ id: `b${category.id}`, name: category.name, count: counts?.get(category.id) ?? 0 }))
       : [];
     return shelves.map((shelf, index) => ({ ...shelf, tone: SHELF_TONES[index % SHELF_TONES.length] }));
   });

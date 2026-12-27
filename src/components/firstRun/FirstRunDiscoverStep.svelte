@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onMount } from "svelte";
   import {
     CaretLeft,
     CaretRight,
@@ -17,14 +17,14 @@
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { store } from "../../store/state.svelte";
   import {
-    createProductionFirstRunDiscoveryWorkflow,
     type FirstRunDiscoveryKind,
     type FirstRunDiscoveryWorkflow,
     type FirstRunWorkCard,
   } from "../../lib/setup/firstRunDiscoveryWorkflow";
 
   interface Props {
-    workflow?: FirstRunDiscoveryWorkflow;
+    /** Made and released by setup, which can have the popular titles ready before this step opens. */
+    workflow: FirstRunDiscoveryWorkflow;
     onLibraryChange?: (hasLibrary: boolean) => void;
     onCoverAdded?: (src: string, title: string) => void;
     onCoverRemoved?: (src: string) => void;
@@ -33,7 +33,7 @@
   }
 
   let {
-    workflow = createProductionFirstRunDiscoveryWorkflow(),
+    workflow,
     onLibraryChange = () => {},
     onCoverAdded = () => {},
     onCoverRemoved = () => {},
@@ -45,13 +45,21 @@
   let submittedQuery = $state("");
   let items = $state<readonly FirstRunWorkCard[]>([]);
   let selectedKind = $state<FirstRunDiscoveryKind | null>(null);
-  const shownKind = $derived(selectedKind ?? (items.some((item) => item.kind === "manga") ? "manga" : items[0]?.kind ?? "manga"));
-  const visibleItems = $derived(items.filter((item) => item.kind === shownKind));
   let loading = $state(true);
-  let saving = $state(false);
+  let sourceCounts = $state<Readonly<Record<FirstRunDiscoveryKind, number>>>({ manga: 0, novel: 0 });
+  /* While titles are on their way the sources decide what opens, so the switch does not move by itself. */
+  const shownKind = $derived.by((): FirstRunDiscoveryKind => {
+    if (selectedKind) return selectedKind;
+    if (loading) return sourceCounts.manga === 0 && sourceCounts.novel > 0 ? "novel" : "manga";
+    return items.some((item) => item.kind === "manga") ? "manga" : items[0]?.kind ?? "manga";
+  });
+  const visibleItems = $derived(items.filter((item) => item.kind === shownKind));
+  let staleKinds = $state<readonly FirstRunDiscoveryKind[]>([]);
+  const stale = $derived(staleKinds.includes(shownKind));
+  /* Titles are saved one after another behind the click; only leaving for good waits for them. */
+  let finishing = $state(false);
   let error = $state<{ cause: unknown; fallback: string } | null>(null);
   let failedSources = $state<readonly string[]>([]);
-  let sourceCounts = $state<Readonly<Record<FirstRunDiscoveryKind, number>>>({ manga: 0, novel: 0 });
   let mounted = false;
   let addedItems = $state<readonly FirstRunWorkCard[]>([]);
   let addedCount = $derived(addedItems.length);
@@ -97,7 +105,7 @@
     items = workflow.items.map((item) => ({ ...item }));
     addedItems = [...workflow.shelf];
     loading = workflow.loading;
-    saving = workflow.saving;
+    staleKinds = workflow.staleKinds;
     error = workflow.error ? { cause: workflow.error, fallback: "firstRun.discover.loadError" } : null;
     failedSources = [...workflow.failedSources];
     sourceCounts = { ...workflow.sourceCounts };
@@ -117,7 +125,6 @@
   }
 
   async function submitSearch() {
-    if (loading || saving) return;
     submittedQuery = query.trim();
     try { await workflow.search(submittedQuery); }
     catch (cause) { if (mounted) error = { cause, fallback: "firstRun.discover.searchError" }; }
@@ -125,7 +132,7 @@
 
   /* Emptying the field brings the popular titles back, without asking for Enter. */
   function onQueryInput() {
-    if (query.trim() || !submittedQuery || saving) return;
+    if (query.trim() || !submittedQuery) return;
     submittedQuery = "";
     void loadPopular();
   }
@@ -139,10 +146,11 @@
     if (item.inLibrary || item.status === "adding") return;
     try {
       const confirmed = await workflow.addToLibrary(item.id);
-      if (!mounted || !confirmed) return;
-      onLibraryChange(true);
+      if (!confirmed) return;
       const cover = coverSource(item);
       if (cover) onCoverAdded(cover, item.title);
+      if (!mounted) return;
+      onLibraryChange(true);
       celebrateAdd(button);
     } catch (cause) {
       if (mounted) error = { cause, fallback: "firstRun.discover.addError" };
@@ -159,13 +167,26 @@
     if (!item.pickedHere || item.status === "removing") return;
     try {
       const removed = await workflow.removeFromLibrary(item.id);
-      if (!mounted || !removed) return;
-      onLibraryChange(workflow.shelf.length > 0);
+      if (!removed) return;
       const cover = coverSource(item);
       if (cover) onCoverRemoved(cover);
+      if (mounted) onLibraryChange(workflow.shelf.length > 0);
     } catch (cause) {
       if (mounted) error = { cause, fallback: "firstRun.discover.removeError" };
     }
+  }
+
+  async function finish() {
+    if (finishing) return;
+    if (workflow.saving) {
+      finishing = true;
+      await workflow.settled();
+      finishing = false;
+      if (!mounted) return;
+      // A title that could not be saved is said here, before the step goes away.
+      if (error) return;
+    }
+    onContinue();
   }
 
   function hideBrokenCover(event: Event) {
@@ -176,14 +197,14 @@
     mounted = true;
     const unsubscribe = workflow.subscribe(syncState);
     syncState();
-    void loadPopular();
+    void workflow.start().catch((cause) => {
+      if (mounted) error = { cause, fallback: "firstRun.discover.loadError" };
+    });
     return () => {
       mounted = false;
       unsubscribe();
     };
   });
-
-  onDestroy(() => { void workflow.dispose(); });
 </script>
 
 <div class="discover-head" data-enter>
@@ -193,14 +214,14 @@
   </div>
   <div class="discover-tools">
     <div class="discover-kind" role="group" aria-label={$_("browse.contentType")}>
-      <button type="button" aria-pressed={shownKind === "manga"} disabled={saving} onclick={() => { selectedKind = "manga"; }}>{$_("common_comics")}</button>
-      <button type="button" aria-pressed={shownKind === "novel"} disabled={saving} onclick={() => { selectedKind = "novel"; }}>{$_("common_books")}</button>
+      <button type="button" aria-pressed={shownKind === "manga"} onclick={() => { selectedKind = "manga"; }}>{$_("common_comics")}</button>
+      <button type="button" aria-pressed={shownKind === "novel"} onclick={() => { selectedKind = "novel"; }}>{$_("common_books")}</button>
     </div>
     <form class="discover-toolbar" onsubmit={(event) => { event.preventDefault(); void submitSearch(); }}>
       <label class="fr-field discover-search">
         {#if loading && items.length > 0}<span class="fr-spinner"></span>{:else}<MagnifyingGlass size={15} />{/if}
         <input type="search" bind:value={query} oninput={onQueryInput} aria-label={$_("firstRun.discover.searchLabel")} placeholder={$_("firstRun.discover.searchPlaceholder")} />
-        {#if query.trim()}<button class="fr-link" type="submit" disabled={loading || saving}>{$_("firstRun.discover.search")}</button>{/if}
+        {#if query.trim()}<button class="fr-link" type="submit">{$_("firstRun.discover.search")}</button>{/if}
       </label>
     </form>
   </div>
@@ -210,20 +231,28 @@
   <div class="fr-error" role="alert">
     <WarningCircle size={18} />
     <span>{noticeText($_)}</span>
-    <button class="fr-link" type="button" disabled={loading || saving} onclick={retry}>{$_("firstRun.discover.retry")}</button>
+    <button class="fr-link" type="button" disabled={loading} onclick={retry}>{$_("firstRun.discover.retry")}</button>
   </div>
 {/if}
 
-{#if loading && items.length === 0}
-  <div class="work-grid" aria-live="polite" aria-busy="true" data-enter>
-    {#each Array(16) as _, index (index)}<div class="cover-skeleton fr-skeleton"></div>{/each}
-    <span class="visually-hidden">{$_("firstRun.discover.loading")}</span>
+{#if loading && visibleItems.length === 0}
+  <!-- Laid out as the titles that replace it, so nothing moves when they come. -->
+  <div class="cover-wall">
+    <div class="work-grid" aria-live="polite" aria-busy="true" data-enter>
+      {#each Array(16) as _, index (index)}
+        <div>
+          <div class="cover-skeleton fr-skeleton"></div>
+          <div class="work-copy" aria-hidden="true"><strong>&nbsp;</strong><small>&nbsp;</small></div>
+        </div>
+      {/each}
+      <span class="visually-hidden">{$_("firstRun.discover.loading")}</span>
+    </div>
   </div>
 {:else if visibleItems.length === 0 && !error}
   <div class="fr-empty">{submittedQuery ? $_("firstRun.discover.noResults") : sourceCounts[shownKind] === 0 ? $_("firstRun.discover.noExtensions") : $_("firstRun.discover.empty")}</div>
 {:else}
   <div class="cover-wall">
-    <div class="work-grid" class:is-searching={loading} aria-live="polite" aria-busy={loading}>
+    <div class="work-grid" class:is-searching={stale} aria-live="polite" aria-busy={loading}>
       {#each visibleItems as item, idx (item.id)}
         <article
           class="work-card"
@@ -243,7 +272,7 @@
               class:is-on={item.inLibrary}
               class:is-busy={item.status === "adding" || item.status === "removing"}
               type="button"
-              disabled={loading || saving || (item.inLibrary && !item.pickedHere) || item.status === "adding" || item.status === "removing"}
+              disabled={stale || finishing || (item.inLibrary && !item.pickedHere) || item.status === "adding" || item.status === "removing"}
               aria-pressed={item.pickedHere ? true : undefined}
               aria-label={item.pickedHere ? $_("firstRun.discover.removeNamed", { name: item.title }) : item.inLibrary ? $_("firstRun.discover.inLibraryNamed", { name: item.title }) : $_("firstRun.discover.addNamed", { name: item.title })}
               onclick={(event) => item.pickedHere ? remove(item) : add(item, event.currentTarget)}
@@ -262,7 +291,7 @@
 {/if}
 
 <div class="fr-footer">
-  <button class="fr-btn" type="button" disabled={loading || saving} onclick={onBack}><CaretLeft class="fr-arrow-back" size={16} /> {$_("firstRun.discover.back")}</button>
+  <button class="fr-btn" type="button" onclick={onBack}><CaretLeft class="fr-arrow-back" size={16} /> {$_("firstRun.discover.back")}</button>
   <span class="fr-spacer"></span>
   <span class="shelf-stack" style:--n={shelfStack.length} aria-hidden="true">
       {#each shelfStack as added, idx (added.id)}
@@ -279,7 +308,7 @@
   <span class="counter" class:is-bumped={counterBump} bind:this={counter} aria-live="polite">
     <span class="counter-number">{addedCount}</span>{addedCount === 1 ? $_("firstRun.discover.addedOne") : $_("firstRun.discover.added")}
   </span>
-  <button class="fr-btn fr-btn--primary fr-discover-finish" type="button" disabled={saving} onclick={onContinue}>{$_("firstRun.discover.finish")}</button>
+  <button class="fr-btn fr-btn--primary fr-discover-finish" type="button" disabled={finishing} aria-busy={finishing} onclick={finish}>{#if finishing}<span class="fr-dots"><i></i><i></i><i></i></span>{/if}{$_("firstRun.discover.finish")}</button>
 </div>
 
 <style>
@@ -288,7 +317,7 @@
   .discover-head > div:first-child { min-width: 0; }
   .discover-tools { display: flex; align-items: center; gap: 22px; margin-inline-start: auto; padding-bottom: 4px; }
   .discover-kind { display: flex; gap: 18px; }
-  .discover-kind button { padding: 0; color: var(--ep-ink-3); font-size: 17px; font-weight: 600; line-height: 22px; letter-spacing: -0.015em; cursor: default; transition: color 0.4s; }
+  .discover-kind button { padding: 0; color: var(--ep-ink-3); font-size: 17px; font-weight: 600; line-height: 22px; letter-spacing: -0.015em; cursor: pointer; transition: color 0.4s; }
   .discover-kind button:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: 4px; }
   .discover-kind button:hover,
   .discover-kind button[aria-pressed="true"] { color: var(--ep-ink-1); }
@@ -338,7 +367,7 @@
     position: relative;
     min-width: 0;
     transform-origin: 50% 0;
-    animation: discover-in 1s calc(0.35s + var(--r, 0) * 110ms + var(--c, 0) * 45ms) cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: discover-in 0.5s calc(0.08s + var(--r, 0) * 45ms + var(--c, 0) * 20ms) cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .cover {
     position: relative;
@@ -357,7 +386,7 @@
   .work-card.is-added .cover { box-shadow: 0 0 0 2px var(--ep-accent), 0 18px 40px -16px var(--ep-accent); }
   .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   /* The whole cover is the button; its mark only shows what happened. */
-  .add { position: absolute; inset: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: default; }
+  .add { position: absolute; inset: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
   .add:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: -2px; }
   .add-mark {
     position: absolute;
@@ -392,7 +421,7 @@
   }
   .work-copy small { color: var(--ep-ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  @keyframes discover-in { from { opacity: 0; transform: translateY(-30px) rotateX(-40deg); filter: blur(8px); } }
+  @keyframes discover-in { from { opacity: 0; transform: translateY(-30px) rotateX(-40deg); } }
   @keyframes discover-pop { from { transform: scale(1.28) rotate(0); } }
   :global(.discover-flyer) {
     position: fixed;

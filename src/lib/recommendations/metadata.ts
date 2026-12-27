@@ -1,3 +1,4 @@
+import { rememberForText } from "./memory";
 import { normalizeToken } from "./normalization";
 
 const STRUCTURAL_METADATA_TAGS = new Set([
@@ -156,7 +157,7 @@ const LANGUAGE_METADATA_TAGS = new Set([
   "zh",
 ]);
 
-export function isRecommendationMetadataTag(tag: string): boolean {
+export const isRecommendationMetadataTag = rememberForText((tag: string): boolean => {
   if (STRUCTURAL_METADATA_TAGS.has(tag) || LANGUAGE_METADATA_TAGS.has(tag)) return true;
 
   const parts = tag.split(" ").filter(Boolean);
@@ -166,7 +167,7 @@ export function isRecommendationMetadataTag(tag: string): boolean {
   return LANGUAGE_METADATA_TAGS.has(language)
     && /^[a-z]{2,3}$/.test(region ?? "")
     && (parts.length === 2 || /^[a-z]{2,3}$/.test(parts[2] ?? ""));
-}
+});
 
 // Sources and trackers name the same genre differently ("Battle / Action",
 // "Sci-Fi / Fantasy", "Romantic Comedy" vs "Action", "Sci-Fi", "Romance").
@@ -223,7 +224,7 @@ const TAG_ALIASES = new Map<string, string[]>([
   ["venganza", ["revenge"]],
 ]);
 
-export function recommendationTagTokens(tag: string): string[] {
+export const recommendationTagTokens = rememberForText((tag: string): readonly string[] => {
   const tokens = new Set<string>();
   for (const part of tag.split(COMPOUND_TAG_SEPARATOR)) {
     const normalized = normalizeToken(part);
@@ -231,4 +232,4 @@ export function recommendationTagTokens(tag: string): string[] {
     for (const token of TAG_ALIASES.get(normalized) ?? [normalized]) tokens.add(token);
   }
   return [...tokens];
-}
+});

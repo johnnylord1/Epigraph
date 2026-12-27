@@ -1124,7 +1124,7 @@
   .te-page-row small { display: block; margin-top: 2px; color: var(--ep-ink-3); font: 400 12px/16px var(--ep-font-ui); }
   .te-page-row .te-name-input { flex: 0 1 166px; height: 30px; padding: 0; font: 500 12px/18px var(--ep-font-ui); color: var(--ep-ink-1); border-bottom-color: var(--ep-line); }
   .te-page-row .te-name-input:focus { border-bottom-color: var(--ep-accent); }
-  .te-page-row select, .te-page-row button { padding: 0; background: none; border: 0; color: var(--ep-ink-2); font: 500 13px/18px var(--ep-font-ui); cursor: default; }
+  .te-page-row select, .te-page-row button { padding: 0; background: none; border: 0; color: var(--ep-ink-2); font: 500 13px/18px var(--ep-font-ui); cursor: pointer; }
   .te-page-row button:hover { color: var(--ep-ink-1); }
   .te-page-row option { background: var(--ep-bg-overlay); }
   .te-page-row .te-danger, .te-page-row .te-danger:hover { color: var(--ep-danger); }
@@ -1146,7 +1146,7 @@
   .te-page-rail b { position: absolute; left: var(--te-rail); top: 7px; z-index: 1; width: 12px; height: 12px; margin-left: -6px; border-radius: var(--radius-full); background: var(--ep-ink-1); box-shadow: var(--ep-shadow-cover); transition: transform 140ms var(--ep-ease-out); }
   .te-page-rail:hover b { transform: scale(1.15); }
   .te-page-rail:has(input:focus-visible) b { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
-  .te-page-rail input { position: absolute; inset: 0 -6px; z-index: 2; width: 172px; height: 100%; margin: 0; opacity: 0; cursor: default; }
+  .te-page-rail input { position: absolute; inset: 0 -6px; z-index: 2; width: 172px; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
   .te-advanced { margin-top: 12px; }
   .te-advanced summary { list-style: none; color: var(--ep-ink-2); font: 500 12px/18px var(--ep-font-ui); }
   .te-advanced summary:hover { color: var(--ep-ink-1); }

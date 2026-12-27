@@ -49,6 +49,24 @@ describe("buildSyncdQrDataUrl", () => {
   });
 });
 
+describe("repeated codes", () => {
+  it("draws the same payload once and a new payload again", async () => {
+    const first = buildSyncdQrDataUrl("payload-a");
+    expect(buildSyncdQrDataUrl("payload-a")).toBe(first);
+    const second = buildSyncdQrDataUrl("payload-b");
+    expect(second).not.toBe(first);
+    expect(await second).not.toBe(await first);
+  });
+
+  it("tries again after a code that could not be drawn", async () => {
+    const tooLong = "x".repeat(5000);
+    const failed = buildSyncdQrDataUrl(tooLong);
+    await expect(failed).rejects.toThrow();
+    expect(buildSyncdQrDataUrl(tooLong)).not.toBe(failed);
+    await expect(buildSyncdQrDataUrl(tooLong)).rejects.toThrow();
+  });
+});
+
 describe("syncdBundleFromQr", () => {
   const json = JSON.stringify({ serverId: "server-a", deviceName: "DÉSKTOP ~?>" });
 

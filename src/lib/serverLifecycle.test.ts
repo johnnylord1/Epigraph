@@ -248,6 +248,13 @@ describe("server lifecycle notifications", () => {
     expect(invoke.mock.calls.length).toBe(callsAfterAnswer);
   });
 
+  it("asks a starting server often and one that stays down seldom", async () => {
+    const { serverProbeDelay } = await import("./serverLifecycle");
+    expect(serverProbeDelay(Date.now())).toBe(200);
+    expect(serverProbeDelay(Date.now() - 59_000)).toBe(200);
+    expect(serverProbeDelay(Date.now() - 60_000)).toBe(2000);
+  });
+
   it("stops probing when cancelled or after giving up", async () => {
     const dispatchEvent = vi.fn();
     vi.stubGlobal("window", { dispatchEvent });

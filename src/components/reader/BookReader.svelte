@@ -3051,7 +3051,7 @@
   .reader-book-search form { display: flex; gap: 12px; align-items: center; margin: 0 0 8px; }
   .reader-book-search .reader-book-match {
     display: grid; gap: 2px; width: calc(100% + 20px); margin-inline: -10px; padding: 8px 10px; border: 0; border-radius: var(--ep-radius-md);
-    background: transparent; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: default;
+    background: transparent; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer;
   }
   .reader-book-match strong { color: var(--ep-ink-1); font-size: 13px; font-weight: 500; line-height: 18px; }
   .reader-book-match span { color: var(--ep-ink-2); font-size: 12px; line-height: 17px; }

@@ -122,7 +122,7 @@ export async function fetchSourceMangaChapters(
   return { fetchChapters: { chapters: chapters.map(toChapter) } };
 }
 
-type ChapterPagesRelay = (input: { chapterId: number; mangaId: number }) => Promise<unknown>;
+type ChapterPagesRelay = (input: { chapterId: number; mangaId: number; fresh?: boolean }) => Promise<unknown>;
 
 let chapterPagesRelay: ChapterPagesRelay | null = null;
 const pendingPageLists = new WeakMap<object, Map<string, Promise<string[]>>>();
@@ -132,13 +132,14 @@ export function setChapterPagesRelay(next: ChapterPagesRelay | null) {
   chapterPagesRelay = next;
 }
 
+/** `fresh` only matters to a detached window: the main one may still hold a list that has to be replaced. */
 export async function fetchSourceChapterPages(
-  input: { chapterId: number; mangaId?: number },
+  input: { chapterId: number; mangaId?: number; fresh?: boolean },
   signal?: AbortSignal,
 ): Promise<{ fetchChapterPages: { pages: string[] } }> {
   const target = { chapterId: input.chapterId, mangaId: input.mangaId ?? 0 };
   if (chapterPagesRelay) {
-    const pages = await chapterPagesRelay(target);
+    const pages = await chapterPagesRelay(input.fresh ? { ...target, fresh: true } : target);
     if (!Array.isArray(pages) || pages.some((url) => typeof url !== "string")) throw new Error("Chapter pages were not returned.");
     return { fetchChapterPages: { pages } };
   }

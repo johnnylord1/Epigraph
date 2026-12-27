@@ -2820,7 +2820,7 @@
   "firstRun_shell_completeOnShelfOne": "One title is waiting on your shelf.",
   "firstRun_shell_completeOnShelf": "{count} titles are waiting on your shelf.",
   "firstRun_sync_title": "Sync with another device",
-  "firstRun_sync_lede": "Merge your library, progress and settings with Epigraph on another computer or phone on the same network. Both sides keep their data; the most recent progress wins. To add devices later, use Settings › Sync.",
+  "firstRun_sync_lede": "Merge your library, progress and settings with Epigraph on another computer or phone on the same network. Both sides keep their data; the furthest progress wins. To add devices later, use Settings › Sync.",
   "firstRun_sync_matchTitle": "Do the codes match?",
   "firstRun_sync_phoneTitle": "Scan this with your phone",
   "firstRun_sync_phoneLede": "In the Epigraph app on your phone, open Settings › Epigraph Core › Scan desktop QR code.",

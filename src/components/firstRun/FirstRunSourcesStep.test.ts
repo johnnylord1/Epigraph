@@ -82,7 +82,7 @@ it("bounds large catalogs, supports searching, and does not offer to install an 
   expect(screen.getByRole("button", { name: "Install Extension 29" })).toBeTruthy();
 });
 
-it("shows installation progress while blocking navigation, then exposes a retry after failure", async () => {
+it("shows installation progress and leaves the step free, then exposes a retry after failure", async () => {
   let rejectInstall!: (cause: Error) => void;
   const installExtension = vi.fn().mockImplementationOnce(() => new Promise((_, reject) => { rejectInstall = reject; })).mockResolvedValue(undefined);
   const workflow = createFirstRunSourcesWorkflow({
@@ -95,15 +95,50 @@ it("shows installation progress while blocking navigation, then exposes a retry 
   await waitFor(() => expect(screen.getByRole("button", { name: "Install Extension" }).hasAttribute("disabled")).toBe(false));
   await fireEvent.click(screen.getByRole("button", { name: "Install Extension" }));
   expect(await screen.findByText("Installing…")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Back" }).hasAttribute("disabled")).toBe(true);
   await fireEvent.click(screen.getByRole("button", { name: "Back" }));
-  expect(onBack).not.toHaveBeenCalled();
+  expect(onBack).toHaveBeenCalledOnce();
   rejectInstall(new Error("Connection interrupted"));
   await waitFor(() => expect(screen.getByRole("button", { name: "Install Extension" }).hasAttribute("disabled")).toBe(false));
   expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(true);
   await fireEvent.click(screen.getByRole("button", { name: "Install Extension" }));
   expect(await screen.findByText("Installed")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(false);
+});
+
+it("installs every extension clicked while another one is still installing, one at a time", async () => {
+  const releases: Array<() => void> = [];
+  const installExtension = vi.fn(() => new Promise<void>((resolve) => { releases.push(resolve); }));
+  const extension = { lang: "en", version: "1", iconUrl: null, installed: false, status: "idle" as const };
+  const workflow = createFirstRunSourcesWorkflow({
+    addRepository: vi.fn(), installExtension,
+    loadRepositories: async () => [{ id: "repo", kind: "manga", name: "Repo", url: "https://repo.test", extensions: [
+      { ...extension, id: "a", name: "Alpha" }, { ...extension, id: "b", name: "Beta" },
+    ] }],
+  });
+  const onContinue = vi.fn();
+  render(FirstRunSourcesStep, { props: { workflow, onContinue } });
+  const alpha = await screen.findByRole("button", { name: "Install Alpha" });
+  await waitFor(() => expect(alpha.hasAttribute("disabled")).toBe(false));
+  await fireEvent.click(alpha);
+  await fireEvent.click(screen.getByRole("button", { name: "Install Beta" }));
+  expect(screen.getAllByText("Installing…")).toHaveLength(2);
+  expect(installExtension).toHaveBeenCalledTimes(1);
+  releases[0]();
+  await waitFor(() => expect(installExtension).toHaveBeenCalledTimes(2));
+  await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(onContinue).toHaveBeenCalledOnce();
+  releases[1]();
+  await waitFor(() => expect(screen.getAllByText("Installed")).toHaveLength(2));
+});
+
+it("opens filled in when the list was read before, and reads it again quietly", async () => {
+  const loadRepositories = vi.fn(async (): Promise<FirstRunRepository[]> => [{ id: "repo", kind: "manga", name: "Repo", url: "https://repo.test", extensions: [] }]);
+  const workflow = createFirstRunSourcesWorkflow({ addRepository: vi.fn(), installExtension: vi.fn(), loadRepositories });
+  await workflow.hydrate();
+  const { container } = render(FirstRunSourcesStep, { props: { workflow } });
+  expect(screen.getByText("Repo")).toBeTruthy();
+  expect(container.querySelector(".fr-skeleton")).toBeNull();
+  await waitFor(() => expect(loadRepositories).toHaveBeenCalledTimes(2));
 });
 
 it("switches extension catalogs while keeping both repositories visible", async () => {

@@ -3,6 +3,7 @@
   import { translate } from "../../lib/i18n/runtime";
   import { onDestroy, onMount, untrack } from "svelte";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
+  import { readLibraryWorks } from "../../lib/library/readLibrary";
   import { cache, CACHE_GROUPS, CACHE_KEYS, DEFAULT_TTL_MS } from "../../lib/cache";
   import {
     buildBooksSectionState,
@@ -23,6 +24,7 @@
     buildNovelDetailRecordFromLibrary,
     getNovelLibraryChapters,
     getNovelLibraryEntry,
+    getNovelReaderTarget,
     getNovelResumeChapter,
     loadNovelLibraryState,
     peekNovelLibraryState,
@@ -83,7 +85,6 @@
     GET_CATEGORIES_SUMMARY,
     GET_CATEGORIES_WITH_MANGA_IDS,
     GET_CHAPTERS,
-    GET_LIBRARY,
     GET_LIBRARY_CHAPTER_COUNTS,
     GET_LIBRARY_TRACKING_SUMMARY,
     GET_SOURCES,
@@ -178,7 +179,8 @@
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { mangaLibraryTimes } from "../../lib/library/sortTimes";
   import { chapterLabel } from "../../lib/library/chapterLabel";
-  import { latestHistoryEntry, resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
+  import { latestHistoryEntry, resumeChapterInReadingOrder, resumeElsewhere } from "../../lib/library/resumeChapter";
+  import { prepareResumeSoon } from "../../lib/reader/chapterReadahead";
   import { naturalSortDir } from "../../lib/library/sortOrder";
   import LibraryEmptyState from "../library/LibraryEmptyState.svelte";
   import LibraryConfirmRemovalModal from "../library/LibraryConfirmRemovalModal.svelte";
@@ -667,15 +669,14 @@
   async function loadLibrary() {
     const nodes = await cache.get(
       CACHE_KEYS.LIBRARY,
-      () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((data) => data.mangas.nodes),
+      () => readLibraryWorks(),
       DEFAULT_TTL_MS,
       CACHE_GROUPS.LIBRARY,
     );
     if (nodes.length > 0) return nodes;
 
     cache.clear(CACHE_KEYS.LIBRARY);
-    const live = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS)
-      .then((data) => data.mangas.nodes)
+    const live = await readLibraryWorks()
       .catch(() => nodes);
     if (live.length > 0) cache.set(CACHE_KEYS.LIBRARY, live, CACHE_GROUPS.LIBRARY);
     return live;
@@ -714,17 +715,12 @@
     if (now - lastLiveLibrarySnapshotRefreshAt < 10_000) return store.libraryMangaSnapshot;
     lastLiveLibrarySnapshotRefreshAt = now;
     liveLibrarySnapshotRefreshInFlight = (async () => {
-    const data = await gql<{ mangas: { nodes: Manga[] } }>(
-      GET_LIBRARY,
-      undefined,
-      undefined,
-      LIBRARY_GQL_TIMEOUT_MS,
-    );
-    const normalized = normalizeLoadedLibrary(data.mangas.nodes);
+    const works = await readLibraryWorks();
+    const normalized = normalizeLoadedLibrary(works);
     setLibraryMangaSnapshot(normalized);
     cache.set(CACHE_KEYS.LIBRARY, normalized, CACHE_GROUPS.LIBRARY);
     persistCurrentLibrarySnapshot(store.categories);
-    if (data.mangas.nodes.some((manga: any) => typeof manga.chapters?.totalCount !== "number")) {
+    if (works.some((manga: any) => typeof manga.chapters?.totalCount !== "number")) {
       void refreshLibraryChapterCounts();
     }
     return normalized;
@@ -1581,6 +1577,26 @@
     };
   });
 
+  // Continue reading is the likeliest click here, so its chapter is ready before it.
+  const continueComicId = $derived(
+    libraryRuntimeReady && store.frontPage === "library" && !store.activeManga && !store.activeChapter && visualLibrarySection === "comics"
+      ? featuredComic?.id ?? null
+      : null,
+  );
+  $effect(() => {
+    const mangaId = continueComicId;
+    if (mangaId === null) return;
+    const manga = untrack(() => genreFilteredComicsManga.find((entry) => entry.id === mangaId));
+    if (manga) return prepareResumeSoon(async () => {
+      const lastOpened = latestHistoryEntry(store.history, manga.id)?.chapterId ?? null;
+      const { chapters, target } = await comicResume(manga);
+      continueElsewhere = { key: `${manga.id}:${lastOpened}`, name: resumeElsewhere(chapters, target, lastOpened)?.name ?? null };
+      return target;
+    });
+  });
+  // After a look at another chapter, the hero names the one Continue opens instead.
+  let continueElsewhere = $state.raw<{ key: string; name: string | null } | null>(null);
+
   function openSettingsAt(tab: "storage" | "sync-pair" | "library") {
     setRuntimeSettingsTab(tab);
     setSettingsOpen(true);
@@ -1676,7 +1692,14 @@
     };
   });
 
-  const featuredWork = $derived(visualLibrarySection === "books" ? featuredBook : featuredComic);
+  const featuredComicNamed = $derived.by(() => {
+    if (!featuredComic || !continueElsewhere?.name) return featuredComic;
+    const lastOpened = latestHistoryEntry(store.history, featuredComic.id)?.chapterId ?? null;
+    return continueElsewhere.key === `${featuredComic.id}:${lastOpened}`
+      ? { ...featuredComic, detail: chapterLabel(continueElsewhere.name) }
+      : featuredComic;
+  });
+  const featuredWork = $derived(visualLibrarySection === "books" ? featuredBook : featuredComicNamed);
   const entireLibraryEmpty = $derived(allManga.length === 0 && store.books.length === 0 && novelsLibraryState.entries.length === 0);
 
   // A library already read at startup never loads its sources here, and the empty page names them.
@@ -2000,11 +2023,15 @@
     if (active) openMigrationDialog({ kind: "novel", active, onMigrated: () => bumpContentSetupVersion() });
   }
 
-  async function resumeComic(manga: Manga) {
+  async function comicResume(manga: Manga) {
     const recent = latestHistoryEntry(store.history, manga.id);
+    const chapters = await comicChaptersInReadingOrder(manga);
+    return { chapters, target: resumeChapterInReadingOrder(chapters, recent?.chapterId) };
+  }
+
+  async function resumeComic(manga: Manga) {
     try {
-      const chapters = await comicChaptersInReadingOrder(manga);
-      const target = resumeChapterInReadingOrder(chapters, recent?.chapterId);
+      const { chapters, target } = await comicResume(manga);
       if (target) openReader(target, chapters, manga);
       else openMangaDetail(manga);
     } catch (resumeError) {
@@ -2014,20 +2041,9 @@
   }
 
   function resumeNovel(novelId: string) {
-    const entry = getNovelLibraryEntry(novelsLibraryState, novelId);
-    const chapter = getNovelResumeChapter(novelsLibraryState, novelId);
-    const sourceId = entry?.source.sourceId ?? entry?.source.pluginId;
-    if (!entry || !chapter || !sourceId) {
-      openNovelCard(novelId);
-      return;
-    }
-    setActiveNovelReader({
-      novelId,
-      chapterId: chapter.id,
-      chapterPath: chapter.path,
-      chapterTitle: chapter.title,
-      sourceId,
-    });
+    const target = getNovelReaderTarget(novelsLibraryState, novelId);
+    if (target) setActiveNovelReader(target);
+    else openNovelCard(novelId);
   }
 
   function createCollectionsReorderApi(): LibraryCollectionsReorderApi | null {
@@ -3089,7 +3105,9 @@
     flex-wrap: wrap;
     gap: 8px 28px;
     min-width: 0;
-    padding: 16px var(--library-shell-padding-x, 40px) 0;
+    /* Keep the breathing space above the scroll pane so scrolled cards clip cleanly below the bar,
+       with the same room as at scroll top (16px here + 4px inside the scroll pane = 20px). */
+    padding: 16px var(--library-shell-padding-x, 40px) 16px;
   }
 
   .library-tools-row :global(.toolbar--actions-only) {

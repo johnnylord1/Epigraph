@@ -13,7 +13,7 @@
 
 .rp-panel button {
   font-family: inherit;
-  cursor: default;
+  cursor: pointer;
 }
 
 .rp-panel .rp-rows {
@@ -356,7 +356,7 @@
   opacity: 0;
   color: var(--ep-ink-1);
   background: var(--color-reader-panel-source);
-  cursor: default;
+  cursor: pointer;
 }
 
 .rp-panel .rp-pick.is-disabled {
@@ -516,7 +516,7 @@
   opacity: 0;
   color: var(--ep-ink-1);
   background: var(--color-reader-panel-source);
-  cursor: default;
+  cursor: pointer;
 }
 
 .rp-panel .rp-note:first-child { margin-top: 0; }
@@ -616,7 +616,7 @@
   font-size: 12px;
   font-weight: 500;
   line-height: 18px;
-  cursor: default;
+  cursor: pointer;
   transition: color 120ms ease-out;
 }
 

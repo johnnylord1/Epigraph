@@ -435,11 +435,6 @@
     transform: none;
   }
 
-  .card.n-library-card:active {
-    transform: scale(0.975);
-    transition-duration: 90ms;
-  }
-
   .resume-link {
     position: absolute;
     top: calc(10px * var(--component-library-scale, 1));
@@ -852,13 +847,13 @@
        background or mask position repaints every card on every frame. */
     animation: coverProgressLiquidFlow 6.8s linear infinite;
     animation-play-state: paused;
-    will-change: transform;
   }
 
   /* Only the card being pointed at flows. Every visible card flowing at once keeps the compositor
      drawing at full frame rate for as long as the library sits open. */
   .card.library-motion-running:is(:hover, :focus-visible) .cover-progress-fill::before {
     animation-play-state: running;
+    will-change: transform;
   }
 
   .cover-progress-wave {
@@ -871,11 +866,11 @@
     opacity: 0.6;
     animation: coverProgressWaveFlow 6.8s linear infinite;
     animation-play-state: paused;
-    will-change: transform;
   }
 
   .card.library-motion-running:is(:hover, :focus-visible) .cover-progress-wave {
     animation-play-state: running;
+    will-change: transform;
   }
 
   .cover-progress-fill::after {

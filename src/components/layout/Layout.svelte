@@ -42,11 +42,13 @@
   import { FIRST_RUN_COMPLETED_EVENT, FIRST_RUN_REOPENED_EVENT, readFirstRunPathChosen, readFirstRunPending as readFirstRunMarker, readFirstRunReopenedByUser, writeCompletedFirstRunMarker } from "../../lib/firstRun";
   import { mirrorFirstRunMarker, restoreDurableFirstRunCompletion } from "../../lib/firstRunDurable";
   import FirstRun from "../firstRun/FirstRun.svelte";
-  import { announceServerWhenReady } from "../../lib/serverLifecycle";
+  import { announceServerWhenReady, SERVER_READY_EVENT } from "../../lib/serverLifecycle";
+  import { isUntouchedInstall } from "../../lib/untouchedInstall";
+  import { firstRunLaunch } from "../firstRun/firstRunLaunch.svelte";
   import { hasDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
   import { cubicIn } from "svelte/easing";
   import type { TransitionConfig } from "svelte/transition";
-  import { handOver, playRouteArrival, playShellEntrance, prefersReducedMotion } from "../../lib/motion/motion";
+  import { afterPaint, handOver, playRouteArrival, playShellEntrance, playShellPageEntrance, prefersReducedMotion, startHandOver } from "../../lib/motion/motion";
 
   interface Props {
     returningFromReader?: boolean;
@@ -162,22 +164,41 @@
   // Setup pending at launch waits until the app is known to be empty: an app that already holds
   // works, sources or repositories opens as it is, and setup is marked done without showing it.
   let firstRunLaunchCheck = $state(firstRunPendingAtLaunch && !readFirstRunReopenedByUser());
+  // Setup plays its entrance once, so it also waits for the launch screen to start leaving.
+  const firstRunHeld = $derived(firstRunLaunchCheck || firstRunLaunch.covered);
   // The check could not reach the server: setup opens with a way to skip it, and the check goes
   // on in the background until the server answers. The notice joins only if that takes long.
   let firstRunServerUnavailable = $state(false);
   let firstRunServerNotice = $state(false);
+  // Setup opened over a new install while its server starts; nothing is wrong unless it stays silent.
+  let firstRunServerStarting = $state(false);
   // The server answered later with data while the user was already working through a setup path:
   // setup stays, but can be left.
   let firstRunSkippable = $state(false);
   // The shell that replaces a finished setup arrives as it does behind the splash.
   let firstRunShown = false;
   $effect(() => {
-    if (firstRunPending && !firstRunLaunchCheck) firstRunShown = true;
+    if (firstRunPending && !firstRunHeld) firstRunShown = true;
   });
   function arriveAfterFirstRun(node: HTMLElement) {
     if (!firstRunShown) return;
     firstRunShown = false;
     playShellEntrance(node);
+    if (waitingPages.length > 0) afterPaint(() => void mountPagesAfterFirstRun(node));
+  }
+  // Mounting the shell and every kept page in one go froze the click that ends setup. The shell comes
+  // with the click, the front page after that frame has painted, and the pages behind it at rest.
+  const PAGES_BEHIND_WAIT_MS = 1200;
+  let waitingPages = $state.raw<readonly KeepAlivePage[]>([]);
+  let pagesBehindTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(pagesBehindTimer));
+  async function mountPagesAfterFirstRun(node: HTMLElement) {
+    waitingPages = KEEP_ALIVE_PAGES.filter((key) => key !== navPage);
+    await tick();
+    if (!node.isConnected) return;
+    playShellPageEntrance(node);
+    clearTimeout(pagesBehindTimer);
+    pagesBehindTimer = setTimeout(() => { waitingPages = []; }, PAGES_BEHIND_WAIT_MS);
   }
 
   function readFirstRunPending() {
@@ -207,7 +228,23 @@
     window.dispatchEvent(new Event(FIRST_RUN_COMPLETED_EVENT));
   }
 
+  // The click only starts setup's exit; the shell mounts under it once that frame is drawn.
+  let setupLeaving = false;
   function finishFirstRun() {
+    if (setupLeaving) return;
+    if (!startHandOver(firstRunElement)) {
+      openShellAfterFirstRun();
+      return;
+    }
+    setupLeaving = true;
+    afterPaint(() => {
+      setupLeaving = false;
+      openShellAfterFirstRun();
+    });
+  }
+
+  function openShellAfterFirstRun() {
+    if (!prefersReducedMotion()) waitingPages = KEEP_ALIVE_PAGES;
     firstRunPending = false;
     window.dispatchEvent(new Event(FIRST_RUN_COMPLETED_EVENT));
   }
@@ -222,8 +259,16 @@
     const serverUrl = store.runtimeServerUrl;
     if (!profileId || !serverUrl) return;
     let cancelled = false;
-    const probe = probeInstallContent(profileId, serverUrl).catch(() => "unknown" as const);
     void (async () => {
+      // A new install is known to be empty from the disk, before its server ever answered.
+      if (await isUntouchedInstall(profileId, serverUrl)) {
+        if (cancelled) return;
+        firstRunServerStarting = true;
+        firstRunLaunchCheck = false;
+        return;
+      }
+      if (cancelled) return;
+      const probe = probeInstallContent(profileId, serverUrl).catch(() => "unknown" as const);
       if (await restoreDurableFirstRunCompletion({ profileId, serverUrl })) {
         if (cancelled) return;
         firstRunLaunchCheck = false;
@@ -241,6 +286,21 @@
       firstRunLaunchCheck = false;
     })();
     return () => { cancelled = true; };
+  });
+
+  $effect(() => {
+    if (!firstRunServerStarting || !firstRunPending) return;
+    const ready = () => { firstRunServerStarting = false; };
+    const timer = setTimeout(() => {
+      firstRunServerStarting = false;
+      firstRunServerUnavailable = true;
+      firstRunServerNotice = true;
+    }, FIRST_RUN_SERVER_NOTICE_MS);
+    window.addEventListener(SERVER_READY_EVENT, ready, { once: true });
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener(SERVER_READY_EVENT, ready);
+    };
   });
 
   // Keeps checking while the server is silent, through the app's own background server watch.
@@ -834,6 +894,8 @@
   $effect(() => {
     const nextPage = navPage;
     void loadPage(nextPage);
+    // Moving on before the pages behind have mounted brings them all in, so none unmounts again.
+    if (untrack(() => waitingPages.length < KEEP_ALIVE_PAGES.length && waitingPages.some((key) => key === nextPage))) waitingPages = [];
   });
 
   // Selection and input update immediately; mounted pages keep their scroll position.
@@ -965,7 +1027,7 @@
           console.warn("Home preload did not complete; navigation will retry it.", error);
         });
     });
-    // Downloads, Settings and work details unmount, so their first visit would wait on the chunk.
+    // Downloads, Settings, Browse and work details have a first visit that would wait on the chunk.
     // Preloading them as soon as the shell goes idle lets that visit render in the same frame as the click.
     const runIdlePreload = () => {
       for (const key of ["series", "novel", "book"] as const) {
@@ -976,7 +1038,7 @@
           })
           .catch(() => {});
       }
-      for (const key of ["downloads", "settings"] as const) {
+      for (const key of ["downloads", "settings", "search"] as const) {
         void getCachedComponent(pageComponentPromises, key, pageLoaders[key])
           .then((component) => { pageComponentCache.set(key, component); })
           .catch(() => {});
@@ -1043,7 +1105,7 @@
   {/if}
 {/snippet}
 
-{#if firstRunPending && firstRunLaunchCheck}
+{#if firstRunPending && firstRunHeld}
   <div class="first-run-layout" aria-busy="true"></div>
 {:else if firstRunPending}
   <div class="first-run-layout" out:handOver bind:this={firstRunElement}>
@@ -1085,7 +1147,7 @@
   {/if}
   <div class="main ep-canvas" class:main--settings={navPage === "settings"} data-selected-route={navPage} inert={detailChrome} bind:this={mainElement}>
     {#each KEEP_ALIVE_PAGES as key (key)}
-      {#if keptPages[key]}
+      {#if keptPages[key] && !waitingPages.includes(key)}
         {@const KeptPage = keptPages[key]}
         <div
           class="page-keepalive"

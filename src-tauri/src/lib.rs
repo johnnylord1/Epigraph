@@ -19,11 +19,13 @@ mod suwayomi_maintenance;
 mod suwayomi_recovery;
 mod suwayomi_runtime;
 mod suwayomi_runtime_store;
+mod suwayomi_startup_cache;
 mod suwayomi_update;
 pub mod syncd;
 mod syncd_desktop;
 mod syncd_replication;
 mod syncd_sidecar;
+mod untouched_install;
 mod v4_desktop_outbox;
 mod v4_desktop_sync;
 
@@ -4424,7 +4426,7 @@ fn create_directory(path: String) -> Result<(), String> {
 }
 
 pub(crate) fn process_is_alive(pid: u32) -> bool {
-    let system = System::new_all();
+    let system = suwayomi_runtime::process_with_command_line(Pid::from_u32(pid));
     system.process(Pid::from_u32(pid)).is_some()
 }
 
@@ -4458,7 +4460,7 @@ pub(crate) fn find_java_pid_for_rootdir(data_dir: &Path) -> Option<u32> {
         "-Dsuwayomi.tachidesk.config.server.rootDir={}",
         data_dir.to_string_lossy()
     );
-    let system = System::new_all();
+    let system = suwayomi_runtime::java_process_snapshot();
     system
         .processes()
         .values()
@@ -4471,7 +4473,7 @@ fn java_pid_uses_rootdir(pid: u32, data_dir: &Path) -> bool {
         "-Dsuwayomi.tachidesk.config.server.rootDir={}",
         data_dir.to_string_lossy()
     );
-    let system = System::new_all();
+    let system = suwayomi_runtime::process_with_command_line(Pid::from_u32(pid));
     system
         .process(Pid::from_u32(pid))
         .map(|process| java_process_uses_rootdir(process, &rootdir_flag))
@@ -5088,7 +5090,7 @@ fn validate_server_owner(target: &LocalServerTarget, owner: &ServerOwner) -> Own
         "-Dsuwayomi.tachidesk.config.server.rootDir={}",
         target.root_dir.to_string_lossy()
     );
-    let system = System::new_all();
+    let system = suwayomi_runtime::process_with_command_line(Pid::from_u32(owner.java_pid));
     let Some(process) = system.process(Pid::from_u32(owner.java_pid)) else {
         return OwnerReuseDecision::Stale;
     };
@@ -6415,6 +6417,26 @@ fn read_first_run_state(
     std::fs::read_to_string(path)
         .map(Some)
         .map_err(|error| error.to_string())
+}
+
+/// The built-in profiles this launch found with nothing on disk, for setup to open without waiting
+/// for the server. An attached server is not this computer's own, so nothing is known about it.
+#[tauri::command]
+fn take_untouched_profiles(app: tauri::AppHandle) -> Vec<&'static str> {
+    if app.state::<LaunchTarget>().0.attach_only_override.unwrap_or(false) {
+        return Vec::new();
+    }
+    app.state::<untouched_install::UntouchedInstall>().take()
+}
+
+fn capture_untouched_install() -> untouched_install::UntouchedInstall {
+    let main = local_server_profile_root(LocalServerProfile::Main);
+    let test = local_server_profile_root(LocalServerProfile::Test);
+    untouched_install::UntouchedInstall::capture(
+        &[("main", main), ("test", test)],
+        &[suwayomi_data_dir(), books_data_dir()],
+        compat::has_legacy_storage(),
+    )
 }
 
 #[tauri::command]
@@ -9475,6 +9497,7 @@ pub fn run() {
     ensure_process_rustls_crypto_provider();
     ensure_webview2_gpu_acceleration();
     ensure_dev_webview2_debug_port();
+    let untouched_install = capture_untouched_install();
     let isolated_instance = has_isolated_launch_instance();
     let mut builder = tauri::Builder::default();
     if !isolated_instance {
@@ -9517,6 +9540,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(LaunchTarget(parse_launch_target()))
+        .manage(untouched_install)
         .manage(ServerState(Mutex::new(None)))
         .manage(RuntimeSupervisorState(Mutex::new(
             suwayomi_runtime::RuntimeStatus::default(),
@@ -9617,6 +9641,7 @@ pub fn run() {
             read_extension_compatibility_state,
             write_extension_compatibility_state,
             read_first_run_state,
+            take_untouched_profiles,
             write_first_run_state,
             read_book_library_state,
             write_book_library_state,

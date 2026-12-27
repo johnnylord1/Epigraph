@@ -77,13 +77,13 @@ export function arrive(_node: Element, { delay = 0, y = 14 }: { delay?: number; 
   };
 }
 
-/** Page exit: slides toward the previous side while blurring out. */
+/** Page exit: slides toward the previous side while fading out on the compositor. */
 export function depart(_node: Element, { direction = 1, duration = 240 }: { direction?: number; duration?: number } = {}): TransitionConfig {
   if (prefersReducedMotion()) return { duration: 0 };
   return {
     duration,
     easing: EASE_IN,
-    css: (t, u) => `opacity:${t};transform:translate(${-u * 36 * direction}px,${-u * 6}px) scale(${0.98 + 0.02 * t});filter:blur(${u * 6}px)`,
+    css: (t, u) => `opacity:${t};transform:translate3d(${-u * 36 * direction}px,${-u * 6}px,0) scale(${0.98 + 0.02 * t})`,
   };
 }
 
@@ -247,17 +247,44 @@ export function leaveView(node: HTMLElement): TransitionConfig {
   return { duration: LEAVE_MS, easing: cubicOut, css: (t) => `opacity:${t}` };
 }
 
+const HAND_OVER_MS = 620;
+const handOverStarts = new WeakMap<HTMLElement, number>();
+
+function liftForHandOver(node: HTMLElement) {
+  Object.assign(node.style, { position: "absolute", inset: "0", zIndex: "var(--component-app-leaving-page-z-index)", pointerEvents: "none" });
+}
+
+/**
+ * Starts {@link handOver} before the shell exists, so the click is answered by the compositor while
+ * the shell mounts underneath. Returns false when there is no motion to start.
+ */
+export function startHandOver(node: HTMLElement | null | undefined): boolean {
+  if (!node || prefersReducedMotion()) return false;
+  // cubicOut, the easing of the transition it stands in for.
+  const leaving = animate(node, [
+    { opacity: 1, transform: "none" },
+    { opacity: 0, transform: "scale(1.035)" },
+  ], { duration: HAND_OVER_MS, easing: "cubic-bezier(0.215, 0.61, 0.355, 1)", fill: "forwards" });
+  if (!leaving) return false;
+  liftForHandOver(node);
+  handOverStarts.set(node, performance.now());
+  return true;
+}
+
 /**
  * Svelte `out:` transition for the first run handing over to the app: it lifts above the shell
  * arriving underneath and dissolves toward the viewer while the shell plays its entrance.
  */
-export function handOver(node: HTMLElement, { duration = 620 }: { duration?: number } = {}): TransitionConfig {
+export function handOver(node: HTMLElement, { duration = HAND_OVER_MS }: { duration?: number } = {}): TransitionConfig {
   if (prefersReducedMotion()) return { duration: 0 };
-  Object.assign(node.style, { position: "absolute", inset: "0", zIndex: "var(--component-app-leaving-page-z-index)", pointerEvents: "none" });
+  const startedAt = handOverStarts.get(node);
+  // Already on its way (see startHandOver): Svelte only keeps the node until that animation ends.
+  if (startedAt !== undefined) return { duration: Math.max(0, duration - (performance.now() - startedAt)) };
+  liftForHandOver(node);
   return {
     duration,
     easing: cubicOut,
-    css: (t, u) => `opacity:${t};transform:scale(${(1 + u * 0.035).toFixed(4)});filter:blur(${(u * 10).toFixed(2)}px)`,
+    css: (t, u) => `opacity:${t};transform:scale(${(1 + u * 0.035).toFixed(4)})`,
   };
 }
 
@@ -280,9 +307,8 @@ export function swapPage(swap: () => void) {
   });
 }
 
-/** Controls that answer a press with a ripple. */
+/** Controls that answer a press with a ripple. First-run controls answer with their own press and light. */
 const PRESSABLE = [
-  ".fr-btn", ".fr-link", ".fr-card",
   ".n-btn", ".n-icon-btn", ".n-chip", ".n-pill", ".n-genre-chip", ".n-segmented__btn", ".n-inline-segment",
   ".n-popover-item", ".n-sidebar-btn", "[data-ripple]",
   ".series-primary", ".series-action", ".series-utility", ".series-icon", ".series-toolbar-btn",
@@ -317,21 +343,18 @@ export function pointerEffects(root: HTMLElement) {
     ripple.setAttribute("aria-hidden", "true");
     ripple.style.left = `${event.clientX - rect.left}px`;
     ripple.style.top = `${event.clientY - rect.top}px`;
-    // First-run controls clip their own ripple; app controls get a clipping host so the control
-    // itself keeps its overflow (badges and focus rings may sit outside its box).
-    let host: HTMLElement = pressable;
-    if (!pressable.matches(".fr-btn, .fr-link, .fr-card")) {
-      host = document.createElement("span");
-      host.className = "ui-ripple-host";
-      host.setAttribute("aria-hidden", "true");
-      pressable.append(host);
-    }
+    // The ripple gets a clipping host so the control itself keeps its overflow (badges and focus
+    // rings may sit outside its box).
+    const host = document.createElement("span");
+    host.className = "ui-ripple-host";
+    host.setAttribute("aria-hidden", "true");
+    pressable.append(host);
     host.append(ripple);
     const animation = animate(ripple, [
       { transform: "scale(0)", opacity: 0.3 },
       { transform: `scale(${Math.max(rect.width, rect.height) / 5})`, opacity: 0 },
     ], { duration: 650, easing: OUT_EASING });
-    const remove = () => (host === pressable ? ripple : host).remove();
+    const remove = () => host.remove();
     if (animation) animation.onfinish = remove;
     setTimeout(remove, 900);
   };
@@ -410,13 +433,16 @@ export function routeArrivalOnChange(node: HTMLElement, initial: RouteSurfaceKey
 
 type EnterOptions = { y?: number; blur?: number; duration?: number; delay?: number; scale?: number; stagger?: number };
 
-/** Arrival of a whole view (a page, a settings section, a tab panel): rises and sharpens in. */
-export function playEnter(node: Element | null | undefined, { y = 10, blur = 6, duration = 640, delay = 0, scale = 1 }: EnterOptions = {}) {
+/** Arrival of a whole view (a page, a settings section, a tab panel): rises in on the compositor without per-frame blur stalls. */
+export function playEnter(node: Element | null | undefined, { y = 10, blur = 0, duration = 640, delay = 0, scale = 1 }: EnterOptions = {}) {
   if (!node || prefersReducedMotion() || leaving > 0) return;
-  animate(node, [
-    { opacity: 0, transform: `translateY(${y}px) scale(${scale})`, filter: `blur(${blur}px)` },
-    { opacity: 1, transform: "none", filter: "blur(0)" },
-  ], { duration, delay, easing: SETTLE_EASING, fill: "backwards" });
+  const from: Keyframe = { opacity: 0, transform: `translate3d(0,${y}px,0) scale(${scale})` };
+  const to: Keyframe = { opacity: 1, transform: "none" };
+  if (blur > 0) {
+    from.filter = `blur(${blur}px)`;
+    to.filter = "blur(0)";
+  }
+  animate(node, [from, to], { duration, delay, easing: SETTLE_EASING, fill: "backwards" });
 }
 
 /** Fixed chrome stays put while the content below it arrives. */
@@ -594,109 +620,22 @@ export function playShellEntrance(root: ParentNode | null | undefined) {
   if (!root || prefersReducedMotion()) return;
   const sidebar = root.querySelector(".n-sidebar");
   if (sidebar) animate(sidebar, [
-    { opacity: 0, transform: "translateX(-18px)", filter: "blur(4px)" },
-    { opacity: 1, transform: "none", filter: "blur(0)" },
+    { opacity: 0, transform: "translate3d(-18px,0,0)" },
+    { opacity: 1, transform: "none" },
   ], { duration: 760, delay: 60, easing: SPRING_EASING, fill: "backwards" });
   root.querySelectorAll(".n-topbar").forEach((topbar) => {
     // Fixed topbars have no offsetParent; skip the ones inside kept-alive, inert pages instead.
     if (topbar.closest("[inert], [hidden]")) return;
     animate(topbar, [
-      { opacity: 0, transform: "translateY(-10px)" },
+      { opacity: 0, transform: "translate3d(0,-10px,0)" },
       { opacity: 1, transform: "none" },
     ], { duration: 620, delay: 120, easing: SPRING_EASING, fill: "backwards" });
   });
+  playShellPageEntrance(root);
+}
+
+/** The page's part of {@link playShellEntrance}, for a shell whose page mounts a frame after it. */
+export function playShellPageEntrance(root: ParentNode) {
   const page = root.querySelector(".main > .page-keepalive.is-front > *, .main > :not(.page-keepalive):not(.detail-layer), .first-run-shell");
-  enterView(page, { delay: 180, y: 16, blur: 8 });
-}
-
-type ViewTransition = { ready: Promise<void>; finished: Promise<void>; skipTransition: () => void };
-type ViewTransitionDocument = Document & {
-  startViewTransition?: (update: () => void | Promise<void>) => ViewTransition;
-};
-
-/**
- * While a view transition plays, the browser hit-tests the root element instead of the page, so a
- * click on another control would be lost. The transition ends there and the click goes on to the
- * control under the pointer.
- */
-function forwardClicksDuring(transition: ViewTransition) {
-  const root = document.documentElement;
-  const onClick = (event: MouseEvent) => {
-    if (event.target !== root) return;
-    event.stopPropagation();
-    const init: MouseEventInit = { bubbles: true, cancelable: true, composed: true, button: event.button, clientX: event.clientX, clientY: event.clientY };
-    transition.skipTransition();
-    const forward = () => {
-      const target = document.elementFromPoint(event.clientX, event.clientY);
-      if (!target || target === root || target.closest(":disabled, [inert]")) return;
-      target.dispatchEvent(new MouseEvent("click", init));
-    };
-    transition.finished.then(forward, forward);
-  };
-  const stop = () => removeEventListener("click", onClick, true);
-  addEventListener("click", onClick, true);
-  transition.finished.then(stop, stop);
-}
-
-const THEME_REVEAL_MS = 900;
-type ThemeChoice = { apply: () => void | Promise<void>; origin: { x: number; y: number } };
-let themeReveal: { transition: ViewTransition; apply: () => void | Promise<void> } | null = null;
-let nextThemeReveal: ThemeChoice | null = null;
-
-/** Plays one reveal; when it ends, early or not, the choice that arrived meanwhile plays from its own click. */
-function playThemeReveal(doc: ViewTransitionDocument & { startViewTransition: NonNullable<ViewTransitionDocument["startViewTransition"]> }, { apply, origin }: ThemeChoice) {
-  const reveal = { transition: null as unknown as ViewTransition, apply };
-  try {
-    reveal.transition = doc.startViewTransition(() => reveal.apply());
-  } catch {
-    themeReveal = null;
-    void apply();
-    return;
-  }
-  const { transition } = reveal;
-  themeReveal = reveal;
-  const settle = () => {
-    if (themeReveal !== reveal) return;
-    themeReveal = null;
-    const next = nextThemeReveal;
-    nextThemeReveal = null;
-    if (next) playThemeReveal(doc, next);
-  };
-  transition.finished.then(settle, settle);
-  forwardClicksDuring(transition);
-  const radius = Math.hypot(Math.max(origin.x, innerWidth - origin.x), Math.max(origin.y, innerHeight - origin.y));
-  transition.ready.then(() => {
-    document.documentElement.animate(
-      { clipPath: [`circle(0 at ${origin.x}px ${origin.y}px)`, `circle(${radius}px at ${origin.x}px ${origin.y}px)`] },
-      { duration: THEME_REVEAL_MS, easing: OUT_EASING, pseudoElement: "::view-transition-new(root)" },
-    );
-  }).catch(() => {});
-}
-
-/**
- * Applies a theme change as a circle that grows from the pointer; falls back to an instant swap.
- * A choice made during a reveal ends that reveal at once (its theme lands whole) and grows from its own
- * click. Only one view transition runs at a time: transitions started on top of each other at click
- * speed piled up, and a burst of them crashed the WebView2 renderer.
- */
-export function revealThemeChange(apply: () => void | Promise<void>, origin?: { x: number; y: number }) {
-  const doc = document as ViewTransitionDocument;
-  if (!doc.startViewTransition || prefersReducedMotion() || !origin) {
-    nextThemeReveal = null;
-    if (themeReveal) {
-      // The skipped reveal still runs its update; it must not put its older choice back afterwards.
-      themeReveal.apply = () => {};
-      themeReveal.transition.skipTransition();
-    }
-    void apply();
-    return;
-  }
-  const choice = { apply, origin };
-  if (themeReveal) {
-    // A later choice replaces one still waiting, so a burst plays at most the current reveal and the last.
-    nextThemeReveal = choice;
-    themeReveal.transition.skipTransition();
-    return;
-  }
-  playThemeReveal(doc as Parameters<typeof playThemeReveal>[0], choice);
+  enterView(page, { delay: 180, y: 16, blur: 0 });
 }

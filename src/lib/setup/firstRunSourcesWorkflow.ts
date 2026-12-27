@@ -64,7 +64,12 @@ export function createFirstRunSourcesWorkflow(dependencies: FirstRunSourcesDepen
   const repositories: FirstRunRepository[] = [];
   const listeners = new Set<() => void>();
   const pendingAdds = new Set<string>();
+  const installing = new Set<string>();
+  const operations = new Set<Promise<unknown>>();
+  /** One change at a time per kind: a book extension is saved by rewriting the list it was read from. */
+  const lanes = new Map<FirstRunSourceKind, Promise<unknown>>();
   let hydration: Promise<readonly FirstRunRepository[]> | null = null;
+  let hydrated = false;
   let writes = 0;
   let warnings: string[] = [];
 
@@ -73,6 +78,34 @@ export function createFirstRunSourcesWorkflow(dependencies: FirstRunSourcesDepen
     listeners.add(listener);
     listener();
     return () => { listeners.delete(listener); };
+  }
+
+  function inLane<T>(kind: FirstRunSourceKind, run: () => Promise<T>): Promise<T> {
+    const before = lanes.get(kind);
+    const turn = before ? before.then(run) : run();
+    const last = turn.catch(() => {}).then(() => { if (lanes.get(kind) === last) lanes.delete(kind); });
+    lanes.set(kind, last);
+    return turn;
+  }
+
+  function tracked<T>(operation: Promise<T>): Promise<T> {
+    operations.add(operation);
+    const forget = () => { operations.delete(operation); };
+    operation.then(forget, forget);
+    return operation;
+  }
+
+  /** Resolves when no extension is being installed and no repository added or refreshed. */
+  async function settled(): Promise<void> {
+    while (operations.size > 0) await Promise.allSettled([...operations]);
+  }
+
+  const installKey = (repositoryId: string, extensionId: string) => JSON.stringify([repositoryId, extensionId]);
+
+  function findExtension(repositoryId: string, extensionId: string) {
+    const repository = repositories.find((entry) => entry.id === repositoryId);
+    const extension = repository?.extensions.find((entry) => entry.id === extensionId);
+    return repository && extension ? { repository, extension } : null;
   }
 
   function hydrate(): Promise<readonly FirstRunRepository[]> {
@@ -84,15 +117,21 @@ export function createFirstRunSourcesWorkflow(dependencies: FirstRunSourcesDepen
       warnings = "warnings" in snapshot ? snapshot.warnings : [];
       repositories.splice(0, repositories.length, ...restored.map((repository) => ({
         ...repository,
-        extensions: repository.extensions.map((extension) => ({ ...extension })),
+        // An install asked for while this list was being read goes on.
+        extensions: repository.extensions.map((extension) => installing.has(installKey(repository.id, extension.id)) && !extension.installed
+          ? { ...extension, status: "installing" as const }
+          : { ...extension }),
       })));
+      hydrated = true;
       notify();
       return repositories;
     }).finally(() => { hydration = null; });
     return hydration;
   }
 
-  async function addRepository(kind: FirstRunSourceKind, rawUrl: string): Promise<FirstRunRepository> {
+  const addRepository = (kind: FirstRunSourceKind, rawUrl: string) => tracked(add(kind, rawUrl));
+
+  async function add(kind: FirstRunSourceKind, rawUrl: string): Promise<FirstRunRepository> {
     if (hydration) await hydration;
     const url = rawUrl.trim();
     if (!url) throw new Error("Enter a repository URL.");
@@ -103,7 +142,7 @@ export function createFirstRunSourcesWorkflow(dependencies: FirstRunSourcesDepen
     pendingAdds.add(key);
     writes += 1;
     try {
-      const repository = await dependencies.addRepository(kind, url);
+      const repository = await inLane(kind, () => dependencies.addRepository(kind, url));
       if (!repositories.some((entry) => entry.kind === kind && entry.id === repository.id)) repositories.push(repository);
       notify();
       return repository;
@@ -113,7 +152,9 @@ export function createFirstRunSourcesWorkflow(dependencies: FirstRunSourcesDepen
     }
   }
 
-  async function refreshRepository(repositoryId: string) {
+  const refreshRepository = (repositoryId: string) => tracked(refresh(repositoryId));
+
+  async function refresh(repositoryId: string) {
     if (hydration) await hydration;
     if (writes) return;
     const index = repositories.findIndex((entry) => entry.id === repositoryId);
@@ -126,35 +167,56 @@ export function createFirstRunSourcesWorkflow(dependencies: FirstRunSourcesDepen
     } finally { writes -= 1; }
   }
 
-  async function installExtension(repositoryId: string, extensionId: string) {
-    if (hydration) await hydration;
-    const repository = repositories.find((entry) => entry.id === repositoryId);
-    const extension = repository?.extensions.find((entry) => entry.id === extensionId);
-    if (!repository || !extension || extension.installed || extension.status === "installing") return;
-    extension.status = "installing";
-    extension.error = null;
+  const installExtension = (repositoryId: string, extensionId: string) => tracked(install(repositoryId, extensionId));
+
+  async function install(repositoryId: string, extensionId: string) {
+    const key = installKey(repositoryId, extensionId);
+    const target = findExtension(repositoryId, extensionId);
+    if (installing.has(key) || target?.extension.installed || (!target && !hydration)) return;
+    installing.add(key);
     writes += 1;
+    if (target) {
+      target.extension.status = "installing";
+      target.extension.error = null;
+    }
     notify();
     try {
-      await dependencies.installExtension(repository, extension);
-      extension.installed = true;
-      extension.status = "installed";
+      if (hydration) await hydration.catch(() => {});
+      const kind = findExtension(repositoryId, extensionId)?.repository.kind;
+      if (!kind) return;
+      await inLane(kind, async () => {
+        const current = findExtension(repositoryId, extensionId);
+        if (current && !current.extension.installed) await dependencies.installExtension(current.repository, current.extension);
+      });
+      const done = findExtension(repositoryId, extensionId);
+      if (done) Object.assign(done.extension, { installed: true, status: "installed" });
     } catch (error) {
-      extension.status = "error";
-      extension.error = error instanceof Error ? error.message : "Installation failed.";
+      const failed = findExtension(repositoryId, extensionId);
+      if (failed) Object.assign(failed.extension, { status: "error", error: error instanceof Error ? error.message : "Installation failed." });
       throw error;
     } finally {
+      installing.delete(key);
       writes -= 1;
       notify();
     }
   }
 
+  /** Every extension shows as on its way at once; one that fails does not stop the others. */
   async function installAll(repositoryId: string, extensionIds?: readonly string[]) {
     const repository = repositories.find((entry) => entry.id === repositoryId);
     if (!repository) return;
-    for (const extension of repository.extensions) {
-      if (!extension.installed && (!extensionIds || extensionIds.includes(extension.id))) await installExtension(repositoryId, extension.id);
-    }
+    const results = await Promise.allSettled(repository.extensions
+      .filter((extension) => !extension.installed && (!extensionIds || extensionIds.includes(extension.id)))
+      .map((extension) => installExtension(repositoryId, extension.id)));
+    const failure = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+    if (failure) throw failure.reason;
+  }
+
+  /** The installed extensions, to tell whether what they offer has to be read again. */
+  function installedIds(): string[] {
+    return repositories.flatMap((repository) => repository.extensions
+      .filter((extension) => extension.installed)
+      .map((extension) => installKey(repository.id, extension.id))).sort();
   }
 
   function isReady(kind?: FirstRunSourceKind): boolean {
@@ -163,7 +225,15 @@ export function createFirstRunSourcesWorkflow(dependencies: FirstRunSourcesDepen
     );
   }
 
-  return { repositories, get warnings() { return warnings; }, subscribe, hydrate, addRepository, refreshRepository, installExtension, installAll, isReady };
+  return {
+    repositories,
+    get warnings() { return warnings; },
+    /** The list was read at least once, so it can be shown while a newer one loads. */
+    get hydrated() { return hydrated; },
+    get busy() { return writes > 0; },
+    get loading() { return hydration !== null; },
+    subscribe, hydrate, settled, addRepository, refreshRepository, installExtension, installAll, installedIds, isReady,
+  };
 }
 
 export type FirstRunSourcesWorkflow = ReturnType<typeof createFirstRunSourcesWorkflow>;
@@ -261,7 +331,18 @@ export function createProductionFirstRunSourcesWorkflow(): FirstRunSourcesWorkfl
     const builtin = state.repositories.find(isBuiltinNovelRepository);
     if (builtin?.enabled && !state.catalogEntries.some((entry) => entry.repositoryId === builtin.id)) {
       const refreshed = await refreshNovelRepositoryCatalog(state, builtin.id);
-      if (refreshed.status !== "error") state = await saveNovelRepositoryState(refreshed.state, scopeInput());
+      if (refreshed.status !== "error") {
+        // A paired device can change the list while the feed downloads; only the feed's own part is written over it.
+        const latest = await loadNovelRepositoryState(scopeInput());
+        state = await saveNovelRepositoryState({
+          ...latest,
+          repositories: latest.repositories.map((entry) => entry.id === builtin.id ? refreshed.repository : entry),
+          catalogEntries: [
+            ...latest.catalogEntries.filter((entry) => entry.repositoryId !== builtin.id),
+            ...refreshed.state.catalogEntries.filter((entry) => entry.repositoryId === builtin.id),
+          ],
+        }, scopeInput());
+      }
     }
     return state;
   }

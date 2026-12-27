@@ -89,17 +89,13 @@
     border-radius: var(--component-window-inline-button-radius);
     background: transparent;
     color: var(--component-window-control-fg);
-    cursor: default;
+    cursor: pointer;
     transition: var(--component-window-inline-button-transition);
   }
 
   .window-controls-inline__btn:hover {
     color: var(--component-window-control-fg-hover);
     background: var(--component-window-control-bg-hover);
-  }
-
-  .window-controls-inline__btn:active {
-    transform: var(--component-window-inline-button-active-transform);
   }
 
   .window-controls-inline__btn:focus-visible {

@@ -737,7 +737,7 @@
     max-width: 100%;
     padding: 0 22px 0 0;
     appearance: none;
-    cursor: default;
+    cursor: pointer;
     field-sizing: content;
     text-overflow: ellipsis;
   }

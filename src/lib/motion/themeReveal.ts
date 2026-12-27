@@ -1,0 +1,145 @@
+import { prefersReducedMotion } from "./motion";
+
+const REVEAL_MS = 900;
+/** The longest color transition of the page under the copy, which must be over before the copy leaves. */
+const SETTLE_MS = 450;
+const FADE_MS = 160;
+const EASING = "cubic-bezier(.16,1,.3,1)";
+
+export type ThemeReveal = {
+  /** The builtin theme the circle shows. */
+  theme: string;
+  /** The page the circle draws in that theme. It fills the window. */
+  page: HTMLElement;
+  origin: { x: number; y: number };
+};
+
+let finishReveal: (() => void) | null = null;
+
+/** Ends the running reveal at once: its theme lands whole. */
+export function finishThemeReveal(): void {
+  finishReveal?.();
+}
+
+/** A still copy of the page: same scroll positions, same moment of every running animation. */
+function copyPage(page: HTMLElement, host: HTMLElement): void {
+  const copy = page.cloneNode(true) as HTMLElement;
+  const originals = [page, ...page.querySelectorAll<HTMLElement>("*")];
+  const copies = [copy, ...copy.querySelectorAll<HTMLElement>("*")];
+  const copyOf = new Map<Element, Element>(originals.map((element, index) => [element, copies[index]]));
+  const scrolled = originals.flatMap((element, index) =>
+    element.scrollLeft || element.scrollTop ? [{ copy: copies[index], left: element.scrollLeft, top: element.scrollTop }] : []);
+  for (const element of copies) element.removeAttribute("id");
+
+  host.append(copy);
+
+  for (const { copy: element, left, top } of scrolled) element.scrollTo({ left, top, behavior: "instant" });
+  for (const [index, element] of originals.entries()) {
+    if (!(element instanceof HTMLCanvasElement) || element.width === 0 || element.height === 0) continue;
+    const canvas = copies[index] as HTMLCanvasElement;
+    const context = canvas.getContext("2d");
+    if (!context) continue;
+    context.drawImage(element, 0, 0);
+    // The canvases of a themed page are drawn in one color, their `color`.
+    context.globalCompositeOperation = "source-in";
+    context.fillStyle = getComputedStyle(canvas).color;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  const key = (animation: CSSAnimation, target: Element) => {
+    const effect = animation.effect as KeyframeEffect;
+    return `${copies.indexOf(target as HTMLElement)} ${effect.pseudoElement ?? ""} ${animation.animationName}`;
+  };
+  const isCssAnimation = (animation: Animation): animation is CSSAnimation =>
+    "animationName" in animation && (animation.effect as KeyframeEffect | null)?.target != null;
+  const times = new Map<string, CSSNumberish | null>();
+  for (const animation of page.getAnimations({ subtree: true })) {
+    if (!isCssAnimation(animation)) continue;
+    const target = copyOf.get((animation.effect as KeyframeEffect).target!);
+    if (target) times.set(key(animation, target), animation.currentTime);
+  }
+  for (const animation of copy.getAnimations({ subtree: true })) {
+    if (!isCssAnimation(animation)) continue;
+    const time = times.get(key(animation, (animation.effect as KeyframeEffect).target!));
+    if (time != null) animation.currentTime = time;
+  }
+}
+
+/**
+ * Puts a copy of the page, already in its new theme, over `host` and opens it as a circle from the pointer.
+ * Only the clip moves: a circle that grew by `scale`, with the page scaled back inside it, made the browser
+ * draw the page again at each new size.
+ */
+function growCircle({ theme, page, origin }: ThemeReveal, host: HTMLElement): { circle: HTMLElement; growth: Animation } {
+  const { x, y } = origin;
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const circle = document.createElement("div");
+  circle.className = "theme-reveal";
+  circle.dataset.theme = theme;
+  circle.inert = true;
+  circle.setAttribute("aria-hidden", "true");
+  host.append(circle);
+  copyPage(page, circle);
+  const growth = circle.animate(
+    { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+    { duration: REVEAL_MS, easing: EASING, fill: "both" },
+  );
+  return { circle, growth };
+}
+
+/** Draws the circle inside `host`, a layer nobody can see, so the first real one finds its effects ready. */
+export function rehearseThemeReveal(reveal: ThemeReveal, host: HTMLElement): void {
+  if (prefersReducedMotion() || typeof reveal.page.animate !== "function") return;
+  growCircle(reveal, host);
+}
+
+/**
+ * Applies a theme change as a circle that grows from the pointer; falls back to an instant swap.
+ *
+ * The circle is a copy of the page already in the new theme. The page
+ * itself changes theme once the copy covers it, so the restyle that costs happens where nobody can see
+ * it. A view transition did this before, and froze the whole page to photograph it before and after. Any input ends the reveal at once, with the theme whole,
+ * so a click always acts on the real page.
+ */
+export function revealThemeChange(apply: () => void | Promise<void>, reveal?: ThemeReveal): void {
+  finishThemeReveal();
+  if (!reveal || prefersReducedMotion() || typeof reveal.page.animate !== "function") {
+    void apply();
+    return;
+  }
+  let circle: HTMLElement | undefined;
+  let applied = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let frame = 0;
+  const applyOnce = () => {
+    if (applied) return;
+    applied = true;
+    void apply();
+  };
+  const inputs = ["pointerdown", "keydown", "wheel", "resize"] as const;
+  const finish = () => {
+    if (finishReveal !== finish) return;
+    finishReveal = null;
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    for (const type of inputs) removeEventListener(type, finish, true);
+    applyOnce();
+    circle?.remove();
+  };
+  finishReveal = finish;
+  for (const type of inputs) addEventListener(type, finish, { capture: true, passive: true });
+
+  const start = () => {
+    const grown = growCircle(reveal, document.body);
+    circle = grown.circle;
+    grown.growth.onfinish = () => {
+      if (finishReveal !== finish) return;
+      applyOnce();
+      timer = setTimeout(() => {
+        grown.circle.animate({ opacity: 0 }, { duration: FADE_MS, fill: "forwards" }).onfinish = finish;
+      }, SETTLE_MS);
+    };
+  };
+  // The click's own answer (the chosen card) is drawn first; the copy is made right after it.
+  frame = requestAnimationFrame(() => { timer = setTimeout(start); });
+}

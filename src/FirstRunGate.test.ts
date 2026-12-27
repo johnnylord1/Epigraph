@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Layout from "./components/layout/Layout.svelte";
 import * as motion from "./lib/motion/motion";
@@ -55,6 +56,9 @@ vi.mock("./lib/setup/firstRunDiscoveryWorkflow", async (importOriginal) => {
   };
 });
 
+const untouched = vi.hoisted(() => ({ install: false }));
+vi.mock("./lib/untouchedInstall", () => ({ isUntouchedInstall: async () => untouched.install }));
+
 const cleanInstall = vi.hoisted(() => ({ counts: [0, 0, 0, 0], fail: false }));
 vi.mock("./lib/firstRunCleanInstall", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./lib/firstRunCleanInstall")>();
@@ -94,6 +98,7 @@ describe("first-run startup gate", () => {
     store.runtimeServerUrl = null;
     cleanInstall.counts = [0, 0, 0, 0];
     cleanInstall.fail = false;
+    untouched.install = false;
   });
   afterEach(() => cleanup());
 
@@ -133,6 +138,29 @@ describe("first-run startup gate", () => {
     render(Layout);
     expect(document.querySelector(".first-run-shell")).toBeNull();
     expect(document.querySelector(".epigraph-app-shell")).not.toBeNull();
+  });
+
+  it("answers the click that ends setup with the shell, then mounts the library, and Home at rest", async () => {
+    resolveRuntime();
+    store.books = [{ id: "book-1" } as (typeof store.books)[number]];
+    localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify({ ...createFirstRunState(), step: "complete", path: "fresh", cancellable: true }));
+    const mounted = () => [...document.querySelectorAll<HTMLElement>("[data-keepalive-page]")].map((page) => page.dataset.keepalivePage);
+    render(Layout);
+    const openLibrary = await screen.findByRole("button", { name: "Open library" });
+    await waitFor(() => expect(openLibrary.hasAttribute("disabled")).toBe(false));
+    // Home, the page of a new app, has loaded behind the setup by the time anyone gets here.
+    await vi.dynamicImportSettled();
+    const reduced = vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(false);
+    try {
+      openLibrary.click();
+      await tick();
+      expect(document.querySelector(".epigraph-app-shell")).not.toBeNull();
+      expect(mounted()).toEqual([]);
+      await waitFor(() => expect(mounted()).toEqual(["library"]));
+      await waitFor(() => expect(mounted()).toEqual(["home", "library"]), { timeout: 3000 });
+    } finally {
+      reduced.mockRestore();
+    }
   });
 
   it("keeps the outgoing library out of the Tab order and hidden once Home settles", async () => {
@@ -244,6 +272,43 @@ describe("first-run startup gate", () => {
     await waitFor(() => expect(document.querySelector(".first-run-shell")).not.toBeNull());
     expect(JSON.parse(localStorage.getItem(FIRST_RUN_STORAGE_KEY) ?? "null")?.status).toBe("pending");
   });
+
+  it("opens setup over a new install while its server is still starting, and speaks up only if it stays silent", async () => {
+    localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify(createFirstRunState()));
+    untouched.install = true;
+    cleanInstall.fail = true;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      resolveRuntime();
+      render(Layout);
+      await waitFor(() => expect(document.querySelector(".first-run-shell")).not.toBeNull());
+      await vi.advanceTimersByTimeAsync(55_000);
+      expect(screen.queryByRole("button", { name: "Skip setup" })).toBeNull();
+      expect(document.querySelector(".first-run-notice")).toBeNull();
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(screen.getByRole("button", { name: "Skip setup" })).toBeTruthy();
+      expect(document.querySelector(".first-run-notice")?.textContent).toContain("Server not responding");
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 12000);
+
+  it("says nothing about a new install's server once it answered", async () => {
+    localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify(createFirstRunState()));
+    untouched.install = true;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      resolveRuntime();
+      render(Layout);
+      await waitFor(() => expect(document.querySelector(".first-run-shell")).not.toBeNull());
+      window.dispatchEvent(new CustomEvent("epigraph:server-ready"));
+      await vi.advanceTimersByTimeAsync(70_000);
+      expect(screen.queryByRole("button", { name: "Skip setup" })).toBeNull();
+      expect(document.querySelector(".first-run-notice")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 12000);
 
   it("offers to skip setup when the server does not answer at launch", async () => {
     localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify(createFirstRunState()));

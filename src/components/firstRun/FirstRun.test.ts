@@ -38,41 +38,28 @@ vi.mock("../../lib/tracking/firstRunTrackerWorkflow", () => ({
     disconnectHardcover: vi.fn(),
   }),
 }));
-vi.mock("../../lib/setup/firstRunSourcesWorkflow", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../lib/setup/firstRunSourcesWorkflow")>(),
-  createProductionFirstRunSourcesWorkflow: () => {
-    const repositories = [
-      {
-        id: "manga-repo", kind: "manga", url: "https://manga.test", name: "Comics repository",
-        extensions: [{ id: "manga-ext", name: "Comics test extension", lang: "en", version: "1", iconUrl: null, installed: false, status: "idle" }],
-      },
-      {
-        id: "novel-repo", kind: "novels", url: "https://novels.test", name: "Novels repository",
-        extensions: [{ id: "novel-ext", name: "Novels test extension", lang: "en", version: "1", iconUrl: null, installed: false, status: "idle" }],
-      },
-    ];
-    return {
-      repositories,
-      warnings: [],
-      subscribe: (listener: () => void) => { listener(); return () => {}; },
-      refreshRepository: vi.fn(),
-      hydrate: async () => {
+vi.mock("../../lib/setup/firstRunSourcesWorkflow", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/setup/firstRunSourcesWorkflow")>();
+  return {
+    ...actual,
+    createProductionFirstRunSourcesWorkflow: () => {
+      const installedIds = new Set<string>();
+      const extension = (id: string, name: string) => {
         // A restore that installed the backup's own extensions leaves them installed on reload.
-        if (sourcesMock.restoreInstallsExtensions) {
-          for (const repository of repositories) for (const extension of repository.extensions) extension.installed = true;
-        }
-        return repositories;
-      },
-      addRepository: vi.fn(),
-      installExtension: async (repositoryId: string, extensionId: string) => {
-        const extension = repositories.find((repository) => repository.id === repositoryId)?.extensions.find((entry) => entry.id === extensionId);
-        if (extension) { extension.installed = true; extension.status = "installed"; }
-      },
-      installAll: vi.fn(),
-      isReady: (kind?: string) => repositories.some((repository) => (!kind || repository.kind === kind) && repository.extensions.some((extension) => extension.installed)),
-    };
-  },
-}));
+        const installed = sourcesMock.restoreInstallsExtensions || installedIds.has(id);
+        return { id, name, lang: "en", version: "1", iconUrl: null, installed, status: installed ? "installed" as const : "idle" as const };
+      };
+      return actual.createFirstRunSourcesWorkflow({
+        loadRepositories: async () => [
+          { id: "manga-repo", kind: "manga", url: "https://manga.test", name: "Comics repository", extensions: [extension("manga-ext", "Comics test extension")] },
+          { id: "novel-repo", kind: "novels", url: "https://novels.test", name: "Novels repository", extensions: [extension("novel-ext", "Novels test extension")] },
+        ],
+        addRepository: vi.fn(),
+        installExtension: async (_repository, { id }) => { installedIds.add(id); },
+      });
+    },
+  };
+});
 vi.mock("../../lib/setup/firstRunDiscoveryWorkflow", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/setup/firstRunDiscoveryWorkflow")>();
   return {
@@ -512,6 +499,7 @@ describe("FirstRun", () => {
   });
 
   it("can search again after leaving and returning to discovery", async () => {
+    sourcesMock.restoreInstallsExtensions = true;
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "discover", path: "fresh" } } });
     await screen.findByText("Available title");
     await fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -527,12 +515,13 @@ describe("FirstRun", () => {
       backupSourceTypes: ["manga", "novels"],
     } } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Add" }).hasAttribute("disabled")).toBe(true));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Back" }).hasAttribute("disabled")).toBe(false));
-    await fireEvent.click(await screen.findByRole("button", { name: "Install Comics test extension" }));
+    const install = await screen.findByRole("button", { name: "Install Comics test extension" });
+    await waitFor(() => expect(install.hasAttribute("disabled")).toBe(false));
+    await fireEvent.click(install);
     expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(true);
     await fireEvent.click(screen.getByRole("button", { name: "Books" }));
     await fireEvent.click(await screen.findByRole("button", { name: "Install Novels test extension" }));
-    expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(false);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(false));
   });
 
   it("skips discovery when the server library already has synced titles", async () => {
@@ -544,8 +533,18 @@ describe("FirstRun", () => {
     expect(await screen.findByRole("heading", { name: "Everything is ready" })).toBeTruthy();
   });
 
+  it("skips discovery when no source is installed", async () => {
+    serverLibrary.comicCount = 0;
+    render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "sources", path: "fresh" } } });
+    await screen.findByRole("button", { name: "Install Comics test extension" });
+    await fireEvent.click(await screen.findByRole("button", { name: translate("firstRun.sources.doLater") }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Continue without a tracker" }));
+    expect(await screen.findByRole("heading", { name: "Everything is ready" })).toBeTruthy();
+  });
+
   it("offers discovery when the profile has no titles", async () => {
     serverLibrary.comicCount = 0;
+    sourcesMock.restoreInstallsExtensions = true;
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "trackers", path: "sync" } } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Continue without a tracker" }).hasAttribute("disabled")).toBe(false));
     await fireEvent.click(screen.getByRole("button", { name: "Continue without a tracker" }));

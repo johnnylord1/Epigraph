@@ -81,7 +81,7 @@
     font-size: 12.5px;
     font-weight: 500;
     white-space: nowrap;
-    cursor: default;
+    cursor: pointer;
     transition: color 140ms var(--ep-ease-out);
   }
 
@@ -154,7 +154,7 @@
     font-size: 12px;
     font-weight: 500;
     white-space: nowrap;
-    cursor: default;
+    cursor: pointer;
     transition: color 140ms var(--ep-ease-out);
   }
 

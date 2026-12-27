@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildBooksCategoryCollections,
   buildVisibleBooksCategories,
+  countBooksByCategory,
   getBooksUpdateExcludedBookIds,
   toggleBooksCategoryUpdateRule,
 } from "./domainCategories";
@@ -50,6 +51,11 @@ describe("books category update rules", () => {
 });
 
 describe("books default and hidden categories", () => {
+  it("counts a book once per shelf even with duplicate assignments or special IDs", () => {
+    const counts = countBooksByCategory({ a: ["one", "two", "one"], b: ["two", "__proto__"], c: [] });
+    expect([...counts]).toEqual([["one", 1], ["two", 2], ["__proto__", 1]]);
+  });
+
   const shelves: BooksCategory[] = [
     { id: "reading", name: "Reading", order: 1 },
     { id: "next", name: "Next up", order: 2 },

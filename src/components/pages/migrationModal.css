@@ -97,7 +97,6 @@
   transition: color var(--component-migration-transition-fast), background var(--component-migration-transition-fast), transform var(--component-migration-transition-spring);
 }
 .mg-close:hover:not(:disabled) { color: var(--component-migration-icon-hover-fg); background: var(--component-migration-surface-strong); }
-.mg-close:active:not(:disabled) { transform: scale(0.92); }
 .mg-close:disabled { opacity: var(--component-migration-disabled-opacity); cursor: not-allowed; }
 
 /* Body scrolls once the dialog reaches its cap; header and footer stay put. Each step's
@@ -411,7 +410,6 @@
   transition: color var(--component-migration-transition-fast), background var(--component-migration-transition-fast), transform var(--component-migration-transition-spring), filter var(--component-migration-transition-fast);
 }
 .mg-btn:hover:not(:disabled) { color: var(--component-migration-strong-fg); background: var(--component-migration-surface-strong); }
-.mg-btn:active:not(:disabled) { transform: scale(0.96); }
 .mg-btn:disabled { opacity: var(--component-migration-disabled-opacity); cursor: not-allowed; }
 .mg-btn--primary { padding: 0 18px; color: var(--component-migration-primary-ink); background: var(--component-migration-primary-bg); font-weight: 700; }
 .mg-btn--primary:hover:not(:disabled) { color: var(--component-migration-primary-ink); background: var(--component-migration-primary-bg); filter: var(--component-migration-primary-hover-filter); }
@@ -483,7 +481,6 @@
   transition: background var(--component-migration-transition-fast), border-color var(--component-migration-transition-fast), transform var(--component-migration-transition-spring);
 }
 .mg-check:hover:not(:disabled) { border-color: var(--component-migration-accent-fg); }
-.mg-check:active:not(:disabled) { transform: scale(0.9); }
 .mg-check.is-checked { border-color: var(--component-migration-primary-bg); background: var(--component-migration-primary-bg); }
 .mg-check:disabled { opacity: var(--component-migration-disabled-opacity); cursor: not-allowed; }
 .mg-check:disabled.is-checked { opacity: 1; }
@@ -1008,7 +1005,7 @@ button.mgd-radio:not(:disabled):is(:hover, :focus-visible) > svg,
   color: var(--ep-ink-2);
   font: 500 14px var(--ep-font-ui);
   white-space: nowrap;
-  cursor: default;
+  cursor: pointer;
   transition: color 140ms var(--ep-ease-out);
 }
 .mgd-btn:hover:not(:disabled) { color: var(--ep-ink-1); }

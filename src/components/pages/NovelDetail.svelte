@@ -21,15 +21,14 @@
     buildNovelDetailRecordFromLibrary,
     sortNovelChaptersInReadingOrder,
     getNovelBookmarkEntries,
+    getNovelChapterFraction,
     getNovelLastReadChapterId,
     getNovelLibraryChapters,
     getNovelLibraryEntry,
-    getNovelPartialChapterFraction,
-    getNovelProgressEntry,
     getNovelReadStats,
     getNovelResumeChapter,
+    getNovelStartedChapterIds,
     loadNovelLibraryState,
-    parseNovelScrollLocator,
     peekNovelLibraryState,
     removeNovelFromLibraryState,
     restoreNovelToLibraryState,
@@ -233,9 +232,7 @@
     if (!activeDetail?.inLibrary || !lastReadChapterId) return null;
     const chapter = getNovelResumeChapter(libraryState, activeDetail.novel.id);
     if (!chapter || chapter.id !== lastReadChapterId || !chapter.unread) return null;
-    const locator = getNovelProgressEntry(libraryState, activeDetail.novel.id)?.locator;
-    const fraction = parseNovelScrollLocator(locator, chapter.id) ?? getNovelPartialChapterFraction(chapter);
-    return fraction !== null && fraction > 0 && fraction < 1 ? fraction : null;
+    return getNovelChapterFraction(libraryState, activeDetail.novel.id, chapter.id);
   });
   const untitledList = $derived(pageChapters.length > 0 && pageChapters.every((chapter) => !chapterSecondaryLabel(chapter)));
   const HARDCOVER_STATUS_KEYS: Record<string, string> = {
@@ -319,15 +316,18 @@
     const above = sortedNovelChapters.slice(0, index + 1);
     const below = sortedNovelChapters.slice(index);
     const last = index === sortedNovelChapters.length - 1;
-    const withState = (list: typeof sortedNovelChapters, unread: boolean) => list.filter((entry) => entry.unread === unread).map((entry) => entry.id);
+    const unreadIds = (list: typeof sortedNovelChapters) => list.filter((entry) => entry.unread).map((entry) => entry.id);
+    // Marking unread also takes back a chapter read only in part.
+    const started = getNovelStartedChapterIds(libraryState, activeDetail?.novel.id ?? "");
+    const readIds = (list: typeof sortedNovelChapters) => list.filter((entry) => !entry.unread || started.has(entry.id)).map((entry) => entry.id);
     return [
       { label: chapter.unread ? translate("ui_markAsRead") : translate("ui_markAsUnread"), icon: chapter.unread ? CheckCircle : Circle, onClick: () => void setChaptersRead([chapter.id], chapter.unread) },
       { separator: true },
-      { label: translate("ui_markAboveAsRead"), icon: CheckCircle, onClick: () => void setChaptersRead(withState(above, true), true), disabled: withState(above, true).length === 0 },
-      { label: translate("ui_markAboveAsUnread"), icon: Circle, onClick: () => void setChaptersRead(withState(above, false), false), disabled: withState(above, false).length === 0 },
+      { label: translate("ui_markAboveAsRead"), icon: CheckCircle, onClick: () => void setChaptersRead(unreadIds(above), true), disabled: unreadIds(above).length === 0 },
+      { label: translate("ui_markAboveAsUnread"), icon: Circle, onClick: () => void setChaptersRead(readIds(above), false), disabled: readIds(above).length === 0 },
       { separator: true },
-      { label: translate("ui_markBelowAsRead"), icon: CheckCircle, onClick: () => void setChaptersRead(withState(below, true), true), disabled: last || withState(below, true).length === 0 },
-      { label: translate("ui_markBelowAsUnread"), icon: Circle, onClick: () => void setChaptersRead(withState(below, false), false), disabled: last || withState(below, false).length === 0 },
+      { label: translate("ui_markBelowAsRead"), icon: CheckCircle, onClick: () => void setChaptersRead(unreadIds(below), true), disabled: last || unreadIds(below).length === 0 },
+      { label: translate("ui_markBelowAsUnread"), icon: Circle, onClick: () => void setChaptersRead(readIds(below), false), disabled: last || readIds(below).length === 0 },
     ];
   }
 

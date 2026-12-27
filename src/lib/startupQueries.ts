@@ -1,19 +1,9 @@
-const LIBRARY_WORK_FIELDS = `
-  id
-  title
-  author
-  thumbnailUrl
-  url
-  realUrl
-  initialized
-  inLibrary
-  downloadCount
+// Suwayomi reads every chapter of every work asked for, once for each of these.
+const LIBRARY_CHAPTER_NUMBER_FIELDS = `
   unreadCount
   chapters {
     totalCount
   }
-  inLibraryAt
-  chaptersLastFetchedAt
   latestFetchedChapter {
     fetchedAt
   }
@@ -23,6 +13,19 @@ const LIBRARY_WORK_FIELDS = `
   lastReadChapter {
     lastReadAt
   }
+`;
+
+const LIBRARY_DETAIL_FIELDS = `
+  id
+  title
+  author
+  thumbnailUrl
+  url
+  realUrl
+  initialized
+  inLibrary
+  inLibraryAt
+  chaptersLastFetchedAt
   status
   genre
   sourceId
@@ -34,11 +37,77 @@ const LIBRARY_WORK_FIELDS = `
   }
 `;
 
+const LIBRARY_WORK_FIELDS = `
+  ${LIBRARY_DETAIL_FIELDS}
+  downloadCount
+  ${LIBRARY_CHAPTER_NUMBER_FIELDS}
+`;
+
+/** Pages read the library with readLibraryWorks(), which only asks for all of it like this when it is small. */
 export const GET_LIBRARY = `
-  query GetLibrary {
-    mangas(condition: { inLibrary: true }) {
+  query GetLibrary($first: Int) {
+    mangas(condition: { inLibrary: true }, first: $first) {
+      totalCount
       nodes {
         ${LIBRARY_WORK_FIELDS}
+      }
+    }
+  }
+`;
+
+/** Every work without what has to be counted from its chapters. */
+export const GET_LIBRARY_DETAILS = `
+  query GetLibraryDetails {
+    mangas(condition: { inLibrary: true }) {
+      nodes {
+        ${LIBRARY_DETAIL_FIELDS}
+      }
+    }
+  }
+`;
+
+export const GET_LIBRARY_DOWNLOADED = `
+  query GetLibraryDownloaded {
+    chapters(condition: { isDownloaded: true }) {
+      nodes {
+        mangaId
+        isDownloaded
+      }
+    }
+  }
+`;
+
+/**
+ * The downloaded chapters, those read or fetched since a moment, and the edited ones. One question, as Suwayomi
+ * reads its whole chapter table for each. `$edited` is never empty: it would read that as no filter at all.
+ */
+export const GET_LIBRARY_CHANGED_CHAPTERS = `
+  query GetLibraryChangedChapters($since: LongString!, $edited: [Int!]!) {
+    chapters(filter: { or: [
+      { isDownloaded: { equalTo: true } }
+      { lastReadAt: { greaterThanOrEqualTo: $since } }
+      { fetchedAt: { greaterThanOrEqualTo: $since } }
+      { id: { in: $edited } }
+    ] }) {
+      nodes {
+        id
+        mangaId
+        isDownloaded
+        lastReadAt
+        fetchedAt
+      }
+    }
+  }
+`;
+
+export const GET_LIBRARY_CHAPTER_NUMBERS = `
+  query GetLibraryChapterNumbers($ids: [Int!]!) {
+    mangas(filter: { id: { in: $ids } }) {
+      nodes {
+        id
+        url
+        chaptersLastFetchedAt
+        ${LIBRARY_CHAPTER_NUMBER_FIELDS}
       }
     }
   }

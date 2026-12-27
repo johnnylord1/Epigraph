@@ -36,15 +36,16 @@ export function normalizeBooksCategoryAssignments(
   );
 }
 
-export function countBooksForCategory(
-  categoryId: string,
-  assignments: Record<string, string[]>,
-): number {
-  let count = 0;
+/** Count each assigned book once per shelf, including older profiles with duplicate links. */
+export function countBooksByCategory(assignments: Record<string, string[]>): Map<string, number> {
+  const counts = new Map<string, number>();
   for (const ids of Object.values(assignments)) {
-    if (ids.includes(categoryId)) count += 1;
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      if (ids.indexOf(id) === i) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
   }
-  return count;
+  return counts;
 }
 
 export function isBookAssignedToCategory(
@@ -192,6 +193,7 @@ export function buildBooksCategoryCollections(
   hiddenCategoryIds: readonly string[] = [],
 ): LibraryCollectionVM[] {
   const sorted = buildVisibleBooksCategories(categories, defaultCategoryId, hiddenCategoryIds);
+  const counts = sorted.length ? countBooksByCategory(assignments) : null;
 
   return [
     {
@@ -206,7 +208,7 @@ export function buildBooksCategoryCollections(
     ...sorted.map((category) => ({
       id: category.id,
       label: category.name,
-      count: countBooksForCategory(category.id, assignments),
+      count: counts?.get(category.id) ?? 0,
       icon: "folder" as const,
       active: activeCategoryId === category.id,
       reorderable: true,

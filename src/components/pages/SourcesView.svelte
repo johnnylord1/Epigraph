@@ -2752,7 +2752,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 
   .sourceTab:hover,
   .sourceTab.active { color: var(--ep-ink-1); }
-  .sourceTab.active::after {
+  .sourceTab::after {
     position: absolute;
     right: 0;
     bottom: -1px;
@@ -2760,6 +2760,14 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     height: 2px;
     background: var(--ep-accent);
     content: "";
+    transform: scaleX(0);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 155ms var(--ep-ease-out), opacity 120ms var(--ep-ease-out);
+  }
+  .sourceTab.active::after {
+    transform: scaleX(1);
+    opacity: 1;
   }
   .sourceTabCount { color: var(--ep-ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
   .sourceToolActions { gap: 18px; margin-left: auto; }
@@ -2812,7 +2820,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   .languageFilter:hover { color: var(--ep-ink-1); }
   .languageFilter select {
     appearance: none; max-width: 260px; height: 30px; padding: 0 20px 0 0; border: 0; border-radius: var(--ep-radius-sm); background: none;
-    color: inherit; font: 500 12.5px/18px var(--ep-font-ui); text-overflow: ellipsis; cursor: default; field-sizing: content;
+    color: inherit; font: 500 12.5px/18px var(--ep-font-ui); text-overflow: ellipsis; cursor: pointer; field-sizing: content;
   }
   .languageFilter select:focus-visible,
   .adultHidden button:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }

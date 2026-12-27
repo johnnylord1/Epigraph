@@ -1059,7 +1059,7 @@
     border-radius: var(--ep-radius-md);
     background: transparent;
     color: var(--ep-ink-1);
-    cursor: default;
+    cursor: pointer;
     transition: color var(--component-reader-transition-fast), background var(--component-reader-transition-fast);
   }
 
@@ -1146,7 +1146,7 @@
     border-radius: var(--ep-radius-md);
     background: transparent;
     color: var(--ep-ink-2);
-    cursor: default;
+    cursor: pointer;
     transition: color var(--component-reader-transition-fast), background var(--component-reader-transition-fast);
   }
 
@@ -1244,7 +1244,7 @@
     border-radius: var(--ep-radius-md);
     background: transparent;
     color: var(--ep-ink-2);
-    cursor: default;
+    cursor: pointer;
   }
   .reader-sheet-sort:hover { color: var(--ep-ink-1); }
   .reader-sheet-sort:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: -2px; }
@@ -1286,7 +1286,7 @@
     line-height: 18px;
     font-weight: 500;
     letter-spacing: -0.012em;
-    cursor: default;
+    cursor: pointer;
     transition: color var(--component-reader-transition-fast);
   }
 
@@ -1309,7 +1309,7 @@
     font-size: 12px;
     line-height: 18px;
     font-weight: 500;
-    cursor: default;
+    cursor: pointer;
     transition: color var(--component-reader-transition-fast);
   }
 
@@ -1392,7 +1392,7 @@
     font: inherit;
     font-size: 13px;
     text-align: left;
-    cursor: default;
+    cursor: pointer;
   }
 
   .reader-more-menu button :global(svg) {
@@ -1454,7 +1454,7 @@
     color: var(--ep-ink-2);
     font: 400 12px/18px var(--ep-font-ui);
     white-space: nowrap;
-    cursor: default;
+    cursor: pointer;
     transition: color var(--component-reader-transition-fast);
   }
 
@@ -1487,7 +1487,7 @@
     height: var(--reader-bar-row);
     display: flex;
     align-items: center;
-    cursor: default;
+    cursor: pointer;
   }
 
   .reader-scrub-track,
@@ -1575,7 +1575,7 @@
     height: 36px;
     margin: 0;
     opacity: 0;
-    cursor: default;
+    cursor: pointer;
   }
 
   .reader-page-count {
@@ -1607,7 +1607,7 @@
     font: 400 12px/18px var(--ep-font-ui);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    cursor: default;
+    cursor: pointer;
     transition: color var(--component-reader-transition-fast);
   }
 

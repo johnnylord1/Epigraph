@@ -136,7 +136,7 @@
   .chapter-options-label { margin: 0 0 8px; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; line-height: normal; }
   /* Sort choices are text with the accent underline, as segments are everywhere else. */
   .chapter-segments { display: flex; gap: 18px; margin-bottom: 18px; }
-  .chapter-segments button, .chapter-reset { border: 0; background: transparent; color: var(--ep-ink-2); font: inherit; font-size: 12px; font-weight: 500; cursor: default; }
+  .chapter-segments button, .chapter-reset { border: 0; background: transparent; color: var(--ep-ink-2); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
   .chapter-segments button { position: relative; flex: 1; height: 28px; padding: 0; transition: color 140ms var(--ep-ease-out); }
   .chapter-segments button::after {
     content: ""; position: absolute; bottom: 1px; left: 50%; width: 16px; height: 2px; margin-left: -8px;

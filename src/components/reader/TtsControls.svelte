@@ -265,7 +265,7 @@
     border: 1px solid transparent;
     border-radius: var(--component-reader-control-radius);
     background: transparent;
-    cursor: default;
+    cursor: pointer;
   }
 
   .tts-inline .tts-btn:hover:not(:disabled) {

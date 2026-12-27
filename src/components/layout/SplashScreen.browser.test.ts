@@ -6,9 +6,72 @@ import { render } from "@testing-library/svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { setAnimationPreference } from "../../lib/motion/motion";
 import SplashScreen from "./SplashScreen.svelte";
+import SkyField from "../ui/SkyField.svelte";
 
 describe("SplashScreen (browser)", () => {
   afterEach(() => setAnimationPreference(null));
+
+  test("keeps the sky twinkling through short pauses and holds it out of sight", async () => {
+    const data = document.documentElement.dataset;
+    const flags = ["epigraphMotion", "epigraphBackground", "epigraphOutOfSight"] as const;
+    const previous = flags.map((key) => data[key]);
+    try {
+      setAnimationPreference(true);
+      data.epigraphOutOfSight = "false";
+      const { container } = render(SkyField);
+      const moving = () => container.querySelector("canvas")?.dataset.moving;
+      expect(moving()).toBe("true");
+      data.epigraphMotion = "idle";
+      data.epigraphBackground = "true";
+      await new Promise(requestAnimationFrame);
+      expect(moving()).toBe("true");
+      data.epigraphOutOfSight = "true";
+      await expect.poll(moving).toBe("false");
+      data.epigraphOutOfSight = "false";
+      await expect.poll(moving).toBe("true");
+      setAnimationPreference(false);
+      await expect.poll(moving).toBe("false");
+    } finally {
+      flags.forEach((key, index) => {
+        if (previous[index] === undefined) delete data[key];
+        else data[key] = previous[index];
+      });
+    }
+  });
+
+  test("rests the sky after 45 seconds without use and wakes it on the first sign of it", async () => {
+    const data = document.documentElement.dataset;
+    const previous = data.epigraphOutOfSight;
+    const realNow = performance.now.bind(performance);
+    let ahead = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => realNow() + ahead);
+    try {
+      setAnimationPreference(true);
+      data.epigraphOutOfSight = "false";
+      const { container } = render(SkyField);
+      const moving = () => container.querySelector("canvas")?.dataset.moving;
+      const pause = () => new Promise((resolve) => setTimeout(resolve, 150));
+      ahead += 40_000;
+      await pause();
+      expect(moving()).toBe("true");
+      for (const event of [new PointerEvent("pointermove"), new KeyboardEvent("keydown", { key: "a" }), new WheelEvent("wheel")]) {
+        ahead += 46_000;
+        await expect.poll(moving).toBe("false");
+        window.dispatchEvent(event);
+        expect(moving()).toBe("true");
+      }
+      // Coming back from the tray counts as use, however long the window was away.
+      data.epigraphOutOfSight = "true";
+      await expect.poll(moving).toBe("false");
+      ahead += 600_000;
+      data.epigraphOutOfSight = "false";
+      await expect.poll(moving).toBe("true");
+    } finally {
+      clock.mockRestore();
+      if (previous === undefined) delete data.epigraphOutOfSight;
+      else data.epigraphOutOfSight = previous;
+    }
+  });
 
   test("keeps the window controls at the screen edge and outside the dismiss action", async () => {
     await page.viewport(1280, 800);
@@ -27,15 +90,13 @@ describe("SplashScreen (browser)", () => {
   test("keeps the sky field still when animations are turned off", async () => {
     setAnimationPreference(false);
     render(SplashScreen, { props: { mode: "loading", statusText: "Loading", showCards: true } });
-    await expect.poll(() => document.querySelectorAll(".ep-sky__dot").length).toBeGreaterThan(0);
-    expect(getComputedStyle(document.querySelector(".ep-sky__dot")!).animationName).toBe("none");
+    await expect.poll(() => document.querySelector<HTMLElement>(".ep-sky__stars")?.dataset.moving).toBe("false");
   });
 
   test("lets the sky field twinkle when animations are on", async () => {
     setAnimationPreference(true);
     render(SplashScreen, { props: { mode: "loading", statusText: "Loading", showCards: true } });
-    await expect.poll(() => document.querySelectorAll(".ep-sky__dot").length).toBeGreaterThan(0);
-    expect(getComputedStyle(document.querySelector(".ep-sky__dot")!).animationName).toContain("ep-star-twinkle");
+    await expect.poll(() => document.querySelector<HTMLElement>(".ep-sky__stars")?.dataset.moving).toBe("true");
   });
 
   test("renders the approved splash shell in loading state", async () => {
@@ -145,7 +206,7 @@ describe("SplashScreen (browser)", () => {
     const before = (node: HTMLElement) => getComputedStyle(node, "::before");
     const action = container.querySelector<HTMLButtonElement>(".launch-actions .launch-button--primary")!;
 
-    expect(stars.querySelectorAll(".ep-sky__dot")).toHaveLength(160);
+    expect(stars.dataset.stars).toBe("160");
     expect(getComputedStyle(stars).opacity).toBe("0.45");
     expect(before(wash).filter).toBe("blur(110px) saturate(0.3)");
     expect(getComputedStyle(mark).filter).toBe("saturate(0.25)");
@@ -157,7 +218,7 @@ describe("SplashScreen (browser)", () => {
     expect(mark.closest(".failure-mark")!.getAnimations({ subtree: true })).toHaveLength(0);
 
     await rerender({ failed: false });
-    expect(container.querySelectorAll(".ep-sky__dot")).toHaveLength(180);
+    expect(container.querySelector<HTMLElement>(".ep-sky__stars")!.dataset.stars).toBe("180");
     expect(container.querySelector(".failure-mark")).toBeNull();
   });
 

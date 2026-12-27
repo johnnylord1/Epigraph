@@ -5,6 +5,7 @@ import {
   recommendationProviderRemoteKey,
   recommendationTitleKey,
 } from "./identity";
+import { rememberFor } from "./memory";
 import { isRecommendationMetadataTag, recommendationTagTokens } from "./metadata";
 import { hasTasteSignal } from "./tasteProfile";
 import type {
@@ -117,7 +118,7 @@ export function scoreRecommendationCandidate(
   const { affinity: personalRatingAffinity, negativeTagPenalty, matchedTagCount } = tagTasteAffinity(topicalTags, profile);
 
   const profileTagOverlap = profileTagOverlapRatioForTags(topicalTags, profile);
-  const contentTypeFit = clamp01(contentTypeWeightForCandidate(candidate.contentType, profile) / Math.max(1, maxMapValue(profile.contentTypeWeights)));
+  const contentTypeFit = clamp01(contentTypeWeightForCandidate(candidate.contentType, profile) / Math.max(1, profileFacts(profile).strongestContentType));
   const sourceAffinity = sourceAffinityScore(candidate, profile);
   const contentSimilarity = clamp01(
     (profileTagOverlap * 0.66)
@@ -187,11 +188,7 @@ function tagTasteAffinity(topicalTags: string[], profile: TasteProfile): {
   matchedTagCount: number;
 } {
   if (topicalTags.length === 0) return { affinity: 0, negativeTagPenalty: 0, matchedTagCount: 0 };
-  let strongestPositive = 0;
-  for (const weight of profile.tagWeights.values()) {
-    if (weight > strongestPositive) strongestPositive = weight;
-  }
-  const reference = Math.max(0.35, strongestPositive);
+  const reference = Math.max(0.35, profileFacts(profile).strongestTag);
 
   let positive = 0;
   let negativeTagPenalty = 0;
@@ -223,9 +220,15 @@ export function buildRecommendationSections(
 ): RecommendationSection[] {
   const requestedLimit = options.limitPerSection ?? DEFAULT_LIMIT;
   const knownTitleKeys = new Set(options.knownTitleKeys ?? []);
-  const filterOptions = { ...options, knownTitleKeys };
+  const filters: CandidateFilters = {
+    includeInLibrary: options.includeInLibrary,
+    includeNsfw: options.includeNsfw,
+    knownTitleKeys,
+    knownProviderKeys: new Set(options.knownProviderKeys ?? []),
+    blockedTags: new Set((options.blockedTags ?? []).map(normalizeToken).filter(Boolean)),
+  };
   const items = candidates
-    .filter((candidate) => passesFilters(candidate, filterOptions))
+    .filter((candidate) => passesFilters(candidate, filters))
     .map((candidate): RecommendationItem => ({
       candidate,
       breakdown: scoreRecommendationCandidate(candidate, profile, options.nowMs),
@@ -459,25 +462,27 @@ export function rerankForDiversity(
   if (entries.length <= 2) return entries.map((entry) => entry.item);
   const remaining = entries.slice(0, MMR_WINDOW);
   const tail = entries.slice(MMR_WINDOW);
-  const tagSets = new Map(remaining.map((entry) => [entry.item, topicalTagSet(entry.item)]));
+  const tagSets = remaining.map((entry) => topicalTagSet(entry.item));
+  // How close each one is to what was picked so far; a pick can only raise it.
+  const similarities = remaining.map(() => 0);
   const selected: typeof entries = [];
 
   while (remaining.length > 0 && selected.length < MMR_POSITIONS) {
     let bestIndex = 0;
     let bestValue = Number.NEGATIVE_INFINITY;
     for (let index = 0; index < remaining.length; index += 1) {
-      const candidateTags = tagSets.get(remaining[index].item)!;
-      let maxSimilarity = 0;
-      for (const chosen of selected) {
-        maxSimilarity = Math.max(maxSimilarity, jaccardSimilarity(candidateTags, tagSets.get(chosen.item)!));
-      }
-      const value = (MMR_LAMBDA * remaining[index].score) - ((1 - MMR_LAMBDA) * maxSimilarity);
+      const value = (MMR_LAMBDA * remaining[index].score) - ((1 - MMR_LAMBDA) * similarities[index]);
       if (value > bestValue) {
         bestValue = value;
         bestIndex = index;
       }
     }
     selected.push(remaining.splice(bestIndex, 1)[0]);
+    const pickedTags = tagSets.splice(bestIndex, 1)[0];
+    similarities.splice(bestIndex, 1);
+    for (let index = 0; index < tagSets.length; index += 1) {
+      similarities[index] = Math.max(similarities[index], jaccardSimilarity(tagSets[index], pickedTags));
+    }
   }
 
   return [...selected, ...remaining, ...tail].map((entry) => entry.item);
@@ -516,15 +521,7 @@ function draftUniqueSectionItems(
   ranked: Record<RecommendationSectionKey, RecommendationItem[]>,
   limit: number,
 ): Record<RecommendationSectionKey, RecommendationItem[]> {
-  const identityKeysByItem = new Map<RecommendationItem, string[]>();
-  const identityKeysOf = (item: RecommendationItem) => {
-    let keys = identityKeysByItem.get(item);
-    if (!keys) {
-      keys = recommendationCandidateIdentityKeys(item.candidate);
-      identityKeysByItem.set(item, keys);
-    }
-    return keys;
-  };
+  const identityKeysOf = (item: RecommendationItem) => recommendationCandidateIdentityKeys(item.candidate);
 
   // Best rank of each identity key in each row.
   const ranksByIdentity = new Map<string, Map<RecommendationSectionKey, number>>();
@@ -601,11 +598,10 @@ function shouldApplyProfileComicMix(sectionKey: RecommendationSectionKey, profil
   return !dominant || dominant.share < COMIC_FORMAT_EXCLUSIVE_SHARE;
 }
 
-function topicalTagSet(item: RecommendationItem): Set<string> {
-  return new Set(item.candidate.tags
+const topicalTagSet = rememberFor((item: RecommendationItem): Set<string> =>
+  new Set(item.candidate.tags
     .flatMap(recommendationTagTokens)
-    .filter((tag) => !isRecommendationMetadataTag(tag)));
-}
+    .filter((tag) => !isRecommendationMetadataTag(tag))));
 
 function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
   if (a.size === 0 || b.size === 0) return 0;
@@ -646,9 +642,7 @@ function contentTypeFitScore(item: RecommendationItem, profile: TasteProfile): n
 }
 
 function sourceAffinityScore(candidate: RecommendationCandidate, profile: TasteProfile): number {
-  const positiveSourceWeights = [...profile.sourceWeights.entries()]
-    .filter(([, weight]) => weight > 0);
-  const maxSourceWeight = Math.max(0, ...positiveSourceWeights.map(([, weight]) => weight));
+  const maxSourceWeight = profileFacts(profile).strongestSource;
   if (maxSourceWeight <= 0) return 0;
 
   const candidateSourceKeys = candidate.providers.flatMap((provider) => {
@@ -697,18 +691,18 @@ function fitsProfileComicFormat(item: RecommendationItem, profile: TasteProfile)
   return share >= 0.18 || contentTypeFitScore(item, profile) >= 0.45;
 }
 
-function dominantComicContentType(profile: TasteProfile): { contentType: "manga" | "manhwa" | "manhua"; share: number } | null {
+const dominantComicContentType = rememberFor((profile: TasteProfile): { contentType: "manga" | "manhwa" | "manhua"; share: number } | null => {
   const distribution = comicContentTypeDistribution(profile);
   if (distribution.total <= 0) return null;
   const dominant = ([...distribution.shares.entries()] as Array<["manga" | "manhwa" | "manhua", number]>)
     .sort((a, b) => b[1] - a[1])[0];
   return { contentType: dominant[0], share: dominant[1] };
-}
+});
 
-function comicContentTypeDistribution(profile: TasteProfile): {
+const comicContentTypeDistribution = rememberFor((profile: TasteProfile): {
   total: number;
   shares: Map<"manga" | "manhwa" | "manhua", number>;
-} {
+} => {
   const entries = (["manga", "manhwa", "manhua"] as const)
     .map((contentType) => ({
       contentType,
@@ -722,7 +716,7 @@ function comicContentTypeDistribution(profile: TasteProfile): {
       total > 0 ? entry.weight / total : 0,
     ])),
   };
-}
+});
 
 /**
  * Picks a row's works in the library's comic format proportions, so a manhwa-heavy library is not
@@ -804,20 +798,27 @@ function isComicContentType(contentType: RecommendationCandidate["contentType"])
   return contentType === "manga" || contentType === "manhwa" || contentType === "manhua";
 }
 
+/** What every work is measured against, worked out once per profile. */
+const profileFacts = rememberFor((profile: TasteProfile) => ({
+  strongestTag: maxMapValue(profile.tagWeights),
+  strongestContentType: maxMapValue(profile.contentTypeWeights),
+  strongestSource: maxMapValue(profile.sourceWeights),
+  topTags: new Set(profile.topTags.map(normalizeToken).filter(Boolean)),
+  affinityGroups: new Set((["boysLove", "matureRomance"] as const).filter((group) => profileHasAffinityGroup(profile, group))),
+}));
+
 function profileTagOverlapRatioForTags(tags: string[], profile: TasteProfile): number {
-  const profileTags = new Set(profile.topTags.map(normalizeToken).filter(Boolean));
+  const profileTags = profileFacts(profile).topTags;
   const candidateTags = new Set(tags.map(normalizeToken).filter(Boolean));
   if (profileTags.size === 0 || candidateTags.size === 0) return 0;
 
-  const overlap = [...candidateTags].filter((tag) => profileTags.has(tag)).length;
-  const union = new Set([...profileTags, ...candidateTags]).size;
-  return union > 0 ? overlap / union : 0;
+  let overlap = 0;
+  for (const tag of candidateTags) if (profileTags.has(tag)) overlap += 1;
+  return overlap / (profileTags.size + candidateTags.size - overlap);
 }
 
 function hasTopicalTags(item: RecommendationItem): boolean {
-  return item.candidate.tags
-    .flatMap(recommendationTagTokens)
-    .some((tag) => !isRecommendationMetadataTag(tag));
+  return topicalTagSet(item).size > 0;
 }
 
 function profileCoreTags(profile: TasteProfile): Set<string> {
@@ -845,12 +846,11 @@ function outsideUsualEligibility(item: RecommendationItem, profile: TasteProfile
     && item.breakdown.sourceAvailability >= 0.45;
 }
 
-function qualityScore(item: RecommendationItem): number {
-  return combineMetrics(item.candidate.providers.flatMap((provider) => [
+const qualityScore = rememberFor((item: RecommendationItem): number =>
+  combineMetrics(item.candidate.providers.flatMap((provider) => [
     provider.score,
     provider.popularity,
-  ]))?.value ?? 0;
-}
+  ]))?.value ?? 0);
 
 function providerEvidenceScore(item: RecommendationItem): number {
   const providers = item.candidate.providers.filter((provider) => provider.kind !== "library");
@@ -872,21 +872,21 @@ function providerEvidenceScore(item: RecommendationItem): number {
   );
 }
 
-function momentumScore(item: RecommendationItem): number {
-  return combineMetrics(item.candidate.providers.flatMap((provider) => [
+const momentumScore = rememberFor((item: RecommendationItem): number =>
+  combineMetrics(item.candidate.providers.flatMap((provider) => [
     provider.trending,
     provider.recency,
     provider.activity,
     provider.popularity ? { ...provider.popularity, confidence: provider.popularity.confidence * 0.45, method: `${provider.popularity.method}/momentum` } : undefined,
-  ]))?.value ?? 0;
-}
+  ]))?.value ?? 0);
 
 type AffinityGroup = "boysLove" | "matureRomance";
 
 function isAffinityGroupMismatch(item: RecommendationItem, profile: TasteProfile): boolean {
   const groups = candidateAffinityGroups(item);
   if (groups.size === 0) return false;
-  return [...groups].some((group) => !profileHasAffinityGroup(profile, group));
+  const liked = profileFacts(profile).affinityGroups;
+  return [...groups].some((group) => !liked.has(group));
 }
 
 function candidateAffinityGroups(item: RecommendationItem): Set<AffinityGroup> {
@@ -956,32 +956,37 @@ function hasMatureRomanceSignal(tokens: string[]): boolean {
   ) || /\bspicy\b/.test(text);
 }
 
-function freshnessScore(item: RecommendationItem): number {
-  return combineMetrics([
+const freshnessScore = rememberFor((item: RecommendationItem): number =>
+  combineMetrics([
     item.breakdown.recency > 0 ? { value: item.breakdown.recency, confidence: 0.75, method: "candidate-recency" } : undefined,
     ...item.candidate.providers.map((provider) => provider.recency),
-  ])?.value ?? 0;
+  ])?.value ?? 0);
+
+interface CandidateFilters {
+  includeInLibrary?: boolean;
+  includeNsfw?: boolean;
+  knownTitleKeys: ReadonlySet<string>;
+  knownProviderKeys: ReadonlySet<string>;
+  blockedTags: ReadonlySet<string>;
 }
 
-function passesFilters(candidate: RecommendationCandidate, options: BuildRecommendationSectionsOptions): boolean {
+function passesFilters(candidate: RecommendationCandidate, options: CandidateFilters): boolean {
   if (!options.includeInLibrary && candidate.inLibrary) return false;
   if (!options.includeInLibrary && isKnownCandidate(candidate, options)) return false;
   if (!options.includeNsfw && (candidate.safety === "adult" || candidate.safety === "explicit")) return false;
 
-  const blockedTags = new Set((options.blockedTags ?? []).map(normalizeToken).filter(Boolean));
+  const { blockedTags } = options;
   if (blockedTags.size === 0) return true;
   // A blocked "Action" also hides "Battle / Action"; a blocked compound only hides itself.
   return !candidate.tags.some((tag) =>
     blockedTags.has(normalizeToken(tag)) || recommendationTagTokens(tag).some((token) => blockedTags.has(token)));
 }
 
-function isKnownCandidate(candidate: RecommendationCandidate, options: BuildRecommendationSectionsOptions): boolean {
-  const knownTitleKeys = options.knownTitleKeys instanceof Set ? options.knownTitleKeys : new Set(options.knownTitleKeys ?? []);
+function isKnownCandidate(candidate: RecommendationCandidate, { knownTitleKeys, knownProviderKeys }: CandidateFilters): boolean {
   if (knownTitleKeys.size > 0 && recommendationCandidateTitleKeys(candidate).some((key) => knownTitleKeys.has(key))) {
     return true;
   }
 
-  const knownProviderKeys = new Set(options.knownProviderKeys ?? []);
   if (knownProviderKeys.size === 0) return false;
 
   if (candidate.id.startsWith("tracker:") && knownProviderKeys.has(candidate.id.toLowerCase())) return true;

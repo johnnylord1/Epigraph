@@ -12,6 +12,7 @@ import {
   publishTrackerLogin,
   publishTrackerLogout,
 } from "../syncdTrackerCredentials";
+import { isTransientSuwayomiError, waitForSuwayomiGraphqlReady } from "../suwayomiReadiness";
 import type { Tracker } from "../types";
 import {
   connectHardcover,
@@ -181,9 +182,17 @@ function currentScope() {
 }
 
 export function createProductionFirstRunTrackerWorkflow(): FirstRunTrackerWorkflow {
+  let answered = false;
   return createFirstRunTrackerWorkflow({
     loadTrackers: async () => {
-      const result = await gql<{ trackers: { nodes: Tracker[] } }>(GET_TRACKERS);
+      const read = () => gql<{ trackers: { nodes: Tracker[] } }>(GET_TRACKERS);
+      // Setup over a new install can get here while its server is still starting for the first time.
+      const result = await read().catch(async (error) => {
+        if (answered || !isTransientSuwayomiError(error)) throw error;
+        await waitForSuwayomiGraphqlReady("graphql", { attempts: 40, delayMs: 1000, timeoutMs: 5000 });
+        return read();
+      });
+      answered = true;
       return (result.trackers.nodes ?? []).map((tracker) => ({
         id: String(tracker.id),
         name: tracker.name,

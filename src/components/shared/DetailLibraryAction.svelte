@@ -93,7 +93,7 @@
   .library-action { display: inline-flex; align-items: center; gap: 10px; }
   .undo { color: var(--ep-ink-3); font-size: 12px; line-height: 18px; white-space: nowrap; }
   .undo button {
-    padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-1); background: transparent; font: inherit; font-weight: 500; cursor: default;
+    padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-1); background: transparent; font: inherit; font-weight: 500; cursor: pointer;
     text-decoration: underline; text-decoration-color: var(--ep-ink-3); text-underline-offset: 3px;
   }
   .undo button:hover:not(:disabled) { text-decoration-color: currentColor; }

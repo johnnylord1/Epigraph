@@ -1,8 +1,13 @@
 import { clamp01, normalizeScore } from "./normalization";
+import { rememberFor } from "./memory";
 import { isRecommendationMetadataTag, recommendationTagTokens } from "./metadata";
 import type { RecommendationContentType, TasteProfile, TasteProfileSeedItem } from "./types";
 
 const DEFAULT_IMPLICIT_WEIGHT = 0.35;
+
+/** "Battle / Action" and "Action" on one title are the same taste once. */
+const tasteTokens = rememberFor((item: TasteProfileSeedItem): string[] =>
+  [...new Set(item.tags.flatMap(recommendationTagTokens))].filter((token) => !isRecommendationMetadataTag(token)));
 
 export function buildTasteProfile(items: TasteProfileSeedItem[]): TasteProfile {
   const tagWeights = new Map<string, number>();
@@ -16,12 +21,7 @@ export function buildTasteProfile(items: TasteProfileSeedItem[]): TasteProfile {
     addWeight(contentTypeWeights, item.contentType, preference);
     if (item.sourceId) addWeight(sourceWeights, item.sourceId, preference);
 
-    // "Battle / Action" and "Action" on one title are the same taste once.
-    const tokens = new Set(item.tags.flatMap(recommendationTagTokens));
-    for (const token of tokens) {
-      if (isRecommendationMetadataTag(token)) continue;
-      addWeight(tagWeights, token, preference);
-    }
+    for (const token of tasteTokens(item)) addWeight(tagWeights, token, preference);
   }
 
   const sortedTags = [...tagWeights.entries()].sort((a, b) => b[1] - a[1]);

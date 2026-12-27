@@ -566,10 +566,13 @@ vi.mock("../../lib/client", () => ({
   thumbUrl: vi.fn((url: string | null) => url ?? ""),
 }));
 
+vi.mock("../../lib/library/readLibrary", () => ({
+  readLibraryWorks: async () => (await gqlMock("GET_LIBRARY"))?.mangas?.nodes ?? [],
+}));
+
 vi.mock("../../lib/queries", () => ({
   GET_SOURCES: "GET_SOURCES",
   GET_SOURCES_WITH_EXTENSIONS: "GET_SOURCES_WITH_EXTENSIONS",
-  GET_LIBRARY: "GET_LIBRARY",
   GET_CHAPTERS: "GET_CHAPTERS",
   EXPLORE_ALL_MANGA: "EXPLORE_ALL_MANGA",
   FETCH_SOURCE_MANGA: "FETCH_SOURCE_MANGA",
@@ -1166,6 +1169,32 @@ describe("BrowseV3", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Books" }).classList.contains("is-active")).toBe(true);
     });
+  });
+
+  test("searches novel sources when no comics repository was ever added", async () => {
+    mangaSourcesMock.splice(0, mangaSourcesMock.length);
+    detectSetupStateMock.mockResolvedValue({
+      kind: "no_extension_repos",
+      extensionRepoCount: 0,
+      installedExtensionCount: 0,
+      installedContentExtensionCount: 0,
+      installedHelperExtensionCount: 0,
+      totalSourceCount: 0,
+      usableSourceCount: 0,
+      hiddenSourceCount: 0,
+      errorMessage: null,
+    });
+    render(BrowseV3);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Books" }).classList.contains("is-active")).toBe(true);
+    });
+    expect(screen.queryByText("Finish setup to load recommendations from your sources.")).toBeNull();
+    const field = screen.getByRole("textbox", { name: "Search all sources" });
+    await fireEvent.input(field, { target: { value: "Novel Result" } });
+    await fireEvent.keyDown(field, { key: "Enter" });
+
+    expect(await screen.findByRole("button", { name: /Novel Result/i })).toBeTruthy();
   });
 
   test("opens a source novel with its stable source and path identity", async () => {

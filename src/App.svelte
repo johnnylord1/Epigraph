@@ -1,7 +1,7 @@
 <script lang="ts">
   import { finishedDownloads } from "./lib/downloads/completions";
   import { ANILIST_LOOKUP_TOAST_ID, NOVEL_LOOKUP_TOAST_ID } from "./lib/ui/navActivity.svelte";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { playRouteArrival } from "./lib/motion/motion";
   import { createNovelReaderPreparation, registerNovelReaderPreparation, type NovelReaderPreparation } from "./lib/reader/restorePreparation";
   import {
@@ -17,6 +17,8 @@
   import { enableBuiltinCloudflareSolver } from "./lib/flaresolverr";
   import { notifyInBackground, syncCloseToBackground } from "./lib/backgroundNotifications";
   import { mainWindowTitle } from "./lib/appTitle";
+  import { sameData } from "./lib/sameData";
+  import { learnLibraryWorks, onLibraryWorksOutdated, readLibraryWorks } from "./lib/library/readLibrary";
   import { getServerAuthHeader, gql, LIBRARY_GQL_TIMEOUT_MS } from "./lib/startupClient";
   import { getServerTargetInfo } from "./lib/serverTarget";
   import {
@@ -39,7 +41,6 @@
     GET_CHAPTERS,
     GET_CATEGORIES_SUMMARY,
     GET_DOWNLOAD_STATUS,
-    GET_LIBRARY,
     GET_LIBRARY_TRACKING_SUMMARY,
     GET_LIBRARY_WORKS,
     GET_RESTORE_STATUS,
@@ -104,7 +105,10 @@
     notifyServerReady,
     prepareManagedServerStartup,
     SERVER_READY_EVENT,
+    serverProbeDelay,
   } from "./lib/serverLifecycle";
+  import { isUntouchedInstall } from "./lib/untouchedInstall";
+  import { firstRunLaunch } from "./components/firstRun/firstRunLaunch.svelte";
   import type { SyncdReplicationSnapshot } from "./lib/syncdDesktop";
   import type { TrackerCompletionTracker } from "./lib/library/completion";
   import { getBooksUpdateExcludedBookIds } from "./lib/library/bookUpdateExclusions";
@@ -125,6 +129,7 @@
   import { builtinThemeLabel } from "./lib/theme/themeLabels";
   import { CaretLeft, CaretRight, Eye } from "phosphor-svelte";
   import SplashScreen from "./components/layout/SplashScreen.svelte";
+  import FirstRunEffectWarmup from "./components/firstRun/FirstRunEffectWarmup.svelte";
   import { playShellEntrance, pointerEffects, setAnimationPreference, SPLASH_EXIT_EVENT } from "./lib/motion/motion";
   import { NOVEL_RUNTIME_HOST_LABEL } from "./lib/novels/runtimeConstants";
   import { FIRST_RUN_COMPLETED_EVENT, FIRST_RUN_REOPENED_EVENT, readFirstRunPending, writeCompletedFirstRunMarker } from "./lib/firstRun";
@@ -260,9 +265,10 @@
     themePreviewId = null;
   });
 
+  // Every setting saved replaces the settings, but only another theme may restyle the page and redraw the sky.
+  const selected = $derived(resolvePreviewTheme(themePreviewId ?? (store.settings.themeFollowsSystem ? "system" : store.settings.theme)));
+  const themeId = $derived(normalizeThemeSelection(selected, store.settings.customThemes ?? []));
   $effect(() => {
-    const selected = resolvePreviewTheme(themePreviewId ?? (store.settings.themeFollowsSystem ? "system" : store.settings.theme));
-    const themeId = normalizeThemeSelection(selected, store.settings.customThemes ?? []);
     const isCustom = themeId.startsWith("custom:");
     const root = document.documentElement;
 
@@ -547,6 +553,10 @@
   let serverProbeOk = $state(false);
   let shellReady    = $state(false);
   let startupSplashVisible = $state(true);
+  // Setup is next and what it draws first would freeze it, so the launch screen stays until that is drawn.
+  const drawingFirstRun = $derived(firstRunOpen && !firstRunLaunch.drawn);
+  firstRunLaunch.covered = untrack(() => firstRunOpen);
+  $effect(() => { if (!startupSplashVisible) firstRunLaunch.covered = false; });
   let startupLandingApplied = $state(false);
   let failed        = $state(false);
   let startupStillPreparing = $state(false);
@@ -976,7 +986,7 @@
       let [mangas, categories, trackingSummary] = await Promise.all([
         cache.get(
           CACHE_KEYS.LIBRARY,
-          () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((d) => d.mangas.nodes),
+          () => readLibraryWorks(),
           DEFAULT_TTL_MS,
           CACHE_GROUPS.LIBRARY,
         ),
@@ -996,8 +1006,7 @@
 
       if (mangas.length === 0) {
         cache.clear(CACHE_KEYS.LIBRARY);
-        const liveMangas = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS)
-          .then((d) => d.mangas.nodes)
+        const liveMangas = await readLibraryWorks()
           .catch(() => mangas);
         if (liveMangas.length > 0) {
           mangas = liveMangas;
@@ -1015,9 +1024,15 @@
         normalizedMangas,
         persistedSnapshot,
       );
-      setLibraryMangaSnapshot(normalizedMangas);
-      setCategories(normalizedCategories);
-      setLibraryTrackingSummarySnapshot(trackingSummary);
+      if (!sameData(store.libraryMangaSnapshot, normalizedMangas)) {
+        setLibraryMangaSnapshot(normalizedMangas);
+      }
+      if (!sameData(store.categories, normalizedCategories)) {
+        setCategories(normalizedCategories);
+      }
+      if (!sameData(store.libraryTrackingSummarySnapshot, trackingSummary)) {
+        setLibraryTrackingSummarySnapshot(trackingSummary);
+      }
       setLibraryBootstrap("ready", scopeKey, trackingSummary);
       saveLibrarySnapshot(
         {
@@ -1806,8 +1821,7 @@
       : store.libraryMangaSnapshot[0];
     if (snapshotMatch) return snapshotMatch;
 
-    const data = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).catch(() => null);
-    const mangas = data?.mangas.nodes ?? [];
+    const mangas = await readLibraryWorks().catch(() => []);
     if (mangas.length) store.setLibraryMangaSnapshot(mangas);
     return mangaId
       ? mangas.find((manga) => manga.id === mangaId) ?? null
@@ -2318,6 +2332,8 @@
   }
 
   let cancelProbe = false;
+  /** This launch started the managed server without an error, so it is on its way. */
+  let managedServerStarted = false;
   let startupProbeRun = 0;
   let stopSnapshotServerWatch = () => {};
   let pendingAuditOpen: LaunchTargetProfileOverrides["auditOpenOverride"] = null;
@@ -3098,11 +3114,25 @@
     setStartupStatusCopy();
     armStartupFailsafe();
 
+    const stillWaiting = () => !cancelProbe && run === startupProbeRun && !shellReady && !failed && !notConfigured;
+
     async function bootFromLibrarySnapshot() {
-      if (cancelProbe || run !== startupProbeRun || shellReady || failed || !canBootFromLibrarySnapshot()) return false;
+      if (!stillWaiting() || !canBootFromLibrarySnapshot()) return false;
+      return bootAheadOfServer(() => void preloadLibrarySnapshot());
+    }
+
+    /* The first start of the server is the slowest one, and setup over a new install needs nothing
+       from it yet: setup opens now, and the steps that use the server wait for it themselves. */
+    async function bootNewInstall() {
+      if (!firstRunOpen || !managedServerStarted || runtimeAttachOnly) return false;
+      const untouched = await isUntouchedInstall(store.runtimeResolvedLocalProfileId, store.runtimeServerUrl);
+      return untouched && stillWaiting() ? bootAheadOfServer() : false;
+    }
+
+    async function bootAheadOfServer(onOpen: () => void = () => {}) {
       cancelProbe = true;
       await finishStartupAfterProbe(false);
-      void preloadLibrarySnapshot();
+      onOpen();
       // Suwayomi is still starting or asleep; pages that need it load as soon as it answers.
       stopSnapshotServerWatch = announceServerWhenReady(store.runtimeServerUrl, async () => {
         for (const base of getProbeBases()) {
@@ -3115,7 +3145,7 @@
 
     async function probe() {
       if (cancelProbe || run !== startupProbeRun) return;
-      if (await bootFromLibrarySnapshot()) return;
+      if (await bootFromLibrarySnapshot() || await bootNewInstall()) return;
       for (const base of getProbeBases()) {
         const healthy = await probeServerReady(base);
         if (healthy && !cancelProbe && run === startupProbeRun) {
@@ -3125,7 +3155,7 @@
         }
       }
 
-      if (!cancelProbe && run === startupProbeRun) setTimeout(probe, 1000);
+      if (!cancelProbe && run === startupProbeRun) setTimeout(probe, serverProbeDelay(bootStartedAt));
     }
 
     setTimeout(probe, 1250);
@@ -3352,6 +3382,7 @@
             profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? store.runtimeServerLabel,
             updateIntensity: store.settings.libraryUpdateIntensity,
           });
+          managedServerStarted = true;
         } catch (err: any) {
           if (err?.kind === "NotConfigured") {
             notConfigured = true;
@@ -3461,14 +3492,17 @@
     };
   });
 
+  // As text, so a profile read again with the same values does not configure again: each time drops what the
+  // source runtime already learned.
+  const localServerRuntime = $derived(JSON.stringify({
+    serverUrl: store.runtimeServerUrl,
+    updateIntensity: store.settings.libraryUpdateIntensity,
+    profileId: store.runtimeResolvedLocalProfileId,
+    profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? store.runtimeServerLabel,
+  }));
   $effect(() => {
     if (!shellReady || isNovelRuntimeHostWindow) return;
-    void configureLocalServerRuntime({
-      serverUrl: store.runtimeServerUrl,
-      updateIntensity: store.settings.libraryUpdateIntensity,
-      profileId: store.runtimeResolvedLocalProfileId,
-      profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? store.runtimeServerLabel,
-    }).catch((error) => {
+    void configureLocalServerRuntime(JSON.parse(localServerRuntime)).catch((error) => {
       console.warn("Could not apply local Suwayomi runtime profile:", error);
     });
   });
@@ -3625,6 +3659,7 @@
     // A few works are no library: with nothing to add them to, the full read is what is missing.
     if (!libraryRead && store.libraryMangaSnapshot.length === 0) throw new Error(translate("library.syncReadNotReady"));
     const data = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY_WORKS, { ids }, undefined, LIBRARY_GQL_TIMEOUT_MS);
+    learnLibraryWorks(data.mangas.nodes);
     const works = patchLibraryWorks(store.libraryMangaSnapshot, ids, data.mangas.nodes);
     setLibraryMangaSnapshot(works);
     // A list saved from the last session must not answer the full read still to come.
@@ -3637,6 +3672,15 @@
     // Counted in the pause before the next read: showing them is most of what they cost.
     await tick();
   }
+
+  // A large library is read as what changed since last time; the few works that changed without a trace
+  // are read again once the background comparison finds them.
+  $effect(() => {
+    if (!shellReady || isNovelRuntimeHostWindow) return;
+    return onLibraryWorksOutdated((ids) => {
+      void readLandedLibraryWorks(ids).catch((error) => console.warn("Could not refresh outdated works:", error));
+    });
+  });
 
   // Phones and other computers reach Suwayomi through Core's projection, outside this window, so
   // the works they changed are read again once their changes land there.
@@ -3788,7 +3832,10 @@
 
   // When the splash starts dissolving, the app arrives beneath it instead of simply being uncovered.
   onMount(() => {
-    const handleSplashExit = () => playShellEntrance(document.getElementById("app-shell"));
+    const handleSplashExit = () => {
+      firstRunLaunch.covered = false;
+      playShellEntrance(document.getElementById("app-shell"));
+    };
     window.addEventListener(SPLASH_EXIT_EVENT, handleSplashExit);
     return () => window.removeEventListener(SPLASH_EXIT_EVENT, handleSplashExit);
   });
@@ -4028,7 +4075,7 @@
     startupSplashFallback = setTimeout(() => {
       startupSplashFallback = null;
       if (shellReady && !failed && !notConfigured) startupSplashVisible = false;
-    }, 2500);
+    }, firstRunOpen ? 9000 : 2500);
   }
 
   function handleBypass() {
@@ -4202,11 +4249,14 @@
       {/if}
     </div>
 
+  {#if firstRunOpen && !devSplash}
+    <FirstRunEffectWarmup />
+  {/if}
   {#if devSplash}
     <SplashScreen mode="idle" showFps showCards={store.settings.splashCards ?? true}
       onDismiss={() => setTimeout(() => devSplash = false, 340)} />
   {:else if startupSplashVisible}
-    <SplashScreen mode="loading" interactive={!shellReady} ringFull={serverProbeOk} {failed} {notConfigured}
+    <SplashScreen mode="loading" interactive={!shellReady || drawingFirstRun} ringFull={serverProbeOk && !drawingFirstRun} {failed} {notConfigured}
       stillPreparing={startupStillPreparing}
       failureTitle={startupFailureTitle}
       failureDetail={typeof startupFailureDetail === "string" ? startupFailureDetail : presentOperationFailure(startupFailureDetail, $_)}
@@ -4261,7 +4311,7 @@
     border-radius: var(--ep-radius-sm);
     color: var(--ep-ink-2);
     font: 500 13px/18px var(--ep-font-ui);
-    cursor: default;
+    cursor: pointer;
   }
   .epigraph-theme-preview-notice__steps button { width: 24px; padding: 0; }
   .epigraph-theme-preview-notice button:hover { color: var(--ep-ink-1); }
