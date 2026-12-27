@@ -30,6 +30,7 @@ All notable user-facing changes to Epigraph are documented here.
 - Browse searches books when you set up only book sources; it asked for a comics repository first and did not search.
 - After a wrong PIN while joining another computer in the first run, the slots are ready for the new one; typing again used to change only the first digit.
 - In a narrow window, Settings › Sync shows the whole message when the other computer stops answering or asks to pair again, instead of its first letters.
+- The first run goes straight to the end when you leave the sources for later; it used to stop at a page for adding titles with nothing to add.
 - The first run says how sync settles reading progress as it really works: the furthest progress wins, not the most recent.
 - Home, Browse and Settings open without a hitch the first time: saving a setting no longer restyles the whole window and redraws the stars, and Browse ranks its picks with much less work.
 - Browse shows its picks right after the first click instead of waiting half a second, and no longer hitches while the sources answer.

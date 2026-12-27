@@ -139,7 +139,11 @@
     const workflow = createProductionFirstRunDiscoveryWorkflow();
     discovery = { scope, workflow };
     discoverySources = null;
-    void workflow.start(sourcesWorkflow.settled().then(() => {
+    // A sync or a restore installs extensions of its own, so the list read before them is read again.
+    const listed = sourcesWorkflow.hydrated && firstRun.path === "fresh"
+      ? Promise.resolve()
+      : sourcesWorkflow.hydrate().then(() => {}, () => {});
+    void workflow.start(listed.then(() => sourcesWorkflow.settled()).then(() => {
       if (discovery?.workflow === workflow) discoverySources = installed();
     })).then(() => {
       if (discovery?.workflow !== workflow) return;
@@ -385,13 +389,20 @@
       return setFirstRunStep("sources");
     }
     if (step === "discover") return setFirstRunStep("trackers");
-    if (step === "complete") return setFirstRunStep(hasLibraryContent ? "trackers" : "discover");
+    if (step === "complete") return setFirstRunStep(skipsDiscover() ? "trackers" : "discover");
   }
 
   /* Same rule as the original app: a library that already has titles (synced, restored or added)
-     skips Add titles. */
+     skips Add titles. So does a setup without any source, which has no titles to offer; while the list
+     of sources is still loading or came back with a problem, the step shows. */
+  function skipsDiscover(): boolean {
+    if (hasLibraryContent) return true;
+    return sourcesWorkflow.hydrated && !sourcesWorkflow.loading && !sourcesWorkflow.busy
+      && sourcesWorkflow.warnings.length === 0 && !sourcesWorkflow.isReady();
+  }
+
   function finishTrackers() {
-    setFirstRunStep(hasLibraryContent ? "complete" : "discover");
+    setFirstRunStep(skipsDiscover() ? "complete" : "discover");
   }
 
   function updateBackupReadiness(next: FirstRunBackupReadiness) {

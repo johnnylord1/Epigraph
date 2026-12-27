@@ -499,6 +499,7 @@ describe("FirstRun", () => {
   });
 
   it("can search again after leaving and returning to discovery", async () => {
+    sourcesMock.restoreInstallsExtensions = true;
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "discover", path: "fresh" } } });
     await screen.findByText("Available title");
     await fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -532,8 +533,18 @@ describe("FirstRun", () => {
     expect(await screen.findByRole("heading", { name: "Everything is ready" })).toBeTruthy();
   });
 
+  it("skips discovery when no source is installed", async () => {
+    serverLibrary.comicCount = 0;
+    render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "sources", path: "fresh" } } });
+    await screen.findByRole("button", { name: "Install Comics test extension" });
+    await fireEvent.click(await screen.findByRole("button", { name: translate("firstRun.sources.doLater") }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Continue without a tracker" }));
+    expect(await screen.findByRole("heading", { name: "Everything is ready" })).toBeTruthy();
+  });
+
   it("offers discovery when the profile has no titles", async () => {
     serverLibrary.comicCount = 0;
+    sourcesMock.restoreInstallsExtensions = true;
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "trackers", path: "sync" } } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Continue without a tracker" }).hasAttribute("disabled")).toBe(false));
     await fireEvent.click(screen.getByRole("button", { name: "Continue without a tracker" }));
