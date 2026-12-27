@@ -227,6 +227,41 @@ pub fn confirm_abandoned_owner(path: &Path) -> bool {
         && record_confirmed_stop(path, &raw).is_ok()
 }
 
+/// Every process by PID, name and birth, with the command line of the Java ones only. Ownership
+/// checks need no more than that, and `System::new_all()` also reads the memory, disk use, user,
+/// environment and executable of every process, which took about 200 ms each time.
+pub(crate) fn java_process_snapshot() -> sysinfo::System {
+    let mut system = sysinfo::System::new();
+    system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::All,
+        true,
+        sysinfo::ProcessRefreshKind::new(),
+    );
+    let java = system
+        .processes()
+        .values()
+        .filter(|process| process.name().to_string_lossy().to_ascii_lowercase().contains("java"))
+        .map(|process| process.pid())
+        .collect::<Vec<_>>();
+    refresh_command_lines(&mut system, &java);
+    system
+}
+
+/// One process with its command line, which `System::new()` leaves unread on Windows.
+pub(crate) fn process_with_command_line(pid: sysinfo::Pid) -> sysinfo::System {
+    let mut system = sysinfo::System::new();
+    refresh_command_lines(&mut system, &[pid]);
+    system
+}
+
+fn refresh_command_lines(system: &mut sysinfo::System, pids: &[sysinfo::Pid]) {
+    system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(pids),
+        true,
+        sysinfo::ProcessRefreshKind::new().with_cmd(sysinfo::UpdateKind::Always),
+    );
+}
+
 const ROOT_DIR_FLAG: &str = "-Dsuwayomi.tachidesk.config.server.rootDir=";
 
 /// How long a Suwayomi may go without answering after it starts before it counts as hung.
@@ -244,7 +279,7 @@ pub fn stop_unresponsive_server(root: &Path, pid: u32, min_age: std::time::Durat
         let born = (process.identity()?.created / 10_000_000)
             .checked_sub(11_644_473_600)
             .ok_or("Invalid process birth; process preserved")?;
-        let system = sysinfo::System::new_all();
+        let system = process_with_command_line(sysinfo::Pid::from_u32(pid));
         let listed = system.process(sysinfo::Pid::from_u32(pid)).ok_or("Process is no longer listed; preserved")?;
         let expected = comparable_root(&root.to_string_lossy());
         if listed.start_time().abs_diff(born) > 1
@@ -272,7 +307,7 @@ pub fn stop_unresponsive_server(root: &Path, pid: u32, min_age: std::time::Durat
 /// recorded process while it still has its recorded birth, count as possibly that server.
 fn suwayomi_may_run_for_root(root: &Path, recorded: Option<(u32, Option<&RuntimeProcessIdentity>)>) -> bool {
     let expected = comparable_root(&root.to_string_lossy());
-    let system = sysinfo::System::new_all();
+    let system = java_process_snapshot();
     let java_for_root = system.processes().values().any(|process| {
         process.name().to_string_lossy().to_ascii_lowercase().contains("java")
             && (process.cmd().is_empty()

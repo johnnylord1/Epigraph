@@ -8,6 +8,7 @@ mod suwayomi_recovery;
 mod suwayomi_runtime;
 #[allow(dead_code)]
 mod suwayomi_runtime_store;
+mod suwayomi_startup_cache;
 // This binary compiles the whole `syncd` tree but runs only the daemon half. The desktop app
 // (`epigraph_lib`) uses the rest, so those items look unused here. To find real dead code, delete
 // what this target reports and keep only what still compiles with `cargo check --bins --lib --tests`.

@@ -60,6 +60,12 @@ original acceptance evidence and separately classified follow-up work.
 - Release builds are unchanged and use the normal application data folders.
 - The Core only attaches to or proxies a Suwayomi server whose root is inside its own data folder, so a development Core never touches an installed release's server. The development window also uses its own Suwayomi ports, so it can run beside the installed app without attaching to its server.
 
+## Suwayomi startup cache
+
+- The Core keeps one Java class archive (about 100 MB) in `suwayomi-startup-cache` inside its data folder (`%LOCALAPPDATA%\Epigraph` in a release) so a Suwayomi cold start loads its classes already prepared. It is disposable: deleting the folder only makes the next start slower.
+- The first start with a given jar, Java runtime and Java options records the classes used. One minute after that server is ready, a lower-priority Java process writes the archive to a temporary file and renames it. It stops when the Core closes.
+- Files made for another jar, runtime or options are removed at the next start. If two launches fail while using an archive, it is given up for that jar and the server starts without it.
+
 ## Approved Entry Points
 
 ### Normal desktop UI verification

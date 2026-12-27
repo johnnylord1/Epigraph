@@ -4,6 +4,7 @@ import type { LibraryUpdateIntensity } from "../store/state.svelte";
 export const SERVER_READY_EVENT = "epigraph:server-ready";
 
 const SERVER_READY_NOTIFY_DEBOUNCE_MS = 10_000;
+const WAKE_GIVE_UP_MS = 90_000;
 
 let lastReadyNotification: { serverUrl: string; at: number } | null = null;
 // Servers already announced since they were last seen down. A wake that finds one of them still answering
@@ -55,6 +56,11 @@ export function notifyServerReady(serverUrl: string | null | undefined, force = 
   }));
 }
 
+/** A server that is starting is asked often, so the app joins it as it answers; one that stays down, seldom. */
+export function serverProbeDelay(waitingSince: number) {
+  return Date.now() - waitingSince < 60_000 ? 200 : 2000;
+}
+
 /**
  * A start that opened the saved library stops waiting for Suwayomi, but the pages that need it should still
  * load as soon as it answers, so keep probing in the background and announce it once.
@@ -62,11 +68,12 @@ export function notifyServerReady(serverUrl: string | null | undefined, force = 
 export function announceServerWhenReady(
   serverUrl: string | null | undefined,
   isReady: () => Promise<boolean>,
-  { intervalMs = 2000, giveUpAfterMs = 10 * 60_000 } = {},
+  { intervalMs, giveUpAfterMs = 10 * 60_000 }: { intervalMs?: number; giveUpAfterMs?: number } = {},
 ) {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const deadline = Date.now() + giveUpAfterMs;
+  const startedAt = Date.now();
+  const deadline = startedAt + giveUpAfterMs;
   const check = async () => {
     timer = null;
     if (stopped || !serverUrl) return;
@@ -74,7 +81,7 @@ export function announceServerWhenReady(
       if (!stopped) notifyServerReady(serverUrl, true);
       return;
     }
-    if (!stopped && Date.now() < deadline) timer = setTimeout(check, intervalMs);
+    if (!stopped && Date.now() < deadline) timer = setTimeout(check, intervalMs ?? serverProbeDelay(startedAt));
   };
   void check();
   return () => {
@@ -141,12 +148,13 @@ async function wakeServer(
   });
   await resetManagedSourceRuntimeCache();
 
-  for (let attempt = 0; attempt < 30; attempt += 1) {
+  const wakingSince = Date.now();
+  while (Date.now() - wakingSince < WAKE_GIVE_UP_MS) {
     if (await probeServerHealth(serverUrl)) {
       notifyServerReady(serverUrl, true);
       return true;
     }
-    await new Promise((resolve) => setTimeout(resolve, attempt < 5 ? 600 : 1000));
+    await new Promise((resolve) => setTimeout(resolve, serverProbeDelay(wakingSince)));
   }
 
   console.warn(`Suwayomi did not wake for ${reason}.`);

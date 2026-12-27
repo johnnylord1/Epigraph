@@ -6,8 +6,11 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::Pid;
 use url::Url;
+
+use crate::suwayomi_runtime::process_with_command_line;
+use crate::suwayomi_startup_cache::StartupCache;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -438,7 +441,8 @@ async fn ensure_main_instance_under_lease() -> Result<HeadlessSuwayomiOutcome, S
         &root,
     )?;
     let had_database = root.join("database.mv.db").exists();
-    let mut child = spawn_hidden_runtime(&root, &invocation)?;
+    let startup_cache = startup_cache_for(&invocation);
+    let mut child = spawn_hidden_runtime(&root, &invocation, startup_cache.as_ref())?;
     let java_pid = child.id();
 
     // Publish identity immediately. If Core is interrupted while readiness is
@@ -457,10 +461,18 @@ async fn ensure_main_instance_under_lease() -> Result<HeadlessSuwayomiOutcome, S
     } else {
         STARTUP_PROBE_TIMEOUT_EMPTY
     };
-    if let Err(error) = wait_for_spawned_runtime(&root, &mut child, timeout).await
+    if let Err(error) =
+        wait_for_spawned_runtime(&root, &mut child, startup_cache.as_ref(), timeout).await
     {
         stop_owned_instance(&instance, Duration::from_secs(5)).await?;
         return Err(error);
+    }
+    if let Some(cache) = startup_cache {
+        cache.build_once_settled(
+            crate::suwayomi_maintenance::default_runtime_root(),
+            java_pid,
+            || CORE_CLOSING.load(std::sync::atomic::Ordering::Acquire),
+        );
     }
 
     Ok(HeadlessSuwayomiOutcome::Started(instance))
@@ -896,7 +908,30 @@ fn attach_bounded_spawn_log_drains(root: &Path, child: &mut Child) {
     }
 }
 
-fn spawn_hidden_runtime(root: &Path, invocation: &RuntimeInvocation) -> Result<Child, String> {
+fn extension_overlay_dir() -> Option<PathBuf> {
+    std::env::var_os("EPIGRAPH_SYNCD_EXT_OVERLAY")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_dir())
+}
+
+/// The overlay puts a folder on the class path, which a class archive cannot cover.
+fn startup_cache_for(invocation: &RuntimeInvocation) -> Option<StartupCache> {
+    if extension_overlay_dir().is_some() {
+        return None;
+    }
+    StartupCache::for_runtime(
+        &crate::suwayomi_startup_cache::default_dir()?,
+        &invocation.java,
+        &invocation.jar,
+        JAVA_TOOL_OPTIONS,
+    )
+}
+
+fn spawn_hidden_runtime(
+    root: &Path,
+    invocation: &RuntimeInvocation,
+    startup_cache: Option<&StartupCache>,
+) -> Result<Child, String> {
     let root_argument = format!(
         "-Dsuwayomi.tachidesk.config.server.rootDir={}",
         root.display()
@@ -908,13 +943,12 @@ fn spawn_hidden_runtime(root: &Path, invocation: &RuntimeInvocation) -> Result<C
     #[cfg(target_os = "linux")]
     command.arg("-XX:TrimNativeHeapInterval=60000");
     command.arg("-noverify");
+    if let Some(flag) = startup_cache.and_then(StartupCache::prepare_launch) {
+        command.arg(flag);
+    }
     // Extension overlay (PR #1885 child-first classloader): our patched classes precede
     // the official jar so new-API extensions load without touching upstream releases.
-    match std::env::var("EPIGRAPH_SYNCD_EXT_OVERLAY")
-        .ok()
-        .map(PathBuf::from)
-        .filter(|dir| dir.is_dir())
-    {
+    match extension_overlay_dir() {
         Some(dir) => {
             command
                 .args([
@@ -947,6 +981,7 @@ fn spawn_hidden_runtime(root: &Path, invocation: &RuntimeInvocation) -> Result<C
 async fn wait_for_spawned_runtime(
     root: &Path,
     child: &mut Child,
+    startup_cache: Option<&StartupCache>,
     timeout: Duration,
 ) -> Result<(), String> {
     let started = Instant::now();
@@ -957,6 +992,9 @@ async fn wait_for_spawned_runtime(
             .map_err(|error| format!("failed to inspect managed Suwayomi process: {error}"))?
             .is_some()
         {
+            if let Some(cache) = startup_cache {
+                cache.note_failed_launch();
+            }
             return Err("managed Suwayomi exited before becoming ready".to_string());
         }
         if probe_server(main_server_port()).await {
@@ -1088,34 +1126,19 @@ fn process_identity_matches(owner: &ServerOwner, process: &sysinfo::Process) -> 
 }
 
 fn process_age_secs(pid: u32) -> Option<u64> {
-    let mut system = System::new_all();
     let pid = Pid::from_u32(pid);
-    system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+    let system = process_with_command_line(pid);
     let started_at = system.process(pid)?.start_time();
     Some(unix_now_secs().saturating_sub(started_at))
 }
 
 fn find_java_pid_for_root(root: &Path) -> Option<u32> {
-    let system = System::new_all();
+    let system = crate::suwayomi_runtime::java_process_snapshot();
     system
         .processes()
         .values()
         .find(|process| java_process_matches_root(process, root))
         .map(|process| process.pid().as_u32())
-}
-
-/// Ownership verification depends on the exact Suwayomi rootDir argument, which `System::new()`
-/// leaves unread on Windows, so the command line is requested for this one process. A full
-/// `System::new_all()` snapshot of every process took hundreds of milliseconds, and the proxy
-/// runs this check on every Suwayomi request.
-fn process_with_command_line(pid: Pid) -> System {
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::Some(&[pid]),
-        true,
-        ProcessRefreshKind::new().with_cmd(UpdateKind::Always),
-    );
-    system
 }
 
 fn java_pid_matches_root(pid: u32, root: &Path) -> bool {

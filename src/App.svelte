@@ -105,6 +105,7 @@
     notifyServerReady,
     prepareManagedServerStartup,
     SERVER_READY_EVENT,
+    serverProbeDelay,
   } from "./lib/serverLifecycle";
   import type { SyncdReplicationSnapshot } from "./lib/syncdDesktop";
   import type { TrackerCompletionTracker } from "./lib/library/completion";
@@ -3134,7 +3135,7 @@
         }
       }
 
-      if (!cancelProbe && run === startupProbeRun) setTimeout(probe, 1000);
+      if (!cancelProbe && run === startupProbeRun) setTimeout(probe, serverProbeDelay(bootStartedAt));
     }
 
     setTimeout(probe, 1250);

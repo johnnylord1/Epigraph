@@ -24,7 +24,7 @@ describe("startup failure screen", () => {
     const snapshotBoot = block("async function bootFromLibrarySnapshot() {", "return true;");
     expect(snapshotBoot).toMatch(/shellReady \|\| failed \|\|/);
 
-    const probe = block("async function probe() {", "setTimeout(probe, 1000)");
+    const probe = block("async function probe() {", "setTimeout(probe, serverProbeDelay(");
     expect(probe).toMatch(/failed = false;\s*\n\s*await finishStartupAfterProbe\(\);/);
   });
 });

@@ -19,6 +19,7 @@ mod suwayomi_maintenance;
 mod suwayomi_recovery;
 mod suwayomi_runtime;
 mod suwayomi_runtime_store;
+mod suwayomi_startup_cache;
 mod suwayomi_update;
 pub mod syncd;
 mod syncd_desktop;
@@ -4424,7 +4425,7 @@ fn create_directory(path: String) -> Result<(), String> {
 }
 
 pub(crate) fn process_is_alive(pid: u32) -> bool {
-    let system = System::new_all();
+    let system = suwayomi_runtime::process_with_command_line(Pid::from_u32(pid));
     system.process(Pid::from_u32(pid)).is_some()
 }
 
@@ -4458,7 +4459,7 @@ pub(crate) fn find_java_pid_for_rootdir(data_dir: &Path) -> Option<u32> {
         "-Dsuwayomi.tachidesk.config.server.rootDir={}",
         data_dir.to_string_lossy()
     );
-    let system = System::new_all();
+    let system = suwayomi_runtime::java_process_snapshot();
     system
         .processes()
         .values()
@@ -4471,7 +4472,7 @@ fn java_pid_uses_rootdir(pid: u32, data_dir: &Path) -> bool {
         "-Dsuwayomi.tachidesk.config.server.rootDir={}",
         data_dir.to_string_lossy()
     );
-    let system = System::new_all();
+    let system = suwayomi_runtime::process_with_command_line(Pid::from_u32(pid));
     system
         .process(Pid::from_u32(pid))
         .map(|process| java_process_uses_rootdir(process, &rootdir_flag))
@@ -5088,7 +5089,7 @@ fn validate_server_owner(target: &LocalServerTarget, owner: &ServerOwner) -> Own
         "-Dsuwayomi.tachidesk.config.server.rootDir={}",
         target.root_dir.to_string_lossy()
     );
-    let system = System::new_all();
+    let system = suwayomi_runtime::process_with_command_line(Pid::from_u32(owner.java_pid));
     let Some(process) = system.process(Pid::from_u32(owner.java_pid)) else {
         return OwnerReuseDecision::Stale;
     };
