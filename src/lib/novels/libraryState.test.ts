@@ -16,6 +16,7 @@ import {
   getNovelBookmarkEntries,
   getNovelLibraryChapters,
   getNovelReadStats,
+  getNovelReaderTarget,
   getNovelResumeChapter,
   loadNovelLibraryState,
   reloadNovelLibraryState,
@@ -529,6 +530,30 @@ describe("novel library state storage", () => {
     expect(getNovelReadStats(normalized, novelId)).toMatchObject({ read: 99, unread: 893 });
   });
 
+  it("turns a chapter's share received from another device into the novel's", () => {
+    const novelId = createNovelLibraryId("archiveofourown", "/works/1");
+    // Numbered up to 11 with one missing, as sources often do.
+    const chapters = Array.from({ length: 10 }, (_, index) => ({
+      ...createState().chapters[0]!,
+      id: `chapter:${index + 1}`,
+      order: index,
+      chapterNumber: index < 5 ? index + 1 : index + 2,
+      unread: index !== 1,
+      ...(index === 1 ? { progress: 1 } : {}),
+    }));
+    const receive = (chapterId: string, progressPercent: number, locator: string | null) => normalizeNovelLibraryState({
+      ...createState(), chapters, history: [],
+      progress: [{ novelId, chapterId, progressPercent, locator, updatedAt: 10 }],
+    }, SCOPE).progress[0]!.progressPercent;
+
+    expect(receive("chapter:3", 0.25, "scroll:chapter%3A3:0.250000")).toBeCloseTo(0.225);
+    // One chapter finished on the phone is not a finished novel.
+    expect(receive("chapter:2", 1, null)).toBeCloseTo(0.2);
+    // The novel's own share, and the end of its last chapter, stay as they are.
+    expect(receive("chapter:3", 0.225, "scroll:chapter%3A3:0.250000")).toBeCloseTo(0.225);
+    expect(receive("chapter:10", 1, "scroll:chapter%3A10:1.000000")).toBe(1);
+  });
+
   it("keeps a newer explicit desktop locator ahead of older imported history", () => {
     const novelId = createNovelLibraryId("archiveofourown", "/works/1");
     const state = normalizeNovelLibraryState({
@@ -542,6 +567,8 @@ describe("novel library state storage", () => {
     }, SCOPE);
 
     expect(getNovelResumeChapter(state, novelId)?.id).toBe("chapter-992");
+    expect(getNovelReaderTarget(state, novelId)).toMatchObject({ novelId, chapterId: "chapter-992", chapterTitle: "Chapter 992" });
+    expect(getNovelReaderTarget({ ...state, chapters: [] }, novelId)).toBeNull();
     expect(state.progress[0]?.locator).toBe("scroll:chapter-992:0.250000");
   });
 

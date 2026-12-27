@@ -25,6 +25,7 @@ import {
   normalizeStringArray,
   normalizeText,
   novelWorkIdentity,
+  type ActiveNovelReaderState,
   type NovelDetailRecord,
   type PersistedNovelChapterEntry,
   type PersistedNovelLibraryEntry,
@@ -287,7 +288,7 @@ export function normalizeNovelLibraryState(
       : [],
     updatedAtMs: typeof record.updatedAtMs === "number" ? record.updatedAtMs : null,
   };
-  return repairNovelProgressFromHistory(repairOrphanedNovelChapterReferences(normalized));
+  return repairReceivedNovelPercent(repairNovelProgressFromHistory(repairOrphanedNovelChapterReferences(normalized)));
 }
 
 /** One pass over every chapter; filtering them again for each novel took seconds in a large library. */
@@ -384,6 +385,29 @@ function repairNovelProgressFromHistory(state: PersistedNovelLibraryState): Pers
     changed = true;
   }
   return changed ? { ...state, progress: progressEntries } : state;
+}
+
+/**
+ * A position from another device can arrive with how far its chapter was read in place of how far the
+ * novel was, so finishing one chapter there showed the whole novel as read here.
+ */
+function repairReceivedNovelPercent(state: PersistedNovelLibraryState): PersistedNovelLibraryState {
+  if (state.progress.length === 0) return state;
+  const chaptersByNovel = groupChaptersByNovel(state.chapters);
+  let changed = false;
+  const progress = state.progress.map((entry) => {
+    const group = chaptersByNovel.get(entry.novelId);
+    const chapter = group && entry.progressPercent > 0 && group.find((candidate) => candidate.id === entry.chapterId);
+    if (!chapter) return entry;
+    const fractions = [parseNovelScrollLocator(entry.locator, chapter.id), chapter.progress, chapter.unread ? null : 1];
+    const fraction = fractions.find((value) => value != null && Math.abs(value - entry.progressPercent) < 1e-6);
+    if (fraction == null) return entry;
+    const progressPercent = (sortNovelChaptersInReadingOrder(group).indexOf(chapter) + fraction) / group.length;
+    if (Math.abs(progressPercent - entry.progressPercent) < 1e-6) return entry;
+    changed = true;
+    return { ...entry, progressPercent };
+  });
+  return changed ? { ...state, progress } : state;
 }
 
 export function peekNovelLibraryState(
@@ -906,6 +930,18 @@ export function getNovelResumeChapter(
   }
 
   return chapters.find((entry) => entry.unread) ?? chapters[0] ?? null;
+}
+
+/** What the reader needs to open a novel where it was left, or null when the novel cannot be read yet. */
+export function getNovelReaderTarget(
+  state: PersistedNovelLibraryState,
+  novelId: string,
+): ActiveNovelReaderState | null {
+  const entry = getNovelLibraryEntry(state, novelId);
+  const chapter = getNovelResumeChapter(state, novelId);
+  const sourceId = entry?.source.sourceId ?? entry?.source.pluginId;
+  if (!chapter || !sourceId) return null;
+  return { novelId, chapterId: chapter.id, chapterPath: chapter.path, chapterTitle: chapter.title, sourceId };
 }
 
 export function getNovelReadStats(

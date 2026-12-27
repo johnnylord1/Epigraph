@@ -24,6 +24,7 @@
     buildNovelDetailRecordFromLibrary,
     getNovelLibraryChapters,
     getNovelLibraryEntry,
+    getNovelReaderTarget,
     getNovelResumeChapter,
     loadNovelLibraryState,
     peekNovelLibraryState,
@@ -2026,20 +2027,9 @@
   }
 
   function resumeNovel(novelId: string) {
-    const entry = getNovelLibraryEntry(novelsLibraryState, novelId);
-    const chapter = getNovelResumeChapter(novelsLibraryState, novelId);
-    const sourceId = entry?.source.sourceId ?? entry?.source.pluginId;
-    if (!entry || !chapter || !sourceId) {
-      openNovelCard(novelId);
-      return;
-    }
-    setActiveNovelReader({
-      novelId,
-      chapterId: chapter.id,
-      chapterPath: chapter.path,
-      chapterTitle: chapter.title,
-      sourceId,
-    });
+    const target = getNovelReaderTarget(novelsLibraryState, novelId);
+    if (target) setActiveNovelReader(target);
+    else openNovelCard(novelId);
   }
 
   function createCollectionsReorderApi(): LibraryCollectionsReorderApi | null {

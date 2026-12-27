@@ -6657,7 +6657,7 @@
                   {#each syncJoined as session (session.sessionKey)}
                     {@const status = syncdJoinedStatus(session, syncReplication)}
                     {@const askId = `session:${session.sessionKey}`}
-                    <div class="settings-sync-dev" class:is-paused={syncPaused} data-testid="settings-sync-joined">
+                    <div class="settings-sync-dev" class:is-paused={syncPaused} class:is-noted={!!status.hint && syncForgetAskId !== askId} data-testid="settings-sync-joined">
                       <HardDrive size={18} aria-hidden="true" />
                       <div class="settings-sync-dev__body">
                         {#if syncForgetAskId === askId}
@@ -8681,6 +8681,12 @@
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__body { min-width: 0; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__name { margin: 0; color: var(--ep-ink-1); font-size: 13px; font-weight: 500; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__meta { margin: 2px 0 0; overflow: hidden; color: var(--ep-ink-3); font-size: 12px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+  /* What went wrong takes its own line, and the name keeps its room: when they do not fit, the actions wrap. */
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev.is-noted { grid-template-columns: 22px minmax(min-content, 1fr) minmax(0, auto); align-content: center; padding-block: 8px; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev.is-noted .settings-sync-dev__body { display: contents; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev.is-noted .settings-sync-dev__name { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev.is-noted .settings-sync-dev__meta { grid-column: 2 / -1; grid-row: 2; white-space: normal; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev.is-noted .settings-sync-dev__acts { flex-wrap: wrap; justify-content: flex-end; row-gap: 2px; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__acts { display: flex; align-items: center; gap: 8px; font-size: 12px; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__st { display: inline-flex; align-items: center; gap: 6px; color: var(--ep-ink-2); white-space: nowrap; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dot { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--ep-ok); }

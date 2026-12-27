@@ -39,6 +39,7 @@
   import {
     buildNovelDetailRecordFromLibrary,
     getNovelLibraryChapters,
+    getNovelReaderTarget,
     getNovelReadingHistory,
     loadNovelLibraryState,
     type NovelReadingHistoryItem,
@@ -63,6 +64,7 @@
     setActiveBookId,
     setActiveDownloads,
     setActiveNovelDetail,
+    setActiveNovelReader,
     setCategories,
     setLibraryFilter,
     setLibraryMangaSnapshot,
@@ -985,13 +987,9 @@
       return;
     }
     if (item.kind === "novel" && item.novelId && novelLibraryState) {
-      const novel = novelLibraryState.entries.find((n) => n.id === item.novelId);
-      if (novel) {
-        setActiveNovelDetail({
-          novel: buildNovelDetailRecordFromLibrary(novel, getNovelLibraryChapters(novelLibraryState, novel.id)),
-          inLibrary: true,
-        });
-      }
+      const target = getNovelReaderTarget(novelLibraryState, item.novelId);
+      if (target) setActiveNovelReader(target);
+      else openFeaturedDetail(item);
       return;
     }
     if (item.historyEntry) {

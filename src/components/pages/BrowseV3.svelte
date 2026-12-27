@@ -807,7 +807,7 @@
   let discoverShowScores = $state(true);
   let discoverScroller: HTMLElement | null = $state(null);
   let consumedGenreHint = $state("");
-  let setupState: SetupState | null = $state(null);
+  let setupState = $state<SetupState | null>(null);
   let setupLoading = $state(true);
   let discoverLoading = $state(false);
   let discoverLoadedKey = $state("");
@@ -1888,6 +1888,9 @@
   });
 
   /** Why no installed source can be browsed: the catalogue is not empty, a filter hides it or nothing is installed. */
+  /* The setup state is the comics server's: novel sources run without it, so Books never waits on it. */
+  const comicsSetup = $derived(activeContentType === "manga" && setupState && setupState.kind !== "ready" ? setupState : null);
+
   const sourceGap = $derived.by<"adult" | "language" | "novels" | null>(() => {
     if (loadingSources) return null;
     if (activeContentType === "novels") return allNovelSources.some((source) => source.enabled) ? null : "novels";
@@ -1915,7 +1918,7 @@
   }
 
   async function kwDoSearch(q: string) {
-    if (setupState?.kind && setupState.kind !== "ready") return;
+    if (comicsSetup) return;
     const trimmed = q.trim();
     if (!trimmed) return;
     if (activeContentType === "novels") {
@@ -3647,8 +3650,8 @@
   });
 
   const searchHeroStatusText = $derived.by(() => {
-    if (setupState?.kind && setupState.kind !== "ready") {
-      return setupState.kind === "server_offline"
+    if (comicsSetup) {
+      return comicsSetup.kind === "server_offline"
         ? $_("browse.search.suwayomiOffline")
         : $_("browse.search.finishSetup");
     }
@@ -3668,8 +3671,8 @@
   });
 
   const searchEmptyStateMessage = $derived.by(() => {
-    if (setupState?.kind && setupState.kind !== "ready") {
-      return setupState.kind === "server_offline"
+    if (comicsSetup) {
+      return comicsSetup.kind === "server_offline"
         ? $_("browse.search.suwayomiOffline")
         : $_("browse.search.finishSetup");
     }
@@ -9081,9 +9084,9 @@
           {:else if searchEmptyStateMessage && sourceGap}
             {@render sourceGapState()}
           {:else if searchEmptyStateMessage}
-            {#if setupState && setupState.kind !== "ready"}
+            {#if comicsSetup}
               <SetupStatusCard
-                state={setupState}
+                state={comicsSetup}
                 surface="search"
                 onAddManually={openRepoManagerFlow}
                 onOpenExtensions={() => selectBrowseTab("source")}
@@ -9740,11 +9743,11 @@
             {@render discoverMangaTile(m, !discoverFocusedSource)}
           {/each}
         </div>
-      {:else if activeContentType === "manga" && setupState && setupState.kind !== "ready"}
+      {:else if comicsSetup}
         <!-- An empty grid while the server is away is not "nothing found": say what Search says. -->
         <div class="dstate">
           <SetupStatusCard
-            state={setupState}
+            state={comicsSetup}
             surface="search"
             onAddManually={openRepoManagerFlow}
             onOpenExtensions={() => selectBrowseTab("source")}
