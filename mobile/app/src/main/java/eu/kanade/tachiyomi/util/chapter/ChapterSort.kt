@@ -3,12 +3,15 @@ package eu.kanade.tachiyomi.util.chapter
 import yokai.util.koin.get
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.chapterOrder
+import eu.kanade.tachiyomi.data.database.models.isNovel
 import eu.kanade.tachiyomi.data.database.models.sortDescending
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.domain.manga.models.Manga
 import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 
 class ChapterSort(val manga: Manga, val chapterFilter: ChapterFilter = get(), val preferences: PreferencesHelper = get()) {
+
+    private val isNovel by lazy { manga.isNovel() }
 
     fun <T : Chapter> getChaptersSorted(
         rawChapters: List<T>,
@@ -29,21 +32,33 @@ class ChapterSort(val manga: Manga, val chapterFilter: ChapterFilter = get(), va
         return chapters.sortedWith(sortComparator())
     }
 
-    fun <T : Chapter> getNextChapter(rawChapters: List<T>, andFiltered: Boolean = true): T? {
-        val chapters = when {
-            andFiltered -> chapterFilter.filterChapters(rawChapters, manga)
-            else -> rawChapters
-        }
-        return chapters.sortedWith(sortComparator(true)).firstOrNull()
-    }
-
+    /**
+     * The chapter Continue opens: the furthest one being read, else the one after the furthest read,
+     * else a skipped one, or null when everything is read. A chapter only opened and scrolled a little
+     * does not count as being read. The desktop follows the same rule (resumeChapter.ts).
+     */
     fun <T : Chapter> getNextUnreadChapter(rawChapters: List<T>, andFiltered: Boolean = true): T? {
         val chapters = when {
             andFiltered -> chapterFilter.filterChapters(rawChapters, manga)
             else -> rawChapters
         }
 
-        return chapters.sortedWith(sortComparator(true)).find { !it.read }
+        val sorted = chapters.sortedWith(sortComparator(true))
+        val furthest = sorted.indexOfLast { it.read || readFraction(it) >= STARTED_CHAPTER }
+        if (furthest >= 0 && !sorted[furthest].read) return sorted[furthest]
+        return sorted.drop(furthest + 1).firstOrNull() ?: sorted.find { !it.read }
+    }
+
+    /** How much of an unread chapter is behind the reader, 0 to 1. */
+    private fun readFraction(chapter: Chapter): Float {
+        val last = chapter.last_page_read
+        return when {
+            last <= 0 -> 0f
+            isNovel -> last / 100f
+            chapter.pages_left > 0 -> (last + 1f) / (last + chapter.pages_left)
+            // A place from another device can arrive without the number of pages.
+            else -> if (last + 1 >= STARTED_PAGES) STARTED_CHAPTER else 0f
+        }
     }
 
     fun <T : Chapter> sortComparator(ignoreAsc: Boolean = false): Comparator<T> {
@@ -71,5 +86,10 @@ class ChapterSort(val manga: Manga, val chapterFilter: ChapterFilter = get(), va
                 else -> newestFirst
             }
         return Comparator(sortFunction)
+    }
+
+    private companion object {
+        const val STARTED_CHAPTER = 0.25f
+        const val STARTED_PAGES = 5
     }
 }

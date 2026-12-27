@@ -1087,8 +1087,8 @@ class RecentsPresenter(
             preferences: PreferencesHelper = get(),
         ): Chapter? {
             val mangaId = manga.id ?: return null
-            val chapters = getChapter.awaitUnread(mangaId, true)
-            return ChapterSort(manga, chapterFilter, preferences).getNextChapter(chapters, false)
+            val chapters = getChapter.awaitAll(mangaId, true)
+            return ChapterSort(manga, chapterFilter, preferences).getNextUnreadChapter(chapters, false)
         }
 
         suspend fun getFirstUpdatedChapter(

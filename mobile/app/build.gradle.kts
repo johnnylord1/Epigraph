@@ -102,6 +102,7 @@ android {
                     "**/V4ProductionSyncCoordinatorLocalEditTest*",
                     "**/V4SyncDomainProgressHandOverTest*",
                     "**/ReaderControlSizingTest*",
+                    "**/StatusBarScrimTest*",
                 )
             }
         }

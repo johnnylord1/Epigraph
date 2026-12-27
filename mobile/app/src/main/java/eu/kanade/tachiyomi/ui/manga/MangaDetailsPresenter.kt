@@ -563,9 +563,9 @@ class MangaDetailsPresenter(
     }
 
     /**
-     * Returns the next unread chapter or null if everything is read. Reading is an action on
-     * the manga, not on the currently displayed subset, so persisted chapter filters must not
-     * change or remove its target.
+     * Returns the chapter to continue from (see [ChapterSort.getNextUnreadChapter]) or null if
+     * everything is read. Reading is an action on the manga, not on the currently displayed subset,
+     * so persisted chapter filters must not change or remove its target.
      */
     fun getNextUnreadChapter(): ChapterItem? {
         return chapterSort.getNextUnreadChapter(allChapters, andFiltered = false)
