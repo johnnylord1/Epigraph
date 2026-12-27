@@ -52,13 +52,17 @@ function serve(query: string, variables: any = {}) {
     case "GetLibraryChapterNumbers":
       return { mangas: { nodes: works.filter((work) => variables.ids.includes(work.id)).map(numbers) } };
     case "GetLibraryDownloaded":
-      return { chapters: { nodes: chapters.filter((chapter) => chapter.downloaded).map(({ mangaId }) => ({ mangaId })) } };
-    case "GetLibraryReadSince":
-      return { chapters: { nodes: chapters.filter((chapter) => chapter.readAt >= since).map(({ mangaId, readAt }) => ({ mangaId, lastReadAt: String(readAt) })) } };
-    case "GetLibraryFetchedSince":
-      return { chapters: { nodes: chapters.filter((chapter) => chapter.fetchedAt >= since).map(({ mangaId, fetchedAt }) => ({ mangaId, fetchedAt: String(fetchedAt) })) } };
-    case "GetLibraryEdited":
-      return { chapters: { nodes: chapters.filter((chapter) => variables.ids.length === 0 || variables.ids.includes(chapter.id)).map(({ mangaId }) => ({ mangaId })) } };
+      return { chapters: { nodes: chapters.filter((chapter) => chapter.downloaded).map(({ mangaId }) => ({ mangaId, isDownloaded: true })) } };
+    case "GetLibraryChangedChapters":
+      return {
+        chapters: {
+          nodes: chapters
+            .filter((chapter) => chapter.downloaded || chapter.readAt >= since || chapter.fetchedAt >= since
+              || variables.edited.length === 0 || variables.edited.includes(chapter.id))
+            .map(({ id, mangaId, downloaded, readAt, fetchedAt }) =>
+              ({ id, mangaId, isDownloaded: downloaded, lastReadAt: String(readAt), fetchedAt: String(fetchedAt) })),
+        },
+      };
     default:
       throw new Error(`Unexpected ${name}`);
   }

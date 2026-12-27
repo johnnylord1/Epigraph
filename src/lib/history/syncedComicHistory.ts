@@ -1,4 +1,5 @@
 import { gql } from "../client";
+import { libraryReadsSettled } from "../library/readLibrary";
 import { GET_READ_LIBRARY_CHAPTERS, GET_RECENTLY_READ_CHAPTERS } from "../queries";
 import type { HistoryEntry } from "../../store/state.svelte";
 
@@ -51,7 +52,7 @@ let next: Promise<HistoryEntry[]> | null = null;
 /** Several parts of the app ask at once: those that ask while one read runs share the one after it. */
 export function fetchSyncedComicHistory(limit = 100): Promise<HistoryEntry[]> {
   if (next) return next;
-  const read = (running ?? Promise.resolve()).then(() => {
+  const read = (running ?? Promise.resolve()).then(libraryReadsSettled).then(() => {
     if (next === read) next = null;
     return readSyncedComicHistory(limit);
   });

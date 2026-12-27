@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const request = vi.hoisted(() => ({ gql: vi.fn() }));
 vi.mock("../client", () => ({ gql: request.gql }));
+const library = vi.hoisted(() => ({ settled: Promise.resolve() as Promise<unknown> }));
+vi.mock("../library/readLibrary", () => ({ libraryReadsSettled: () => library.settled }));
 
 import { fetchSyncedComicHistory, toSyncedHistoryEntries } from "./syncedComicHistory";
 
@@ -38,12 +40,23 @@ describe("fetchSyncedComicHistory", () => {
     expect(asked()).toEqual(["GetRecentlyReadChapters", "GetReadLibraryChapters"]);
   });
 
+  it("lets a library read finish first", async () => {
+    let settle!: () => void;
+    library.settled = new Promise<void>((resolve) => { settle = resolve; });
+    request.gql.mockResolvedValue({ chapters: { nodes: [read(1)] } });
+    const history = fetchSyncedComicHistory(1);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(request.gql).not.toHaveBeenCalled();
+    settle();
+    expect(await history).toHaveLength(1);
+  });
+
   it("answers those who ask during a read with one later read, also after a failure", async () => {
     let fail!: (error: Error) => void;
     request.gql.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
     request.gql.mockResolvedValue({ chapters: { nodes: [read(1)] } });
     const first = fetchSyncedComicHistory(1);
-    await Promise.resolve();
+    await vi.waitFor(() => expect(request.gql).toHaveBeenCalledTimes(1));
     const later = [fetchSyncedComicHistory(1), fetchSyncedComicHistory(1)];
     expect(request.gql).toHaveBeenCalledTimes(1);
     fail(new Error("away"));

@@ -2,12 +2,10 @@ import { store } from "../../store/state.svelte";
 import { getServerUrl, gql, LIBRARY_GQL_TIMEOUT_MS } from "../startupClient";
 import {
   GET_LIBRARY,
+  GET_LIBRARY_CHANGED_CHAPTERS,
   GET_LIBRARY_CHAPTER_NUMBERS,
   GET_LIBRARY_DETAILS,
   GET_LIBRARY_DOWNLOADED,
-  GET_LIBRARY_EDITED,
-  GET_LIBRARY_FETCHED_SINCE,
-  GET_LIBRARY_READ_SINCE,
 } from "../startupQueries";
 import type { Manga } from "../types";
 import {
@@ -35,12 +33,15 @@ const GROUPS_AT_ONCE = 2;
 const REFETCHED_WORKS_READ_AT_ONCE = 300;
 const COMPARE_DELAY_MS = 8_000;
 const COMPARE_PAUSE_MS = 250;
+/** Suwayomi reads an empty list of ids as no filter at all. */
+const NO_CHAPTERS = [-1];
 /** Room for this computer's clock and the server's to differ. */
 const CLOCK_MARGIN_SECONDS = 120;
 
 type NumberFields = Pick<Manga,
   "id" | "unreadCount" | "chapters" | "latestFetchedChapter" | "latestUploadedChapter" | "lastReadChapter">;
-interface ChangedChapter { mangaId: number; lastReadAt?: string | null; fetchedAt?: string | null }
+interface ListedChapter { mangaId: number; isDownloaded: boolean }
+interface ChangedChapter extends ListedChapter { id: number; lastReadAt: string | null; fetchedAt: string | null }
 
 const outdatedListeners = new Set<(ids: number[]) => void>();
 const comparedScopes = new Set<string>();
@@ -125,8 +126,8 @@ async function readDetails(): Promise<Manga[]> {
   return data.mangas.nodes;
 }
 
-async function readChapters(query: string, variables?: Record<string, unknown>): Promise<ChangedChapter[]> {
-  const data = await gql<{ chapters: { nodes: ChangedChapter[] } }>(query, variables, undefined, LIBRARY_GQL_TIMEOUT_MS);
+async function readChapters<T extends ListedChapter>(query: string, variables?: Record<string, unknown>): Promise<T[]> {
+  const data = await gql<{ chapters: { nodes: T[] } }>(query, variables, undefined, LIBRARY_GQL_TIMEOUT_MS);
   return data.chapters.nodes;
 }
 
@@ -137,11 +138,13 @@ function nextSince(startedAt: number, latestSeen: number) {
 
 function assemble(
   works: readonly Manga[],
-  downloaded: readonly ChangedChapter[],
+  chapters: readonly ListedChapter[],
   numbers: ReadonlyMap<number, ChapterNumbers>,
 ): Manga[] {
   const downloads = new Map<number, number>();
-  for (const { mangaId } of downloaded) downloads.set(mangaId, (downloads.get(mangaId) ?? 0) + 1);
+  for (const { mangaId, isDownloaded } of chapters) {
+    if (isDownloaded) downloads.set(mangaId, (downloads.get(mangaId) ?? 0) + 1);
+  }
   return works.map((work) => withNumbers(work, numbers.get(work.id), downloads.get(work.id) ?? 0));
 }
 
@@ -171,19 +174,21 @@ async function readEverything(scope: string): Promise<Manga[]> {
 async function readChanges(scope: string, known: KnownChapterNumbers): Promise<Manga[]> {
   const startedAt = Date.now();
   const edits = notedChapterEdits();
-  const since = String(known.since);
-  const [works, downloaded, readSince, fetchedSince, edited] = await Promise.all([
+  const [works, chapters] = await Promise.all([
     readDetails(),
-    readChapters(GET_LIBRARY_DOWNLOADED),
-    readChapters(GET_LIBRARY_READ_SINCE, { since }),
-    readChapters(GET_LIBRARY_FETCHED_SINCE, { since }),
-    edits.length > 0 ? readChapters(GET_LIBRARY_EDITED, { ids: edits }) : [],
+    readChapters<ChangedChapter>(GET_LIBRARY_CHANGED_CHAPTERS, {
+      since: String(known.since),
+      edited: edits.length > 0 ? edits : NO_CHAPTERS,
+    }),
   ]);
+  const edited = new Set(edits);
   const changed = new Set<number>();
   let latest = known.since;
-  for (const chapter of [...readSince, ...fetchedSince, ...edited]) changed.add(chapter.mangaId);
-  for (const chapter of readSince) latest = Math.max(latest, seconds(chapter.lastReadAt));
-  for (const chapter of fetchedSince) latest = Math.max(latest, seconds(chapter.fetchedAt));
+  for (const chapter of chapters) {
+    const at = Math.max(seconds(chapter.lastReadAt), seconds(chapter.fetchedAt));
+    latest = Math.max(latest, at);
+    if (at >= known.since || edited.has(chapter.id)) changed.add(chapter.mangaId);
+  }
 
   const outdated: Manga[] = [];
   const refetched: Manga[] = [];
@@ -207,7 +212,7 @@ async function readChanges(scope: string, known: KnownChapterNumbers): Promise<M
     settleChapterEdits(edits);
     scheduleComparison(scope);
   }
-  return assemble(works, downloaded, numbers);
+  return assemble(works, chapters, numbers);
 }
 
 function scheduleComparison(scope: string) {
@@ -261,6 +266,13 @@ export function learnLibraryWorks(rows: readonly Manga[]) {
   saveChapterNumbers(known);
 }
 
+let reading: Promise<unknown> = Promise.resolve();
+
+/** For reads that can wait: next to another long one, Suwayomi answers the library several times slower. */
+export function libraryReadsSettled(): Promise<unknown> {
+  return reading;
+}
+
 /**
  * Every work in the library as Suwayomi has it now. `exact` reads all numbers again, for when works may have
  * been replaced underneath (a restore).
@@ -268,5 +280,7 @@ export function learnLibraryWorks(rows: readonly Manga[]) {
 export function readLibraryWorks({ exact = false } = {}): Promise<Manga[]> {
   const scope = currentScope();
   const known = exact ? null : loadChapterNumbers(scope);
-  return known ? readChanges(scope, known) : readEverything(scope);
+  const read = known ? readChanges(scope, known) : readEverything(scope);
+  reading = Promise.allSettled([reading, read]);
+  return read;
 }

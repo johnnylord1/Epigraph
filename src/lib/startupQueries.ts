@@ -66,45 +66,35 @@ export const GET_LIBRARY_DETAILS = `
   }
 `;
 
-// Apart rather than in one query: Suwayomi answers them together, in the time of the slowest one.
 export const GET_LIBRARY_DOWNLOADED = `
   query GetLibraryDownloaded {
     chapters(condition: { isDownloaded: true }) {
       nodes {
         mangaId
+        isDownloaded
       }
     }
   }
 `;
 
-export const GET_LIBRARY_READ_SINCE = `
-  query GetLibraryReadSince($since: LongString!) {
-    chapters(filter: { lastReadAt: { greaterThanOrEqualTo: $since } }) {
+/**
+ * The downloaded chapters, those read or fetched since a moment, and the edited ones. One question, as Suwayomi
+ * reads its whole chapter table for each. `$edited` is never empty: it would read that as no filter at all.
+ */
+export const GET_LIBRARY_CHANGED_CHAPTERS = `
+  query GetLibraryChangedChapters($since: LongString!, $edited: [Int!]!) {
+    chapters(filter: { or: [
+      { isDownloaded: { equalTo: true } }
+      { lastReadAt: { greaterThanOrEqualTo: $since } }
+      { fetchedAt: { greaterThanOrEqualTo: $since } }
+      { id: { in: $edited } }
+    ] }) {
       nodes {
+        id
         mangaId
+        isDownloaded
         lastReadAt
-      }
-    }
-  }
-`;
-
-export const GET_LIBRARY_FETCHED_SINCE = `
-  query GetLibraryFetchedSince($since: LongString!) {
-    chapters(filter: { fetchedAt: { greaterThanOrEqualTo: $since } }) {
-      nodes {
-        mangaId
         fetchedAt
-      }
-    }
-  }
-`;
-
-/** Never with an empty list, which Suwayomi reads as no filter at all. */
-export const GET_LIBRARY_EDITED = `
-  query GetLibraryEdited($ids: [Int!]!) {
-    chapters(filter: { id: { in: $ids } }) {
-      nodes {
-        mangaId
       }
     }
   }
