@@ -16,6 +16,11 @@
      behind it. A twinkle takes seconds, so 30 drawings a second look the same. */
   const FRAME_MS = 1000 / 30;
 
+  /* Redrawing the sky is nearly all the work an untouched window does, so after this long without
+     the mouse or the keyboard the stars hold; the first sign of use sets them going again. */
+  const REST_AFTER_MS = 45_000;
+  const USE_EVENTS = ["pointermove", "pointerdown", "wheel", "keydown", "focus"] as const;
+
   function sky(canvas: HTMLCanvasElement) {
     const context = canvas.getContext("2d");
     if (!context) return;
@@ -29,9 +34,12 @@
     let last = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let frame = 0;
+    let lastUse = performance.now();
+    let away = false;
 
     const still = () => prefersReducedMotion();
     const hidden = () => root.dataset.epigraphOutOfSight === "true" || document.hidden;
+    const resting = () => performance.now() - lastUse >= REST_AFTER_MS;
 
     function draw() {
       if (!context || width === 0 || height === 0) return;
@@ -70,6 +78,7 @@
 
     function tick(now: number) {
       frame = 0;
+      if (resting()) return sync();
       // A long pause (a busy page, a sleeping computer) must not make the stars jump.
       if (last) elapsed += Math.min(now - last, 100) / 1000;
       last = now;
@@ -80,12 +89,21 @@
     /* Minimized or in the tray (the app sets this from the window, since WebView2 keeps the page
        visible): nobody sees the stars, so they hold and pick up where they stopped. */
     function sync() {
-      const moving = !still() && !hidden();
+      const wasAway = away;
+      away = hidden();
+      if (wasAway && !away) lastUse = performance.now();
+      const moving = !still() && !away && !resting();
       if (moving && (timer !== undefined || frame)) return;
       stop();
       canvas.dataset.moving = String(moving);
       if (moving) frame = requestAnimationFrame(tick);
       else draw();
+    }
+
+    function use() {
+      const rested = resting();
+      lastUse = performance.now();
+      if (rested) sync();
     }
 
     function paint() {
@@ -120,6 +138,7 @@
     const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     media?.addEventListener("change", sync);
     document.addEventListener("visibilitychange", sync);
+    for (const type of USE_EVENTS) window.addEventListener(type, use, { capture: true, passive: true });
     paint();
     sync();
 
@@ -130,6 +149,7 @@
       canvas.removeEventListener("transitionend", recolor);
       media?.removeEventListener("change", sync);
       document.removeEventListener("visibilitychange", sync);
+      for (const type of USE_EVENTS) window.removeEventListener(type, use, { capture: true });
     };
   }
 </script>

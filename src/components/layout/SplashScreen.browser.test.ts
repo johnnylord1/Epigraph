@@ -11,7 +11,7 @@ import SkyField from "../ui/SkyField.svelte";
 describe("SplashScreen (browser)", () => {
   afterEach(() => setAnimationPreference(null));
 
-  test("keeps the sky twinkling while the app rests and holds it only out of sight", async () => {
+  test("keeps the sky twinkling through short pauses and holds it out of sight", async () => {
     const data = document.documentElement.dataset;
     const flags = ["epigraphMotion", "epigraphBackground", "epigraphOutOfSight"] as const;
     const previous = flags.map((key) => data[key]);
@@ -36,6 +36,40 @@ describe("SplashScreen (browser)", () => {
         if (previous[index] === undefined) delete data[key];
         else data[key] = previous[index];
       });
+    }
+  });
+
+  test("rests the sky after 45 seconds without use and wakes it on the first sign of it", async () => {
+    const data = document.documentElement.dataset;
+    const previous = data.epigraphOutOfSight;
+    const realNow = performance.now.bind(performance);
+    let ahead = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => realNow() + ahead);
+    try {
+      setAnimationPreference(true);
+      data.epigraphOutOfSight = "false";
+      const { container } = render(SkyField);
+      const moving = () => container.querySelector("canvas")?.dataset.moving;
+      const pause = () => new Promise((resolve) => setTimeout(resolve, 150));
+      ahead += 40_000;
+      await pause();
+      expect(moving()).toBe("true");
+      for (const event of [new PointerEvent("pointermove"), new KeyboardEvent("keydown", { key: "a" }), new WheelEvent("wheel")]) {
+        ahead += 46_000;
+        await expect.poll(moving).toBe("false");
+        window.dispatchEvent(event);
+        expect(moving()).toBe("true");
+      }
+      // Coming back from the tray counts as use, however long the window was away.
+      data.epigraphOutOfSight = "true";
+      await expect.poll(moving).toBe("false");
+      ahead += 600_000;
+      data.epigraphOutOfSight = "false";
+      await expect.poll(moving).toBe("true");
+    } finally {
+      clock.mockRestore();
+      if (previous === undefined) delete data.epigraphOutOfSight;
+      else data.epigraphOutOfSight = previous;
     }
   });
 
