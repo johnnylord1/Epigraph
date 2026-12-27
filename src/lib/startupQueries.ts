@@ -1,19 +1,9 @@
-const LIBRARY_WORK_FIELDS = `
-  id
-  title
-  author
-  thumbnailUrl
-  url
-  realUrl
-  initialized
-  inLibrary
-  downloadCount
+// Suwayomi reads every chapter of every work asked for, once for each of these.
+const LIBRARY_CHAPTER_NUMBER_FIELDS = `
   unreadCount
   chapters {
     totalCount
   }
-  inLibraryAt
-  chaptersLastFetchedAt
   latestFetchedChapter {
     fetchedAt
   }
@@ -23,6 +13,19 @@ const LIBRARY_WORK_FIELDS = `
   lastReadChapter {
     lastReadAt
   }
+`;
+
+const LIBRARY_DETAIL_FIELDS = `
+  id
+  title
+  author
+  thumbnailUrl
+  url
+  realUrl
+  initialized
+  inLibrary
+  inLibraryAt
+  chaptersLastFetchedAt
   status
   genre
   sourceId
@@ -34,11 +37,87 @@ const LIBRARY_WORK_FIELDS = `
   }
 `;
 
+const LIBRARY_WORK_FIELDS = `
+  ${LIBRARY_DETAIL_FIELDS}
+  downloadCount
+  ${LIBRARY_CHAPTER_NUMBER_FIELDS}
+`;
+
+/** Pages read the library with readLibraryWorks(), which only asks for all of it like this when it is small. */
 export const GET_LIBRARY = `
-  query GetLibrary {
-    mangas(condition: { inLibrary: true }) {
+  query GetLibrary($first: Int) {
+    mangas(condition: { inLibrary: true }, first: $first) {
+      totalCount
       nodes {
         ${LIBRARY_WORK_FIELDS}
+      }
+    }
+  }
+`;
+
+/** Every work without what has to be counted from its chapters. */
+export const GET_LIBRARY_DETAILS = `
+  query GetLibraryDetails {
+    mangas(condition: { inLibrary: true }) {
+      nodes {
+        ${LIBRARY_DETAIL_FIELDS}
+      }
+    }
+  }
+`;
+
+// Apart rather than in one query: Suwayomi answers them together, in the time of the slowest one.
+export const GET_LIBRARY_DOWNLOADED = `
+  query GetLibraryDownloaded {
+    chapters(condition: { isDownloaded: true }) {
+      nodes {
+        mangaId
+      }
+    }
+  }
+`;
+
+export const GET_LIBRARY_READ_SINCE = `
+  query GetLibraryReadSince($since: LongString!) {
+    chapters(filter: { lastReadAt: { greaterThanOrEqualTo: $since } }) {
+      nodes {
+        mangaId
+        lastReadAt
+      }
+    }
+  }
+`;
+
+export const GET_LIBRARY_FETCHED_SINCE = `
+  query GetLibraryFetchedSince($since: LongString!) {
+    chapters(filter: { fetchedAt: { greaterThanOrEqualTo: $since } }) {
+      nodes {
+        mangaId
+        fetchedAt
+      }
+    }
+  }
+`;
+
+/** Never with an empty list, which Suwayomi reads as no filter at all. */
+export const GET_LIBRARY_EDITED = `
+  query GetLibraryEdited($ids: [Int!]!) {
+    chapters(filter: { id: { in: $ids } }) {
+      nodes {
+        mangaId
+      }
+    }
+  }
+`;
+
+export const GET_LIBRARY_CHAPTER_NUMBERS = `
+  query GetLibraryChapterNumbers($ids: [Int!]!) {
+    mangas(filter: { id: { in: $ids } }) {
+      nodes {
+        id
+        url
+        chaptersLastFetchedAt
+        ${LIBRARY_CHAPTER_NUMBER_FIELDS}
       }
     }
   }

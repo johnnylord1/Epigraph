@@ -11,9 +11,12 @@ const { gqlMock, previewMock } = vi.hoisted(() => ({
 
 vi.mock("../../lib/client", () => ({ gql: gqlMock }));
 
+vi.mock("../../lib/library/readLibrary", () => ({
+  readLibraryWorks: async () => (await gqlMock("GET_LIBRARY")).mangas.nodes,
+}));
+
 vi.mock("../../lib/queries", () => ({
   GET_CHAPTERS: "GET_CHAPTERS",
-  GET_LIBRARY: "GET_LIBRARY",
   GET_SOURCES_WITH_EXTENSIONS: "GET_SOURCES_WITH_EXTENSIONS",
 }));
 

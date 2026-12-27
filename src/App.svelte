@@ -18,6 +18,7 @@
   import { notifyInBackground, syncCloseToBackground } from "./lib/backgroundNotifications";
   import { mainWindowTitle } from "./lib/appTitle";
   import { sameData } from "./lib/sameData";
+  import { learnLibraryWorks, onLibraryWorksOutdated, readLibraryWorks } from "./lib/library/readLibrary";
   import { getServerAuthHeader, gql, LIBRARY_GQL_TIMEOUT_MS } from "./lib/startupClient";
   import { getServerTargetInfo } from "./lib/serverTarget";
   import {
@@ -40,7 +41,6 @@
     GET_CHAPTERS,
     GET_CATEGORIES_SUMMARY,
     GET_DOWNLOAD_STATUS,
-    GET_LIBRARY,
     GET_LIBRARY_TRACKING_SUMMARY,
     GET_LIBRARY_WORKS,
     GET_RESTORE_STATUS,
@@ -980,7 +980,7 @@
       let [mangas, categories, trackingSummary] = await Promise.all([
         cache.get(
           CACHE_KEYS.LIBRARY,
-          () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((d) => d.mangas.nodes),
+          () => readLibraryWorks(),
           DEFAULT_TTL_MS,
           CACHE_GROUPS.LIBRARY,
         ),
@@ -1000,8 +1000,7 @@
 
       if (mangas.length === 0) {
         cache.clear(CACHE_KEYS.LIBRARY);
-        const liveMangas = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS)
-          .then((d) => d.mangas.nodes)
+        const liveMangas = await readLibraryWorks()
           .catch(() => mangas);
         if (liveMangas.length > 0) {
           mangas = liveMangas;
@@ -1816,8 +1815,7 @@
       : store.libraryMangaSnapshot[0];
     if (snapshotMatch) return snapshotMatch;
 
-    const data = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).catch(() => null);
-    const mangas = data?.mangas.nodes ?? [];
+    const mangas = await readLibraryWorks().catch(() => []);
     if (mangas.length) store.setLibraryMangaSnapshot(mangas);
     return mangaId
       ? mangas.find((manga) => manga.id === mangaId) ?? null
@@ -3638,6 +3636,7 @@
     // A few works are no library: with nothing to add them to, the full read is what is missing.
     if (!libraryRead && store.libraryMangaSnapshot.length === 0) throw new Error(translate("library.syncReadNotReady"));
     const data = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY_WORKS, { ids }, undefined, LIBRARY_GQL_TIMEOUT_MS);
+    learnLibraryWorks(data.mangas.nodes);
     const works = patchLibraryWorks(store.libraryMangaSnapshot, ids, data.mangas.nodes);
     setLibraryMangaSnapshot(works);
     // A list saved from the last session must not answer the full read still to come.
@@ -3650,6 +3649,15 @@
     // Counted in the pause before the next read: showing them is most of what they cost.
     await tick();
   }
+
+  // A large library is read as what changed since last time; the few works that changed without a trace
+  // are read again once the background comparison finds them.
+  $effect(() => {
+    if (!shellReady || isNovelRuntimeHostWindow) return;
+    return onLibraryWorksOutdated((ids) => {
+      void readLandedLibraryWorks(ids).catch((error) => console.warn("Could not refresh outdated works:", error));
+    });
+  });
 
   // Phones and other computers reach Suwayomi through Core's projection, outside this window, so
   // the works they changed are read again once their changes land there.

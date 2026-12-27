@@ -566,10 +566,13 @@ vi.mock("../../lib/client", () => ({
   thumbUrl: vi.fn((url: string | null) => url ?? ""),
 }));
 
+vi.mock("../../lib/library/readLibrary", () => ({
+  readLibraryWorks: async () => (await gqlMock("GET_LIBRARY"))?.mangas?.nodes ?? [],
+}));
+
 vi.mock("../../lib/queries", () => ({
   GET_SOURCES: "GET_SOURCES",
   GET_SOURCES_WITH_EXTENSIONS: "GET_SOURCES_WITH_EXTENSIONS",
-  GET_LIBRARY: "GET_LIBRARY",
   GET_CHAPTERS: "GET_CHAPTERS",
   EXPLORE_ALL_MANGA: "EXPLORE_ALL_MANGA",
   FETCH_SOURCE_MANGA: "FETCH_SOURCE_MANGA",

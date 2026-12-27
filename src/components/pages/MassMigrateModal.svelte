@@ -4,6 +4,7 @@
   import { _, translate } from "../../lib/i18n/runtime";
   import { readableErrorText } from "../../lib/i18n/networkErrorText";
   import { gql } from "../../lib/client";
+  import { readLibraryWorks } from "../../lib/library/readLibrary";
   import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import {
@@ -14,7 +15,6 @@
   } from "../../lib/manga/sourceSearch";
   import {
     GET_CHAPTERS,
-    GET_LIBRARY,
     GET_SOURCES_WITH_EXTENSIONS,
   } from "../../lib/queries";
   import {
@@ -493,8 +493,7 @@
   }
 
   async function loadSourceLibrary(source: Source) {
-    const library = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, 20000);
-    const mangas = (library.mangas.nodes ?? []).filter((manga) => (
+    const mangas = (await readLibraryWorks()).filter((manga) => (
       manga.inLibrary
       && (manga.source?.id === source.id || manga.sourceId === source.id)
     ));

@@ -6,7 +6,7 @@
   import { BookmarkSimple, Check, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, CaretDown, ArrowsClockwise, ArrowsLeftRight, FolderSimplePlus, Target, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak } from "phosphor-svelte";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import { _ } from "../../lib/i18n/runtime";
-  import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTER_READ, MARK_CHAPTERS_READ, UPDATE_CHAPTERS_PROGRESS, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_LIBRARY_CHAPTER_COUNTS, GET_CATEGORIES, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
+  import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTER_READ, MARK_CHAPTERS_READ, UPDATE_CHAPTERS_PROGRESS, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_LIBRARY_CHAPTER_COUNTS, GET_CATEGORIES_WITH_MANGA_IDS, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
   import { fetchSourceMangaChapters } from "../../lib/manga/runtime";
   import { cache, CACHE_GROUPS, CACHE_KEYS, recordSourceAccess } from "../../lib/cache";
   import { getCategoryDisplayName, isCompletedCategory, normalizeCategories, withCategoryMember } from "../../lib/library/categories";
@@ -542,7 +542,7 @@
 
   function loadCategories(mangaId: number) {
     catsLoading = true;
-    gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS)
+    gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_WITH_MANGA_IDS, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS)
       .then(d => {
         allCategories   = normalizeCategories(d.categories.nodes.filter(c => c.id !== 0));
         mangaCategories = normalizeCategories(allCategories.filter(c => c.mangas?.nodes.some(m => m.id === mangaId)));
@@ -1087,12 +1087,23 @@
   function loadLinkList() {
     loadingLinkList = true;
     linkListError = null;
+    linkChapterCounts = new Map(store.libraryMangaSnapshot.flatMap((work) => {
+      const count = work.chapters?.totalCount ?? work.chapterCount;
+      return count === undefined ? [] : [[work.id, count] as const];
+    }));
     gql<{ mangas: { nodes: Manga[] } }>(GET_ALL_MANGA)
-      .then(d => { allMangaForLink = d.mangas.nodes; })
+      .then(d => {
+        allMangaForLink = d.mangas.nodes;
+        if (allMangaForLink.some((work) => work.inLibrary && !linkChapterCounts.has(work.id))) loadLinkChapterCounts();
+      })
       // A failed load is not an empty library: say so and let the user retry.
       .catch((error) => { linkListError = error instanceof Error ? error.message : String(error); })
       .finally(() => { loadingLinkList = false; });
-    // The counts only add a detail to each row, so the list never waits for them or fails with them.
+  }
+
+  // The counts only add a detail to each row, so the list never waits for them or fails with them.
+  // Suwayomi goes through every chapter for them, so it is only asked when the library here does not know one.
+  function loadLinkChapterCounts() {
     gql<{ mangas?: { nodes: Array<{ id: number; chapters?: { totalCount: number } | null }> } }>(GET_LIBRARY_CHAPTER_COUNTS)
       .then((d) => { linkChapterCounts = new Map((d.mangas?.nodes ?? []).map((work) => [work.id, work.chapters?.totalCount ?? 0])); })
       .catch(() => {});

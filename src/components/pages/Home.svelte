@@ -5,12 +5,12 @@
   import { formatRelativeTime } from "../../lib/i18n/format";
   import { dateFormatter, numberFormatter } from "../../lib/i18n/intlCache";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
+  import { readLibraryWorks } from "../../lib/library/readLibrary";
   import {
     GET_CATEGORIES_SUMMARY,
     GET_CHAPTERS,
     GET_DOWNLOAD_STATUS,
     GET_EXTENSIONS,
-    GET_LIBRARY,
     GET_LIBRARY_TRACKING_SUMMARY,
     GET_SOURCES,
     GET_TRACKERS,
@@ -318,7 +318,7 @@
     if (loadLibraryRequest) return loadLibraryRequest;
     const libraryP = cache.get(
       CACHE_KEYS.LIBRARY,
-      () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((d) => d.mangas.nodes),
+      () => readLibraryWorks(),
       DEFAULT_TTL_MS,
       CACHE_GROUPS.LIBRARY,
     );

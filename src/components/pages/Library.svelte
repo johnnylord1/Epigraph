@@ -3,6 +3,7 @@
   import { translate } from "../../lib/i18n/runtime";
   import { onDestroy, onMount, untrack } from "svelte";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
+  import { readLibraryWorks } from "../../lib/library/readLibrary";
   import { cache, CACHE_GROUPS, CACHE_KEYS, DEFAULT_TTL_MS } from "../../lib/cache";
   import {
     buildBooksSectionState,
@@ -83,7 +84,6 @@
     GET_CATEGORIES_SUMMARY,
     GET_CATEGORIES_WITH_MANGA_IDS,
     GET_CHAPTERS,
-    GET_LIBRARY,
     GET_LIBRARY_CHAPTER_COUNTS,
     GET_LIBRARY_TRACKING_SUMMARY,
     GET_SOURCES,
@@ -668,15 +668,14 @@
   async function loadLibrary() {
     const nodes = await cache.get(
       CACHE_KEYS.LIBRARY,
-      () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((data) => data.mangas.nodes),
+      () => readLibraryWorks(),
       DEFAULT_TTL_MS,
       CACHE_GROUPS.LIBRARY,
     );
     if (nodes.length > 0) return nodes;
 
     cache.clear(CACHE_KEYS.LIBRARY);
-    const live = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS)
-      .then((data) => data.mangas.nodes)
+    const live = await readLibraryWorks()
       .catch(() => nodes);
     if (live.length > 0) cache.set(CACHE_KEYS.LIBRARY, live, CACHE_GROUPS.LIBRARY);
     return live;
@@ -715,17 +714,12 @@
     if (now - lastLiveLibrarySnapshotRefreshAt < 10_000) return store.libraryMangaSnapshot;
     lastLiveLibrarySnapshotRefreshAt = now;
     liveLibrarySnapshotRefreshInFlight = (async () => {
-    const data = await gql<{ mangas: { nodes: Manga[] } }>(
-      GET_LIBRARY,
-      undefined,
-      undefined,
-      LIBRARY_GQL_TIMEOUT_MS,
-    );
-    const normalized = normalizeLoadedLibrary(data.mangas.nodes);
+    const works = await readLibraryWorks();
+    const normalized = normalizeLoadedLibrary(works);
     setLibraryMangaSnapshot(normalized);
     cache.set(CACHE_KEYS.LIBRARY, normalized, CACHE_GROUPS.LIBRARY);
     persistCurrentLibrarySnapshot(store.categories);
-    if (data.mangas.nodes.some((manga: any) => typeof manga.chapters?.totalCount !== "number")) {
+    if (works.some((manga: any) => typeof manga.chapters?.totalCount !== "number")) {
       void refreshLibraryChapterCounts();
     }
     return normalized;

@@ -12,6 +12,7 @@ import {
   trackerSearchToRecommendationCandidate,
 } from "./adapters";
 import type { AniListMediaProfile } from "./anilistMedia";
+import { rememberFor } from "./memory";
 import type { ComicOriginsByTrackerEntry } from "./comicOrigin";
 import { buildRecommendationSections } from "./ranking";
 import { buildTasteProfile } from "./tasteProfile";
@@ -56,11 +57,19 @@ export interface SearchRecommendationResult {
   seeds: TasteProfileSeedItem[];
 }
 
-function buildSearchSeeds(input: SearchRecommendationInput): TasteProfileSeedItem[] {
-  const trackerStatusNamesById = new Map((input.trackers ?? []).map((tracker) => [
+const NO_TRACKERS: Tracker[] = [];
+
+const trackerLookups = rememberFor((trackers: Tracker[]) => ({
+  trackerNameById: new Map(trackers.map((tracker) => [tracker.id, tracker.name])),
+  trackerIconById: new Map(trackers.map((tracker) => [tracker.id, tracker.icon || tracker.name])),
+  trackerStatusNamesById: new Map(trackers.map((tracker) => [
     tracker.id,
     new Map((tracker.statuses ?? []).map((status) => [status.value, status.name])),
-  ]));
+  ])),
+}));
+
+function buildSearchSeeds(input: SearchRecommendationInput): TasteProfileSeedItem[] {
+  const { trackerStatusNamesById } = trackerLookups(input.trackers ?? NO_TRACKERS);
 
   const withOpinion = (seed: TasteProfileSeedItem): TasteProfileSeedItem => {
     const opinion = input.trackedOpinions?.get(seed.id);
@@ -100,8 +109,7 @@ export function buildSearchRecommendations(
   input: SearchRecommendationInput,
   options: BuildRecommendationSectionsOptions = {},
 ): SearchRecommendationResult {
-  const trackerNameById = new Map((input.trackers ?? []).map((tracker) => [tracker.id, tracker.name]));
-  const trackerIconById = new Map((input.trackers ?? []).map((tracker) => [tracker.id, tracker.icon || tracker.name]));
+  const { trackerNameById, trackerIconById } = trackerLookups(input.trackers ?? NO_TRACKERS);
   const mangaCandidateOptions = {
     trackRecordsByMangaId: input.trackRecordsByMangaId,
     trackerNameById,

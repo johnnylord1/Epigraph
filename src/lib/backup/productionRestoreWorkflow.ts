@@ -2,6 +2,7 @@ import { prepareProductionNovels, restoreProductionNovels, preserveNovelCategori
 import { novelRestoreRuntimeState } from "./novelsRestoreProvisioning";
 import { invoke } from "../bridge";
 import { gql } from "../client";
+import { readLibraryWorks } from "../library/readLibrary";
 import { cache, CACHE_GROUPS, CACHE_KEYS } from "../cache";
 import { buildRestoreReadiness } from "../reconciliation/readiness";
 import type { ParsedBackup, ReconciliationAnalysis, SourceInventoryEntry, AvailableExtensionEntry, NativeSourceRestoreChoice } from "../reconciliation/types";
@@ -15,7 +16,6 @@ import {
   flushBookLibraryPersistence,
 } from "../../store/state.svelte";
 import {
-  GET_LIBRARY,
   GET_TRACKERS,
 } from "../startupQueries";
 import type { Tracker } from "../types";
@@ -157,9 +157,9 @@ async function inspectLnReader(file: File): Promise<BackupInspection> {
 }
 
 async function refreshMangaLibrary(assertTarget = () => {}) {
-  const result = await gql<{ mangas: { nodes: any[] } }>(GET_LIBRARY);
+  const works = await readLibraryWorks({ exact: true });
   assertTarget();
-  const mangas = (result.mangas.nodes ?? []).map((manga) => ({
+  const mangas = works.map((manga) => ({
     ...manga,
     chapterCount: manga.chapters?.totalCount ?? manga.chapterCount ?? 0,
   }));

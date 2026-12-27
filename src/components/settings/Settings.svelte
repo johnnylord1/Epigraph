@@ -37,6 +37,7 @@
     publishTrackerLogin,
     publishTrackerLogout,
   } from "../../lib/syncdTrackerCredentials";
+  import { readLibraryWorks } from "../../lib/library/readLibrary";
   import { gql, gqlUpload, getServerAuthHeader, getServerUrl, serverFileUrl } from "../../lib/client";
   import {
     readDownloadsAtOnce,
@@ -95,7 +96,7 @@
   import { getManagedSourceRuntime } from "../../lib/manga/runtime";
   import { normalizeCategories } from "../../lib/library/categories";
   import { repositoryLabel } from "../../lib/repositoryIdentity";
-  import { GET_CATEGORIES, GET_CATEGORIES_WITH_MANGA_IDS, CREATE_CATEGORY, UPDATE_CATEGORY, UPDATE_CATEGORY_UPDATE_RULE, DELETE_CATEGORY, UPDATE_CATEGORY_ORDER, GET_LIBRARY, GET_LIBRARY_TRACKING_SUMMARY, GET_SOURCES } from "../../lib/queries";
+  import { GET_CATEGORIES_WITH_MANGA_IDS, CREATE_CATEGORY, UPDATE_CATEGORY, UPDATE_CATEGORY_UPDATE_RULE, DELETE_CATEGORY, UPDATE_CATEGORY_ORDER, GET_LIBRARY_TRACKING_SUMMARY, GET_SOURCES } from "../../lib/queries";
   import { GET_DOWNLOADS_PATH, SET_DOWNLOADS_PATH, SET_LOCAL_SOURCE_PATH, GET_TRACKERS, LOGIN_TRACKER_OAUTH, LOGIN_TRACKER_CREDENTIALS, LOGOUT_TRACKER, GET_TRACKER_RECORDS, GET_SERVER_SECURITY, SET_SERVER_AUTH, SET_SOCKS_PROXY, SET_FLARESOLVERR, CREATE_BACKUP, RESTORE_BACKUP, GET_RESTORE_STATUS } from "../../lib/queries";
   import { buildRestoreReadiness } from "../../lib/reconciliation/readiness";
   import { normalizeTrackerOAuthInput, trackerOAuthParamName } from "../../lib/trackerOAuth";
@@ -831,7 +832,7 @@
     visited[tab] = true;
     if (nextTab === "library" && !catsLoading && !pendingComicUpdates.size &&
       (!updateComicCategories.length || updateComicCategories.some((category) => !category.mangas))) {
-      void loadCategories(true);
+      void loadCategories();
     }
     tab = nextTab;
     activeGroup = TAB_TO_GROUP[nextTab];
@@ -2730,12 +2731,12 @@
   async function refreshHomeRestoreSnapshots() {
     try {
       const [mangaResult, categoryResult, trackingResult] = await Promise.all([
-        gql<{ mangas: { nodes: Category[] } }>(GET_LIBRARY),
-        gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES),
+        readLibraryWorks({ exact: true }),
+        gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_WITH_MANGA_IDS),
         gql(GET_LIBRARY_TRACKING_SUMMARY),
       ]);
       setLibraryMangaSnapshot(
-        (mangaResult as any).mangas.nodes.map((manga: any) => ({
+        mangaResult.map((manga) => ({
           ...manga,
           chapterCount: manga.chapters?.totalCount ?? manga.chapterCount ?? 0,
         })),
@@ -2870,9 +2871,9 @@
     const historyRows = importedRows.slice(0, 300);
     const readLogRows = importedRows.slice(0, 5000);
 
-    const libraryResult = await gql<{ mangas: { nodes: LiveManga[] } }>(GET_LIBRARY);
+    const libraryWorks = (await readLibraryWorks({ exact: true })) as LiveManga[];
     const liveMangaByKey = new Map<string, LiveManga>();
-    for (const manga of libraryResult.mangas.nodes ?? []) {
+    for (const manga of libraryWorks) {
       const sourceId = String(manga.source?.id ?? "");
       liveMangaByKey.set(legacyMangaLookupKey(sourceId, manga.title), manga);
     }
@@ -3230,10 +3231,10 @@
       ],
     };
   });
-  async function loadCategories(includeMembers = false) {
+  async function loadCategories() {
     catsLoading = true; catsError = null; catsLoadFailed = false;
     try {
-      const res = await gql<{ categories: { nodes: Category[] } }>(includeMembers ? GET_CATEGORIES_WITH_MANGA_IDS : GET_CATEGORIES);
+      const res = await gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_WITH_MANGA_IDS);
       const zeroCat = store.categories.filter(c => c.id === 0);
       const fresh = res.categories.nodes.filter(c => c.id !== 0);
       const merged = fresh.map(f => {

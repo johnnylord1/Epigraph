@@ -5,7 +5,8 @@
   import { SvelteMap } from "svelte/reactivity";
   import { afterPaint, enterView, playRouteArrival, popIn, popOut, prefersReducedMotion } from "../../lib/motion/motion";
   import { ArrowClockwise, Books, CaretDown, CaretLeft, CaretRight, Check, Funnel, FunnelSimple, MagnifyingGlass, Plus, PuzzlePiece, Sparkle, Star, Target, WarningCircle, X } from "phosphor-svelte";
-  import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
+  import { gql } from "../../lib/client";
+  import { readLibraryWorks } from "../../lib/library/readLibrary";
   import { resumeLibraryAniListLookup } from "../../lib/recommendations/anilistLibraryLookup";
   import { libraryLookupsWaitForSync, requestLibraryAnalysis } from "../../lib/recommendations/libraryLookupGate.svelte";
   import { hasTasteSignal, preferenceWeight } from "../../lib/recommendations/tasteProfile";
@@ -20,7 +21,7 @@
   import { isRecommendationMetadataTag, recommendationTagTokens } from "../../lib/recommendations/metadata";
   import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
-  import { GET_SOURCES, GET_TRACKERS, SEARCH_TRACKER, GET_LIBRARY, GET_ALL_TRACKER_RECORDS, GET_CHAPTERS, UPDATE_MANGA } from "../../lib/queries";
+  import { GET_SOURCES, GET_TRACKERS, SEARCH_TRACKER, GET_ALL_TRACKER_RECORDS, GET_CHAPTERS, UPDATE_MANGA } from "../../lib/queries";
   import { fetchSourceMangaSearchWithFallback } from "../../lib/manga/sourceSearch";
   import { fetchSourceFilters, searchSourceManga, type SourceFilter, type SourceFilterChange } from "../../lib/manga/runtime";
   import { setNavigationPresence, setSearchingPresence } from "../../lib/discord";
@@ -1626,12 +1627,7 @@
     try {
       const nodes = await cache.get(
         CACHE_KEYS.LIBRARY,
-        () => gql<{ mangas?: { nodes?: Manga[] } }>(
-          GET_LIBRARY,
-          undefined,
-          undefined,
-          LIBRARY_GQL_TIMEOUT_MS,
-        ).then((data) => data.mangas?.nodes ?? []),
+        () => readLibraryWorks(),
         DEFAULT_TTL_MS,
         CACHE_GROUPS.LIBRARY,
       );

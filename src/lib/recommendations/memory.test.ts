@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { rememberFor, rememberForText } from "./memory";
+import { rememberFor, rememberForText, rememberWith } from "./memory";
 
 describe("recommendation memory", () => {
   it("asks once per object, and again for another object with the same content", () => {
@@ -18,6 +18,16 @@ describe("recommendation memory", () => {
     answer(work);
     expect(answer(work)).toBeNull();
     expect(compute).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again when what the answer depends on is another value", () => {
+    const compute = vi.fn((work: { title: string }, suffix: string | undefined) => work.title + (suffix ?? ""));
+    const name = rememberWith(compute);
+    const work = { title: "Salt" };
+
+    expect([name(work, undefined), name(work, undefined), name(work, "!"), name(work, "!"), name(work, undefined)])
+      .toEqual(["Salt", "Salt", "Salt!", "Salt!", "Salt"]);
+    expect(compute).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the text answers bounded", () => {

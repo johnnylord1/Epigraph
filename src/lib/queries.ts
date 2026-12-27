@@ -290,31 +290,6 @@ export const VALIDATE_BACKUP = `
 
 // ── Categories ────────────────────────────────────────────────────────────────
 
-export const GET_CATEGORIES_WITH_MANGA = `
-  query GetCategoriesWithManga {
-    categories {
-      nodes {
-        id
-        name
-        order
-        default
-        includeInUpdate
-        includeInDownload
-        mangas {
-          nodes {
-            id
-            title
-            thumbnailUrl
-            inLibrary
-            downloadCount
-            unreadCount
-          }
-        }
-      }
-    }
-  }
-`;
-
 export const GET_CATEGORIES_WITH_MANGA_IDS = `
   query GetCategoriesWithMangaIds {
     categories {
@@ -545,8 +520,6 @@ export const REORDER_DOWNLOAD = `
     }
   }
 `;
-
-export const GET_CATEGORIES = GET_CATEGORIES_WITH_MANGA;
 
 export const GET_SOURCES = `
   query GetSources {
@@ -1046,14 +1019,28 @@ export const LOGOUT_TRACKER = `
 
 // Chapters read on any device (the phone's reads reach Suwayomi through Epigraph Core).
 export const GET_RECENTLY_READ_CHAPTERS = `
-  query GetRecentlyReadChapters($first: Int!) {
+  query GetRecentlyReadChapters($first: Int!, $after: LongString!) {
+    chapters(
+      filter: { lastReadAt: { greaterThan: $after } }
+      orderBy: LAST_READ_AT
+      orderByType: DESC
+      first: $first
+    ) {
+      nodes { id name lastReadAt manga { id title thumbnailUrl inLibrary } }
+    }
+  }
+`;
+
+/** Only of works in the library. Suwayomi takes twice as long to filter by that. */
+export const GET_READ_LIBRARY_CHAPTERS = `
+  query GetReadLibraryChapters($first: Int!) {
     chapters(
       filter: { lastReadAt: { greaterThan: "0" }, inLibrary: { equalTo: true } }
       orderBy: LAST_READ_AT
       orderByType: DESC
       first: $first
     ) {
-      nodes { id name lastReadAt manga { id title thumbnailUrl } }
+      nodes { id name lastReadAt manga { id title thumbnailUrl inLibrary } }
     }
   }
 `;

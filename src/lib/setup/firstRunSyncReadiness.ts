@@ -69,9 +69,8 @@ export async function refreshFirstRunSyncLibrary(
       profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? store.runtimeServerLabel,
     });
     assertCurrent();
-    const { gql } = await import("../client");
-    const { GET_LIBRARY } = await import("../queries");
-    return gql<{ mangas: { nodes: import("../types").Manga[] } }>(GET_LIBRARY);
+    const { readLibraryWorks } = await import("../library/readLibrary");
+    return { mangas: { nodes: await readLibraryWorks({ exact: true }) } };
   })() : null;
   assertCurrent();
   if (requiresMangaRefresh && !Array.isArray(manga?.mangas?.nodes)) throw Error("SYNC_LIBRARY_REFRESH_FAILED");

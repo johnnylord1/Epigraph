@@ -1,7 +1,7 @@
 import { gql } from "../client";
 import { translate } from "../i18n/runtime";
 import {
-  GET_CATEGORIES,
+  GET_CATEGORIES_WITH_MANGA_IDS,
   GET_CHAPTERS,
   GET_MANGA,
   UPDATE_CHAPTERS_PROGRESS,
@@ -177,7 +177,7 @@ function titleSimilarity(a: string, b: string): number {
 }
 
 async function loadCategoryIdsForManga(mangaId: number): Promise<number[]> {
-  const data = await gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES);
+  const data = await gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_WITH_MANGA_IDS);
   return (data.categories.nodes ?? [])
     .filter((category) => category.mangas?.nodes?.some((manga) => manga.id === mangaId))
     .map((category) => category.id);
