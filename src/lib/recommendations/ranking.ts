@@ -459,25 +459,27 @@ export function rerankForDiversity(
   if (entries.length <= 2) return entries.map((entry) => entry.item);
   const remaining = entries.slice(0, MMR_WINDOW);
   const tail = entries.slice(MMR_WINDOW);
-  const tagSets = new Map(remaining.map((entry) => [entry.item, topicalTagSet(entry.item)]));
+  const tagSets = remaining.map((entry) => topicalTagSet(entry.item));
+  // How close each one is to what was picked so far; a pick can only raise it.
+  const similarities = remaining.map(() => 0);
   const selected: typeof entries = [];
 
   while (remaining.length > 0 && selected.length < MMR_POSITIONS) {
     let bestIndex = 0;
     let bestValue = Number.NEGATIVE_INFINITY;
     for (let index = 0; index < remaining.length; index += 1) {
-      const candidateTags = tagSets.get(remaining[index].item)!;
-      let maxSimilarity = 0;
-      for (const chosen of selected) {
-        maxSimilarity = Math.max(maxSimilarity, jaccardSimilarity(candidateTags, tagSets.get(chosen.item)!));
-      }
-      const value = (MMR_LAMBDA * remaining[index].score) - ((1 - MMR_LAMBDA) * maxSimilarity);
+      const value = (MMR_LAMBDA * remaining[index].score) - ((1 - MMR_LAMBDA) * similarities[index]);
       if (value > bestValue) {
         bestValue = value;
         bestIndex = index;
       }
     }
     selected.push(remaining.splice(bestIndex, 1)[0]);
+    const pickedTags = tagSets.splice(bestIndex, 1)[0];
+    similarities.splice(bestIndex, 1);
+    for (let index = 0; index < tagSets.length; index += 1) {
+      similarities[index] = Math.max(similarities[index], jaccardSimilarity(tagSets[index], pickedTags));
+    }
   }
 
   return [...selected, ...remaining, ...tail].map((entry) => entry.item);

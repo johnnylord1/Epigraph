@@ -145,8 +145,9 @@
     void exitFullscreen();
   }
 
+  // Only another theme restyles the page, not every setting saved.
+  const themeId = $derived(normalizeThemeSelection(store.settings.theme, store.settings.customThemes ?? []));
   $effect(() => {
-    const themeId = normalizeThemeSelection(store.settings.theme, store.settings.customThemes ?? []);
     const root = document.documentElement;
     if (!themeId.startsWith("custom:")) {
       clearCustomThemeProperties(root);

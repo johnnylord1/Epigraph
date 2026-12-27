@@ -3093,6 +3093,12 @@
     implicitWeight: 1,
   })));
 
+  // The same list while it is unchanged: saving any other setting must not rank everything again.
+  const NO_BLOCKED_TAGS: string[] = [];
+  const searchBlockedTags = $derived(store.settings.filterBlockedTags
+    ? store.settings.nsfwFilteredTags ?? NO_BLOCKED_TAGS
+    : NO_BLOCKED_TAGS);
+
   const searchRecommendationResult = $derived.by(() => {
     if (activeContentType === "novels") {
       return buildSearchRecommendations({
@@ -3109,7 +3115,7 @@
         knownTitleKeys: searchKnownTitleKeys,
         knownProviderKeys: searchKnownProviderKeys,
         includeNsfw: includeNsfwSources,
-        blockedTags: store.settings.filterBlockedTags ? store.settings.nsfwFilteredTags ?? [] : [],
+        blockedTags: searchBlockedTags,
         limitPerSection: SEARCH_RECOMMENDATION_MAX_LIMIT,
       });
     }
@@ -3141,7 +3147,7 @@
       knownTitleKeys: searchKnownTitleKeys,
       knownProviderKeys: searchKnownProviderKeys,
       includeNsfw: includeNsfwSources,
-      blockedTags: store.settings.filterBlockedTags ? store.settings.nsfwFilteredTags ?? [] : [],
+      blockedTags: searchBlockedTags,
       limitPerSection: SEARCH_RECOMMENDATION_MAX_LIMIT,
     });
   });

@@ -998,7 +998,7 @@
           console.warn("Home preload did not complete; navigation will retry it.", error);
         });
     });
-    // Downloads, Settings and work details unmount, so their first visit would wait on the chunk.
+    // Downloads, Settings, Browse and work details have a first visit that would wait on the chunk.
     // Preloading them as soon as the shell goes idle lets that visit render in the same frame as the click.
     const runIdlePreload = () => {
       for (const key of ["series", "novel", "book"] as const) {
@@ -1009,7 +1009,7 @@
           })
           .catch(() => {});
       }
-      for (const key of ["downloads", "settings"] as const) {
+      for (const key of ["downloads", "settings", "search"] as const) {
         void getCachedComponent(pageComponentPromises, key, pageLoaders[key])
           .then((component) => { pageComponentCache.set(key, component); })
           .catch(() => {});

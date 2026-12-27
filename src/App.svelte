@@ -262,9 +262,10 @@
     themePreviewId = null;
   });
 
+  // Every setting saved replaces the settings, but only another theme may restyle the page and redraw the sky.
+  const selected = $derived(resolvePreviewTheme(themePreviewId ?? (store.settings.themeFollowsSystem ? "system" : store.settings.theme)));
+  const themeId = $derived(normalizeThemeSelection(selected, store.settings.customThemes ?? []));
   $effect(() => {
-    const selected = resolvePreviewTheme(themePreviewId ?? (store.settings.themeFollowsSystem ? "system" : store.settings.theme));
-    const themeId = normalizeThemeSelection(selected, store.settings.customThemes ?? []);
     const isCustom = themeId.startsWith("custom:");
     const root = document.documentElement;
 
