@@ -107,6 +107,7 @@
     type RecommendationProviderSignal,
     type TasteProfileSeedItem,
   } from "../../lib/recommendations";
+  import { createLanding } from "../../lib/recommendations/landing";
   import hardcoverLogo from "../../assets/service-icons/hardcover.png";
 
   // Sources is a desktop page even though it shares the Browse keep-alive shell.
@@ -774,6 +775,8 @@
   let activeBrowseTab = $state<SearchTab>("keyword");
   let searchBootDelayOver = $state(false);
   const SEARCH_RECOMMENDATIONS_BOOT_DELAY_MS = 450;
+  // Many sources and trackers answer within moments of each other; ranking for each one held the screen.
+  const feedsLandTogether = createLanding(50);
   let searchQuery = $state("");
   let browseSearchInput: HTMLInputElement | null = $state(null);
   // Search searches every source; Sources filters its extension list by kind. Discover has no local search.
@@ -5365,6 +5368,7 @@
             entry,
           );
           if (popular.length > 0) {
+            await feedsLandTogether();
             publishPartial(popular);
             return popular;
           }
@@ -5385,6 +5389,7 @@
             entry,
           );
           if (visible.length > 0) {
+            await feedsLandTogether();
             publishPartial(visible);
             return visible;
           }
@@ -5415,6 +5420,7 @@
           entry,
         );
       }));
+      await feedsLandTogether();
       if (searchSourceSeedKey !== key || ctrl.signal.aborted) return;
       const latestIncoming = latestSettled.flatMap((result) => result.status === "fulfilled" ? result.value : []);
       const nextFreshResults = capMangaRecommendationSeeds(balanceMangaBySource(dedupeMangaByTitle(
@@ -5684,6 +5690,7 @@
           const popular = await fetchNovelRecommendationSourcePage(entry, 1, scopeInput, fallbackTerms);
           if (ctrl.signal.aborted) return [] as NovelSourceSearchResult[];
           if (popular.length > 0) {
+            await feedsLandTogether();
             publishPartial(popular);
             return popular;
           }
@@ -7022,6 +7029,7 @@
           collected.push(...await fetchTrackerScoreByTitle(tracker, title, ctrl.signal));
         }
       }
+      await feedsLandTogether();
       if (ctrl.signal.aborted || searchTrackerScoreKey !== key) return;
       searchTrackerScoreResults = mergeTrackerScoreResults(collected);
     } finally {
@@ -7055,6 +7063,7 @@
     }
 
     if (collected.length === 0) return false;
+    await feedsLandTogether();
     searchTrackerScoreResults = mergeTrackerScoreResults(collected);
     return true;
   }
@@ -7453,6 +7462,7 @@
         // A source whose filtered search fails (one behind a browser challenge) is not asked again.
         if (result.status === "rejected") wave[index]!.done = true;
       });
+      await feedsLandTogether();
       if (signal.aborted || searchGenreSourceKey !== key) return added;
       added += addSearchGenreSourceResults(settled.flatMap((result) => result.status === "fulfilled" ? result.value : []));
     }
@@ -7608,6 +7618,7 @@
         const matches = await Promise.all(wave.map((entry) =>
           findSearchTrackerWorkInSources(entry.item, entry.sources, feed, ctrl.signal),
         ));
+        await feedsLandTogether();
         if (ctrl.signal.aborted || feed.key !== searchGenreSourceKey) return added;
         const found = wave.flatMap((entry, index) => {
           const manga = matches[index];
@@ -7698,6 +7709,7 @@
         failed = true;
         break;
       }
+      await feedsLandTogether();
       if (ctrl.signal.aborted || searchTrackerExploreKey !== key) return;
       searchTrackerExploreResults = capProviderResults(dedupeTrackSearches(results));
     }
@@ -7808,6 +7820,7 @@
         collected.push(...fresh);
         if (results.length < TRACKER_CATALOG_PAGE_SIZE) break;
       }
+      await feedsLandTogether();
       if (ctrl.signal.aborted || searchTrackerTasteKey !== key) return;
       searchTrackerTasteResults = capProviderResults(dedupeTrackSearches(collected));
     }
@@ -7850,6 +7863,7 @@
       let collected: TrackSearch[] = [];
       await Promise.all(requests.map(async (request) => {
         const results = await request;
+        await feedsLandTogether();
         if (searchTrackerTrendingKey !== key || results.length === 0) return;
         collected = [...collected, ...results];
         searchTrackerTrendingResults = capProviderResults(dedupeTrackSearches(collected));
