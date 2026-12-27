@@ -2752,7 +2752,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 
   .sourceTab:hover,
   .sourceTab.active { color: var(--ep-ink-1); }
-  .sourceTab.active::after {
+  .sourceTab::after {
     position: absolute;
     right: 0;
     bottom: -1px;
@@ -2760,6 +2760,14 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     height: 2px;
     background: var(--ep-accent);
     content: "";
+    transform: scaleX(0);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 155ms var(--ep-ease-out), opacity 120ms var(--ep-ease-out);
+  }
+  .sourceTab.active::after {
+    transform: scaleX(1);
+    opacity: 1;
   }
   .sourceTabCount { color: var(--ep-ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
   .sourceToolActions { gap: 18px; margin-left: auto; }

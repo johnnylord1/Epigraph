@@ -9935,7 +9935,7 @@
   }
   .browseHeaderTab:hover,
   .browseHeaderTab.is-active { color: var(--ep-ink-1); }
-  .browseHeaderTab.is-active::after {
+  .browseHeaderTab::after {
     position: absolute;
     right: 0;
     bottom: 0;
@@ -9943,6 +9943,14 @@
     height: 2px;
     background: var(--ep-accent);
     content: "";
+    transform: scaleX(0);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 155ms var(--ep-ease-out), opacity 120ms var(--ep-ease-out);
+  }
+  .browseHeaderTab.is-active::after {
+    transform: scaleX(1);
+    opacity: 1;
   }
   /* The window's search, one size down (Sidebar .ep-side__search): the same hairline, glyph and inks. */
   .browseHeaderSearch {

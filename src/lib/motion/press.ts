@@ -7,74 +7,152 @@ const PRESSABLE = [
   'input[type="checkbox"]', 'input[type="radio"]', 'label:has(input[type="checkbox"], input[type="radio"])',
 ].join(", ");
 
-const PRESS_MS = 70;
-const SETTLE_MS = 280;
-const PRESS_EASING = "cubic-bezier(.2,0,.4,1)";
-const SETTLE_EASING = "cubic-bezier(.22,1,.36,1)";
-/** Up to this size a control is an icon, and needs a deeper press to show it. */
-const ICON_PX = 48;
-/** A reader page or another surface this big is not a control that moves under the finger. */
-const SURFACE_PX = 700;
+const PRESS_MS = 54;
+const SETTLE_MS = 155;
+const PRESS_EASING = "cubic-bezier(.16,.7,.28,1)";
+const SETTLE_EASING = "cubic-bezier(.2,.8,.3,1)";
 
-/** How far a control of this size gives: 10% for an icon, 4% for a button, and at most 6px for a wide row. */
-export function pressDepth(width: number, height: number): number {
-  if (Math.max(width, height) <= ICON_PX) return 0.9;
-  return 1 - Math.min(0.04, 6 / Math.max(width, height));
+interface Part {
+  target: Element;
+  pressed: Keyframe;
+  pseudoElement?: string;
 }
 
-/** How much light a pressed control loses: a picture less than a line of text. */
-const pressDim = (width: number, height: number) => (width * height > 20_000 ? 0.86 : 0.72);
+/** Keep the hit target still, even during an edge click. Only decorative parts move. */
+function pressParts(control: HTMLElement, reduced: boolean): Part[] {
+  const art = control.querySelector(":scope > :is(.theme-slab, .settings-theme-art, .entry-scene)");
+  const opacity = Number(getComputedStyle(control).opacity || 1);
+  const parts: Part[] = [{ target: control, pressed: { opacity: opacity * (art ? 0.91 : 0.82) } }];
+  if (reduced) return parts;
 
-/**
- * One press for the whole app: a control sinks and dims under the pointer, and settles when it is let go.
- * It is delegated from the document, so no control has to ask for it and a new one cannot be forgotten.
- * A press always gets to its full depth before it settles: with `:active` alone a quick click let go
- * halfway and showed next to nothing. `data-press="off"` leaves a control out.
- */
+  if (control.matches(".fr-btn--primary, .ep-btn--primary, .n-btn-primary")) {
+    // Add a shallow inner shadow without replacing the button's own glow.
+    parts.push({ target: control, pressed: {
+      boxShadow: "inset 0 2px 3px color-mix(in srgb, var(--color-shadow-source) 18%, transparent)",
+      composite: "add",
+    } });
+  }
+
+  if (art) {
+    parts.push({ target: art, pressed: { scale: "0.983" } });
+  } else if (control.matches('[role="switch"]')) {
+    const knob = control.querySelector(".fr-switch-knob");
+    const pressed = { scale: "0.84 1" };
+    if (knob) parts.push({ target: knob, pressed });
+    else if (control.matches(".ep-sw, .settings-toggle")) {
+      parts.push({ target: control, pressed, pseudoElement: "::after" });
+    }
+  } else if (!control.matches('[role="tab"]')) {
+    const icon = control.querySelector(":scope > :is(svg, .ep-side__ic, .material-symbols-outlined)");
+    if (icon) {
+      const pressed = control.classList.contains("window-controls-inline__btn")
+        ? { transform: "var(--component-window-inline-button-active-transform)" }
+        : { scale: "0.92" };
+      parts.push({ target: icon, pressed });
+    }
+  }
+  return parts;
+}
+
+function activationKey(event: KeyboardEvent, control: HTMLElement) {
+  if (event.repeat || event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return false;
+  if (event.target !== control || control.matches("label, [contenteditable=true]")) return false;
+  if (event.key === " ") return !control.matches("a[href]");
+  return event.key === "Enter" && !control.matches("input");
+}
+
+/** Delegated feedback only. The browser and the component still own activation and focus. */
 export function pressFeedback(root: Document = document): () => void {
-  let release: (() => void) | null = null;
+  const listeners = new AbortController();
+  const options = { capture: true, passive: true, signal: listeners.signal };
+  const effects = new Map<HTMLElement, Animation[]>();
+  let held: { control: HTMLElement; input: number | string; release: () => void } | null = null;
 
-  const onDown = (event: PointerEvent) => {
-    release?.();
-    if (event.button !== 0 || !event.isPrimary) return;
-    const control = (event.target as Element | null)?.closest?.<HTMLElement>(PRESSABLE);
-    if (!control || control.dataset.press === "off" || typeof control.animate !== "function") return;
-    if (control.matches(':disabled, [aria-disabled="true"]') || control.querySelector(":scope > input:disabled")) return;
-    const { offsetWidth: width, offsetHeight: height } = control;
-    if (width > SURFACE_PX && height > SURFACE_PX / 2) return;
+  function cancel(control: HTMLElement) {
+    for (const animation of effects.get(control) ?? []) {
+      animation.onfinish = null;
+      animation.cancel();
+    }
+    effects.delete(control);
+  }
 
-    const pressed: Keyframe = { opacity: Number(getComputedStyle(control).opacity || 1) * pressDim(width, height) };
-    if (!prefersReducedMotion()) pressed.scale = String(pressDepth(width, height));
-    // The missing keyframe is the control's own style, also while a transition of its own changes it.
-    const press = control.animate([{}, pressed], { duration: PRESS_MS, easing: PRESS_EASING, fill: "forwards" });
+  function abort() {
+    if (held) cancel(held.control);
+    held = null;
+    root.removeEventListener("pointermove", onMove, true);
+  }
 
-    const settle = () => {
-      control.animate([pressed, {}], { duration: SETTLE_MS, easing: SETTLE_EASING });
-      press.cancel();
-    };
-    const letGo = () => {
-      if (release !== letGo) return;
-      release = null;
-      root.removeEventListener("pointermove", onMove, true);
-      if (press.playState === "finished") settle();
-      else press.onfinish = settle;
-    };
-    const onMove = (move: PointerEvent) => {
-      if (!control.contains(move.target as Node | null)) letGo();
-    };
-    release = letGo;
-    root.addEventListener("pointermove", onMove, { capture: true, passive: true });
-  };
-  const onUp = () => release?.();
+  function onDown(event: PointerEvent | KeyboardEvent) {
+    const candidate = (event.target as Element | null)?.closest?.<HTMLElement>(PRESSABLE);
+    if (!candidate || typeof candidate.animate !== "function") return;
+    const control = candidate;
+    if ("key" in event ? !activationKey(event, control) : event.button !== 0 || !event.isPrimary) return;
+    if (control.matches(':disabled, [aria-disabled="true"], [data-press="off"], [data-reader-surface]') ||
+        control.querySelector(":scope > input:disabled") || (control.offsetWidth > 700 && control.offsetHeight > 350)) return;
 
-  const ends = ["pointerup", "pointercancel", "dragstart"] as const;
-  root.addEventListener("pointerdown", onDown, { capture: true, passive: true });
-  for (const type of ends) root.addEventListener(type, onUp, { capture: true, passive: true });
-  window.addEventListener("blur", onUp);
+    abort();
+    // Sample the resting opacity, never a previous tap's unfinished return.
+    cancel(control);
+    const reduced = prefersReducedMotion();
+    const parts = pressParts(control, reduced);
+    const animate = (down: boolean) => parts.map(({ target, pressed, pseudoElement }) =>
+      target.animate(down ? [{}, pressed] : [pressed, {}], {
+        duration: reduced ? 0 : down ? PRESS_MS : SETTLE_MS,
+        easing: down ? PRESS_EASING : SETTLE_EASING,
+        fill: down ? "forwards" : "none",
+        pseudoElement,
+      }));
+    const press = animate(true);
+    effects.set(control, press);
+
+    function settle() {
+      if (effects.get(control) !== press) return;
+      cancel(control);
+      if (reduced || !control.isConnected) return;
+      const back = animate(false);
+      effects.set(control, back);
+      back[0].onfinish = () => {
+        if (effects.get(control) === back) effects.delete(control);
+      };
+    }
+
+    function release() {
+      // A short tap still reaches full depth. Dragging out or cancelling skips it.
+      if (reduced || press[0].playState === "finished") settle();
+      else press[0].onfinish = settle;
+    }
+
+    held = { control, input: "key" in event ? event.key : event.pointerId, release };
+    if (!("key" in event)) root.addEventListener("pointermove", onMove, options);
+  }
+
+  function onMove(event: PointerEvent) {
+    if (held && held.input === event.pointerId && !held.control.contains(event.target as Node)) abort();
+  }
+
+  function onUp(event: PointerEvent | KeyboardEvent) {
+    if (!held || held.input !== ("key" in event ? event.key : event.pointerId)) return;
+    root.removeEventListener("pointermove", onMove, true);
+    held.release();
+    held = null;
+  }
+
+  root.addEventListener("pointerdown", onDown, options);
+  root.addEventListener("pointerup", onUp, options);
+  root.addEventListener("pointercancel", (event) => {
+    if (held?.input === event.pointerId) abort();
+  }, options);
+  root.addEventListener("keydown", onDown, options);
+  root.addEventListener("keyup", onUp, options);
+  root.addEventListener("focusout", (event) => {
+    if (typeof held?.input === "string" && event.target === held.control) abort();
+  }, options);
+  root.addEventListener("dragstart", abort, options);
+  // A pointerdown often blurs the previously focused button. Only a window blur cancels it.
+  window.addEventListener("blur", abort, { signal: listeners.signal });
   return () => {
-    onUp();
-    root.removeEventListener("pointerdown", onDown, true);
-    for (const type of ends) root.removeEventListener(type, onUp, true);
-    window.removeEventListener("blur", onUp);
+    listeners.abort();
+    abort();
+    for (const control of effects.keys()) cancel(control);
   };
 }
