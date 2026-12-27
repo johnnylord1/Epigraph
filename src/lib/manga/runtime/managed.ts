@@ -31,6 +31,11 @@ export class ManagedSourceRuntimeCache {
     private readonly ttlMs = MANAGED_RUNTIME_CACHE_TTL_MS,
   ) {}
 
+  /** Changes whenever the runtime starts over; what was learned from the one before no longer holds. */
+  currentGeneration(): number {
+    return this.generation;
+  }
+
   reset(): void {
     this.generation += 1;
     this.cached = null;
@@ -96,6 +101,10 @@ const managedRuntimeCache = new ManagedSourceRuntimeCache((endpoint, generation)
       : undefined,
   });
 });
+
+export function managedSourceGeneration(): number {
+  return managedRuntimeCache.currentGeneration();
+}
 
 export function resetManagedSourceRuntime(): void {
   managedRuntimeCache.reset();

@@ -268,10 +268,10 @@ async function createStoreBridge(): Promise<DetachedReaderMainBridge> {
       await startLocalFlareSolverrAndEnable();
     },
     // Page lists come from here so windows opening the same chapter share one request (see fetchSourceChapterPages).
-    fetchChapterPages: async (chapterId: unknown, mangaId: unknown) => {
+    fetchChapterPages: async (chapterId: unknown, mangaId: unknown, fresh?: unknown) => {
       if (!Number.isSafeInteger(chapterId) || !Number.isSafeInteger(mangaId)) throw new Error("DETACHED_READER_CHAPTER_INVALID");
-      const { fetchSourceChapterPages } = await import("../manga/runtime/sourceOperations");
-      return (await fetchSourceChapterPages({ chapterId: chapterId as number, mangaId: mangaId as number })).fetchChapterPages.pages;
+      const { readChapterPages } = await import("./chapterReadahead");
+      return readChapterPages({ chapterId: chapterId as number, mangaId: mangaId as number }, { fresh: fresh === true });
     },
     // Only the page count crosses over; the window reads each downloaded page itself through `offline-page`.
     openOfflineMangaChapter: async (input: unknown) => (await import("./offlineManga")).openOfflineMangaChapterForWindow(input),

@@ -5,6 +5,7 @@ import { page } from "@vitest/browser/context";
 import { DEFAULT_SETTINGS, store } from "../../store/state.svelte";
 import type { Chapter, Manga } from "../../lib/types";
 import { resetMangaProgressRuntimeForTests } from "../../lib/reader/mangaProgressRuntime";
+import { resetManagedSourceRuntime } from "../../lib/manga/runtime/managed";
 
 const { fetchPages, writes, storedPage, preloadBlobUrls, warmResolvedMediaUrl, imageDelay } = vi.hoisted(() => ({
   imageDelay: { ms: 0 },
@@ -52,6 +53,8 @@ describe("manga reader progress lifecycle", () => {
     imageDelay.ms = 0;
     localStorage.clear();
     resetMangaProgressRuntimeForTests();
+    // Drops the page lists kept from the test before.
+    resetManagedSourceRuntime();
     writes.length = 0;
     preloadBlobUrls.mockClear();
     warmResolvedMediaUrl.mockClear();
@@ -85,6 +88,23 @@ describe("manga reader progress lifecycle", () => {
     await waitFor(() => expect(writes.at(-1)).toEqual({ ids: [81], lastPageRead: 3, isRead: false }));
     expect(fetchPages).toHaveBeenCalledTimes(1);
     expect(store.readLog).toHaveLength(0);
+  });
+
+  test("gets the next chapter ready near the end, so turning into it asks the source nothing", async () => {
+    store.activeChapterList = [store.activeChapter!, { id: 82, mangaId: 91, name: "Chapter 2", chapterNumber: 2, pageCount: 10, lastPageRead: 0, isRead: false } as Chapter];
+    render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(10));
+    for (let turned = 2; turned <= 7; turned += 1) {
+      key("ArrowRight");
+      await waitFor(() => expect(store.pageNumber).toBe(turned));
+    }
+    expect(fetchPages).toHaveBeenCalledTimes(1);
+    key("ArrowRight");
+    await waitFor(() => expect(fetchPages).toHaveBeenLastCalledWith({ chapterId: 82 }));
+    store.activeChapter = store.activeChapterList[1];
+    await waitFor(() => expect(store.pageUrls).toHaveLength(10));
+    await waitFor(() => expect(store.pageNumber).toBe(1));
+    expect(fetchPages).toHaveBeenCalledTimes(2);
   });
 
   test("opens at the page Core kept when Suwayomi shows the chapter unopened", async () => {

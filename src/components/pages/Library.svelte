@@ -179,6 +179,7 @@
   import { mangaLibraryTimes } from "../../lib/library/sortTimes";
   import { chapterLabel } from "../../lib/library/chapterLabel";
   import { latestHistoryEntry, resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
+  import { prepareResumeSoon } from "../../lib/reader/chapterReadahead";
   import { naturalSortDir } from "../../lib/library/sortOrder";
   import LibraryEmptyState from "../library/LibraryEmptyState.svelte";
   import LibraryConfirmRemovalModal from "../library/LibraryConfirmRemovalModal.svelte";
@@ -1581,6 +1582,19 @@
     };
   });
 
+  // Continue reading is the likeliest click here, so its chapter is ready before it.
+  const continueComicId = $derived(
+    libraryRuntimeReady && store.frontPage === "library" && !store.activeManga && !store.activeChapter && visualLibrarySection === "comics"
+      ? featuredComic?.id ?? null
+      : null,
+  );
+  $effect(() => {
+    const mangaId = continueComicId;
+    if (mangaId === null) return;
+    const manga = untrack(() => genreFilteredComicsManga.find((entry) => entry.id === mangaId));
+    if (manga) return prepareResumeSoon(async () => (await comicResume(manga)).target);
+  });
+
   function openSettingsAt(tab: "storage" | "sync-pair" | "library") {
     setRuntimeSettingsTab(tab);
     setSettingsOpen(true);
@@ -2000,11 +2014,15 @@
     if (active) openMigrationDialog({ kind: "novel", active, onMigrated: () => bumpContentSetupVersion() });
   }
 
-  async function resumeComic(manga: Manga) {
+  async function comicResume(manga: Manga) {
     const recent = latestHistoryEntry(store.history, manga.id);
+    const chapters = await comicChaptersInReadingOrder(manga);
+    return { chapters, target: resumeChapterInReadingOrder(chapters, recent?.chapterId) };
+  }
+
+  async function resumeComic(manga: Manga) {
     try {
-      const chapters = await comicChaptersInReadingOrder(manga);
-      const target = resumeChapterInReadingOrder(chapters, recent?.chapterId);
+      const { chapters, target } = await comicResume(manga);
       if (target) openReader(target, chapters, manga);
       else openMangaDetail(manga);
     } catch (resumeError) {

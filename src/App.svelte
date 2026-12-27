@@ -3469,14 +3469,17 @@
     };
   });
 
+  // As text, so a profile read again with the same values does not configure again: each time drops what the
+  // source runtime already learned.
+  const localServerRuntime = $derived(JSON.stringify({
+    serverUrl: store.runtimeServerUrl,
+    updateIntensity: store.settings.libraryUpdateIntensity,
+    profileId: store.runtimeResolvedLocalProfileId,
+    profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? store.runtimeServerLabel,
+  }));
   $effect(() => {
     if (!shellReady || isNovelRuntimeHostWindow) return;
-    void configureLocalServerRuntime({
-      serverUrl: store.runtimeServerUrl,
-      updateIntensity: store.settings.libraryUpdateIntensity,
-      profileId: store.runtimeResolvedLocalProfileId,
-      profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? store.runtimeServerLabel,
-    }).catch((error) => {
+    void configureLocalServerRuntime(JSON.parse(localServerRuntime)).catch((error) => {
       console.warn("Could not apply local Suwayomi runtime profile:", error);
     });
   });

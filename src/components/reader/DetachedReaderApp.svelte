@@ -255,7 +255,7 @@
       void (async () => {
         const target = context.target;
         if (target.kind === "manga") {
-          setChapterPagesRelay(({ chapterId, mangaId }) => link.request("fetchChapterPages", [chapterId, mangaId]));
+          setChapterPagesRelay(({ chapterId, mangaId, fresh }) => link.request("fetchChapterPages", fresh ? [chapterId, mangaId, true] : [chapterId, mangaId]));
           setOfflineMangaRelay({
             open: (input) => link.request("openOfflineMangaChapter", [input]),
           });

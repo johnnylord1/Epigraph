@@ -20,7 +20,7 @@
   import { acquireResolvedMediaUrl, preloadBlobUrls, resetImageCache, resolvedImage, warmResolvedMediaUrl } from "../../lib/imageCache";
   import { ENQUEUE_DOWNLOAD, ENQUEUE_CHAPTERS_DOWNLOAD, UPDATE_CHAPTERS_PROGRESS } from "../../lib/queries";
   import { requestProgressMirror } from "../../lib/syncdProgressMirror";
-  import { fetchSourceChapterPages } from "../../lib/manga/runtime";
+  import { prepareChapter, readChapterPages } from "../../lib/reader/chapterReadahead";
   import { toSuwayomiWebViewUrl } from "../../lib/suwayomiWebView";
   import { openChapterPage } from "../../lib/reader/chapterPage";
   import { classifySourceAccessError } from "../../lib/sourceAccess";
@@ -91,6 +91,8 @@
 
   const pageCache = new Map<number, string[]>();
   const inflight  = new Map<number, Promise<string[]>>();
+  /** Chapters whose pages failed or came back empty: their next load asks the source again. */
+  const askAgain  = new Set<number>();
   // Used by the first load only; every later load fetches its own page list.
   let handedOverPages = untrack(() => initialPages);
 
@@ -123,6 +125,7 @@
   function clearChapterPageCache(chapterId: number) {
     pageCache.delete(chapterId);
     inflight.delete(chapterId);
+    askAgain.add(chapterId);
   }
 
   function downloadedChapterInput(chapterId: number) {
@@ -152,7 +155,7 @@
       : Promise.resolve([] as string[]);
     return local.then((urls) => urls.length
       ? urls
-      : fetchSourceChapterPages({ chapterId }).then((d) => d.fetchChapterPages.pages.map(thumbUrl)));
+      : readChapterPages({ chapterId }, { fresh: askAgain.delete(chapterId) }).then((pages) => pages.map(thumbUrl)));
   }
 
   function fetchPages(chapterId: number, signal?: AbortSignal): Promise<string[]> {
@@ -1515,6 +1518,16 @@
       const url = store.pageUrls[store.pageNumber - 1 - i];
       if (url) preloadImage(url);
     }
+  });
+
+  // Turning past the last page opens the next chapter; the strip gets its own ready while it scrolls.
+  const nextToPrepare = $derived(
+    style !== "longstrip" && store.pageUrls.length > 0 && store.pageNumber / store.pageUrls.length >= 0.8
+      ? adjacent.next
+      : null,
+  );
+  $effect(() => {
+    if (nextToPrepare) prepareChapter(nextToPrepare);
   });
 
   $effect(() => {

@@ -7,6 +7,7 @@
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import {
     GET_CATEGORIES_SUMMARY,
+    GET_CHAPTERS,
     GET_DOWNLOAD_STATUS,
     GET_EXTENSIONS,
     GET_LIBRARY,
@@ -25,6 +26,7 @@
   import { comicSourceName } from "../../lib/library/comicFilters";
   import { chapterLabel } from "../../lib/library/chapterLabel";
   import { resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
+  import { prepareResumeSoon } from "../../lib/reader/chapterReadahead";
   import { isCompletedCategory, keepKnownCategoryMembers, normalizeCategories } from "../../lib/library/categories";
   import { dedupeSources, preferredSourceLanguage, shouldHideSource } from "../../lib/util";
   import { sameData } from "../../lib/sameData";
@@ -74,7 +76,7 @@
   import { extensionUpdates, knownSources } from "../../lib/ui/navActivity.svelte";
   import type { HistoryEntry, LibrarySortDir, LibrarySortMode } from "../../store/state.svelte";
   import type { BookEntry, BookProgress } from "../../lib/books/types";
-  import type { Category, DownloadStatus, Extension, Manga, Source, Tracker } from "../../lib/types";
+  import type { Category, Chapter, DownloadStatus, Extension, Manga, Source, Tracker } from "../../lib/types";
   import Cover from "../ui/Cover.svelte";
   import CoverLight from "../ui/CoverLight.svelte";
   import ContinueRibbon from "../ui/ContinueRibbon.svelte";
@@ -107,6 +109,8 @@
   let trackingProviderVersion = $state(0);
   let novelLibraryState = $state.raw<PersistedNovelLibraryState | null>(null);
   let novelSourceCount = $state(0);
+  /** The server gave this Home its library, so it can be asked for more. */
+  let libraryAnswered = $state(false);
   let loadLibraryRequest: Promise<void> | null = null;
   let loadHomeMetaRequest: Promise<void> | null = null;
   let appliedLibrary: { mangas: unknown; snapshot: unknown; trackingSummary: unknown } | null = null;
@@ -346,6 +350,7 @@
           }
         }
         appliedMangas = mangas;
+        libraryAnswered = true;
         return Promise.all([categoriesP, trackingSummaryP] as const);
       })
       .then((rest) => {
@@ -937,16 +942,30 @@
   const novelCount = $derived(novelLibraryState?.entries.length ?? 0);
 
   // ── Actions ──
+  async function resumeTarget(entry: HistoryEntry) {
+    const data = await gql<{ chapters: { nodes: Chapter[] } }>(GET_CHAPTERS, { mangaId: entry.mangaId });
+    const chapters = [...data.chapters.nodes].sort((a, b) => a.sourceOrder - b.sourceOrder);
+    return { chapters, target: resumeChapterInReadingOrder(chapters, entry.chapterId) };
+  }
+
+  // Continue reading is the likeliest click here, so its chapter is ready before it.
+  const continueEntry = $derived(featuredWork?.kind === "manga" ? featuredWork.historyEntry ?? null : null);
+  const continueKey = $derived(
+    libraryAnswered && continueEntry && store.frontPage === "home" && !store.activeChapter
+      ? `${continueEntry.mangaId}:${continueEntry.chapterId}`
+      : null,
+  );
+  $effect(() => {
+    if (!continueKey) return;
+    const entry = untrack(() => continueEntry);
+    if (entry) return prepareResumeSoon(async () => (await resumeTarget(entry)).target);
+  });
+
   async function resumeMangaEntry(entry: HistoryEntry, manga?: Manga) {
     try {
-      const data = await gql<{ chapters: { nodes: any[] } }>(
-        `query($mangaId:LongString!){ chapters(condition:{mangaId:$mangaId}){ nodes { id mangaId chapterNumber sourceOrder url name isRead uploadDate pageCount pagesFetched scanlator sourceId } } }`,
-        { mangaId: entry.mangaId },
-      );
-      const chapters = [...data.chapters.nodes].sort((a, b) => a.sourceOrder - b.sourceOrder);
-      const target = resumeChapterInReadingOrder(chapters, entry.chapterId);
+      const { chapters, target } = await resumeTarget(entry);
       if (target) {
-        openReader(target, chapters as any, (manga ?? {
+        openReader(target, chapters, (manga ?? {
           id: entry.mangaId,
           title: entry.mangaTitle,
           thumbnailUrl: entry.thumbnailUrl,

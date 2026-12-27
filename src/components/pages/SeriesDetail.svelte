@@ -39,6 +39,7 @@
   import { comicSourceName, LOCAL_COMIC_SOURCE_ID } from "../../lib/library/comicFilters";
   import { chapterLabel, chapterLabelParts } from "../../lib/library/chapterLabel";
   import { latestHistoryEntry, resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
+  import { prepareChapterSoon } from "../../lib/reader/chapterReadahead";
 
   type MenuEntry = any;
 
@@ -503,6 +504,26 @@
     }
     return { chapter: asc[0], type: "reread" as const };
   })());
+
+  // The chapter most likely to be opened from here is ready before the click, and so is the row under the pointer.
+  const PREPARE_CONTINUE_MS = 400;
+  const PREPARE_ROW_MS = 120;
+  const continueId = $derived(store.activeChapter ? null : continueChapter?.chapter.id ?? null);
+  $effect(() => {
+    if (continueId === null) return;
+    const chapter = untrack(() => continueChapter?.chapter);
+    if (chapter) return prepareChapterSoon(chapter, PREPARE_CONTINUE_MS);
+  });
+
+  let forgetRow: (() => void) | null = null;
+  function leaveRow() {
+    forgetRow?.();
+    forgetRow = null;
+  }
+  function enterRow(chapter: Chapter) {
+    leaveRow();
+    forgetRow = prepareChapterSoon(chapter, PREPARE_ROW_MS);
+  }
 
   // The ribbon says where you stopped; an untitled chapter leaves room for the page as well.
   const resumeEyebrow = $derived.by(() => {
@@ -969,6 +990,7 @@
       chapterAbort?.abort();
       clearChapterReconnect();
       clearDownloadQueuePoll();
+      leaveRow();
     };
   });
 
@@ -1355,7 +1377,7 @@
             {@const secondaryLabel = mangaChapterSecondaryLabel(ch)}
             {@const inProgress = !ch.isRead && (ch.lastPageRead ?? 0) > 0}
             {@const gridProgress = ch.isRead ? 100 : (ch.pageCount > 0 ? Math.min(100, ((ch.lastPageRead ?? 0) / ch.pageCount) * 100) : 0)}
-            <button class="grid-cell" class:read={ch.isRead} class:in-progress={inProgress} onclick={() => openChapterReader(ch)} oncontextmenu={(e) => { e.preventDefault(); ctx = { x: e.clientX, y: e.clientY, chapter: ch, idx: i }; }} title={mangaChapterTitle(ch)}>
+            <button class="grid-cell" class:read={ch.isRead} class:in-progress={inProgress} onpointerenter={() => enterRow(ch)} onpointerleave={leaveRow} onclick={() => openChapterReader(ch)} oncontextmenu={(e) => { e.preventDefault(); ctx = { x: e.clientX, y: e.clientY, chapter: ch, idx: i }; }} title={mangaChapterTitle(ch)}>
               <span class="grid-cell-title">{mangaChapterPrimaryLabel(ch)}</span>
               {#if secondaryLabel}<span class="grid-cell-sub">{secondaryLabel}</span>{/if}
               <span class="chapter-progress" class:is-empty={gridProgress <= 0}><span class="chapter-progress__fill" style={`width: ${gridProgress}%`}></span></span>
@@ -1367,7 +1389,7 @@
         {:else}
           {#each pageChapters as ch (ch.id)}
             {@const idxInSorted = sortedIndexById.get(ch.id) ?? -1}{@const isSelected = selectedIds.has(ch.id)}{@const rowProgress = ch.isRead ? 100 : (ch.pageCount > 0 ? Math.min(100, ((ch.lastPageRead ?? 0) / ch.pageCount) * 100) : 0)}{@const secondaryLabel = mangaChapterSecondaryLabel(ch)}{@const hasDistinctTitle = Boolean(secondaryLabel)}{@const isResumeChapter = continueChapter?.type === "continue" && continueChapter.chapter.id === ch.id}{@const activeDownload = downloadQueueByChapterId.get(ch.id)}{@const isDownloading = Boolean(activeDownload && activeDownload.state !== "ERROR" && activeDownload.state !== "FINISHED") || enqueueing.has(ch.id)}{@const downloadPct = activeDownload && activeDownload.state === "DOWNLOADING" && activeDownload.progress > 0 ? Math.min(99, Math.max(1, Math.round(activeDownload.progress * 100))) : null}
-            <div role="button" tabindex="0" class="ch-row v3-ch-row" class:read={ch.isRead} class:ch-selected={isSelected} class:has-chapter-title={hasDistinctTitle} class:is-current={isResumeChapter} onclick={(e) => hasSelection ? toggleSelect(ch.id, e) : openChapterReader(ch)} onkeydown={(e) => e.key === "Enter" && (hasSelection ? toggleSelect(ch.id, e) : openChapterReader(ch))} oncontextmenu={(e) => { e.preventDefault(); ctx = { x: e.clientX, y: e.clientY, chapter: ch, idx: idxInSorted }; }}>
+            <div role="button" tabindex="0" class="ch-row v3-ch-row" class:read={ch.isRead} class:ch-selected={isSelected} class:has-chapter-title={hasDistinctTitle} class:is-current={isResumeChapter} onpointerenter={() => enterRow(ch)} onpointerleave={leaveRow} onclick={(e) => hasSelection ? toggleSelect(ch.id, e) : openChapterReader(ch)} onkeydown={(e) => e.key === "Enter" && (hasSelection ? toggleSelect(ch.id, e) : openChapterReader(ch))} oncontextmenu={(e) => { e.preventDefault(); ctx = { x: e.clientX, y: e.clientY, chapter: ch, idx: idxInSorted }; }}>
               <div class="ch-left">
                 <button class="ch-check" class:ch-check-visible={hasSelection} onclick={(e) => toggleSelect(ch.id, e)} title={$_("detail.selection.select")}>{#if isSelected}<CheckCircle size={15} weight="fill" />{:else}<Circle size={15} weight="light" />{/if}</button>
                 <span class="ch-number">{mangaChapterDisplayNumber(ch, idxInSorted + 1)}</span>
