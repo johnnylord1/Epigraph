@@ -179,7 +179,7 @@
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { mangaLibraryTimes } from "../../lib/library/sortTimes";
   import { chapterLabel } from "../../lib/library/chapterLabel";
-  import { latestHistoryEntry, resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
+  import { latestHistoryEntry, resumeChapterInReadingOrder, resumeElsewhere } from "../../lib/library/resumeChapter";
   import { prepareResumeSoon } from "../../lib/reader/chapterReadahead";
   import { naturalSortDir } from "../../lib/library/sortOrder";
   import LibraryEmptyState from "../library/LibraryEmptyState.svelte";
@@ -1587,8 +1587,15 @@
     const mangaId = continueComicId;
     if (mangaId === null) return;
     const manga = untrack(() => genreFilteredComicsManga.find((entry) => entry.id === mangaId));
-    if (manga) return prepareResumeSoon(async () => (await comicResume(manga)).target);
+    if (manga) return prepareResumeSoon(async () => {
+      const lastOpened = latestHistoryEntry(store.history, manga.id)?.chapterId ?? null;
+      const { chapters, target } = await comicResume(manga);
+      continueElsewhere = { key: `${manga.id}:${lastOpened}`, name: resumeElsewhere(chapters, target, lastOpened)?.name ?? null };
+      return target;
+    });
   });
+  // After a look at another chapter, the hero names the one Continue opens instead.
+  let continueElsewhere = $state.raw<{ key: string; name: string | null } | null>(null);
 
   function openSettingsAt(tab: "storage" | "sync-pair" | "library") {
     setRuntimeSettingsTab(tab);
@@ -1685,7 +1692,14 @@
     };
   });
 
-  const featuredWork = $derived(visualLibrarySection === "books" ? featuredBook : featuredComic);
+  const featuredComicNamed = $derived.by(() => {
+    if (!featuredComic || !continueElsewhere?.name) return featuredComic;
+    const lastOpened = latestHistoryEntry(store.history, featuredComic.id)?.chapterId ?? null;
+    return continueElsewhere.key === `${featuredComic.id}:${lastOpened}`
+      ? { ...featuredComic, detail: chapterLabel(continueElsewhere.name) }
+      : featuredComic;
+  });
+  const featuredWork = $derived(visualLibrarySection === "books" ? featuredBook : featuredComicNamed);
   const entireLibraryEmpty = $derived(allManga.length === 0 && store.books.length === 0 && novelsLibraryState.entries.length === 0);
 
   // A library already read at startup never loads its sources here, and the empty page names them.

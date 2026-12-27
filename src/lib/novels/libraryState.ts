@@ -1,5 +1,6 @@
 import { isTauri } from "../bridge";
 import { isStaleLibraryWrite, LIBRARY_STATE_STALE, mergeLocalRows } from "../library/localEdits";
+import { furthestReadIndex, resumeIndex, type ReadingPlaces } from "../library/resumeChapter";
 import { invoke } from "../tauri/invoke";
 
 import {
@@ -389,14 +390,36 @@ function repairNovelProgressFromHistory(state: PersistedNovelLibraryState): Pers
 
 /**
  * A position from another device can arrive with how far its chapter was read in place of how far the
- * novel was, so finishing one chapter there showed the whole novel as read here.
+ * novel was, so finishing one chapter there showed the whole novel as read here. A look at a chapter far
+ * ahead did the same, and goes back to the furthest chapter really read.
  */
 function repairReceivedNovelPercent(state: PersistedNovelLibraryState): PersistedNovelLibraryState {
   if (state.progress.length === 0) return state;
   const chaptersByNovel = groupChaptersByNovel(state.chapters);
+  const novelIds = new Set(state.entries.map((entry) => entry.id));
+  const historyByNovel = new Map<string, EpigraphNovelHistoryEntry[]>();
+  for (const row of state.history) {
+    const novelId = resolveHistoryNovelId(novelIds, row);
+    if (!novelId) continue;
+    const rows = historyByNovel.get(novelId);
+    if (rows) rows.push(row);
+    else historyByNovel.set(novelId, [row]);
+  }
   let changed = false;
   const progress = state.progress.map((entry) => {
     const group = chaptersByNovel.get(entry.novelId);
+    if (group) {
+      const chapters = sortNovelChaptersInReadingOrder(group);
+      const places = novelReadingPlaces(chapters, entry, historyByNovel.get(entry.novelId) ?? []);
+      const reach = novelReach(chapters, places);
+      const saved = chapters.findIndex((chapter) => chapter.id === entry.chapterId);
+      const known = saved >= 0 && (places.isRead(saved) || places.fraction(saved) !== null);
+      if (known && reach.chapterId !== entry.chapterId) {
+        if (Math.abs(reach.percent - entry.progressPercent) < 1e-6) return entry;
+        changed = true;
+        return { ...entry, progressPercent: reach.percent };
+      }
+    }
     const chapter = group && entry.progressPercent > 0 && group.find((candidate) => candidate.id === entry.chapterId);
     if (!chapter) return entry;
     const fractions = [parseNovelScrollLocator(entry.locator, chapter.id), chapter.progress, chapter.unread ? null : 1];
@@ -864,27 +887,90 @@ export function getNovelReadingHistory(state: PersistedNovelLibraryState): Novel
   return items;
 }
 
+/** What tells how far each chapter of a novel was read, chapters in reading order. */
+function novelReadingPlaces(
+  chapters: readonly PersistedNovelChapterEntry[],
+  progress: EpigraphNovelProgressEntry | null,
+  history: readonly EpigraphNovelHistoryEntry[],
+): ReadingPlaces {
+  const visits = new Map<string, { locator: string | null | undefined; at: number }[]>();
+  const visit = (chapterId: string | null | undefined, locator: string | null | undefined, at: number) => {
+    if (!chapterId) return;
+    const known = visits.get(chapterId);
+    if (known) known.push({ locator, at });
+    else visits.set(chapterId, [{ locator, at }]);
+  };
+  if (progress) visit(progress.chapterId, progress.locator, progress.updatedAt);
+  for (const entry of history) visit(entry.chapterId, entry.locator, entry.readAt);
+  return {
+    isRead: (index) => !chapters[index].unread,
+    fraction: (index) => {
+      const chapter = chapters[index];
+      // Marked unread here or on another device, a chapter starts over; what was read before no longer counts.
+      const startedOverAt = Math.max(chapter.resetAt ?? 0, chapter.progress === 0 ? chapter.updatedAt ?? 0 : 0);
+      let furthest = getNovelPartialChapterFraction(chapter);
+      for (const { locator, at } of visits.get(chapter.id) ?? []) {
+        // A bare chapter id says where the reader was, not how far.
+        const known = locator === chapter.id ? null : parseNovelScrollLocator(locator, chapter.id);
+        const fraction = at > startedOverAt ? known : 0;
+        if (fraction !== null) furthest = Math.max(furthest ?? 0, fraction);
+      }
+      return furthest;
+    },
+  };
+}
+
 /**
- * The chapter "Continue reading" goes by. Rereading a chapter that was already read, here or on another
- * device, does not take the novel back: the furthest chapter read stays the one to continue from.
+ * How much of the novel is behind the reader: up to the furthest chapter read or being read. A look at a chapter
+ * far ahead, or reading an earlier one again, does not move it.
  */
+function novelReach(
+  chapters: readonly PersistedNovelChapterEntry[],
+  places: ReadingPlaces,
+): { chapterId: string | null; percent: number } {
+  if (chapters.length === 0) return { chapterId: null, percent: 0 };
+  let index = furthestReadIndex(chapters.length, places);
+  let fraction = index >= 0 && places.isRead(index) ? 1 : places.fraction(Math.max(0, index)) ?? 0;
+  const next = index >= 0 && fraction === 1 && index + 1 < chapters.length ? places.fraction(index + 1) ?? 0 : 0;
+  if (next > 0) { index += 1; fraction = next; }
+  index = Math.max(0, index);
+  return { chapterId: chapters[index].id, percent: (index + fraction) / chapters.length };
+}
+
+function novelStateReadingPlaces(
+  state: PersistedNovelLibraryState,
+  novelId: string,
+  chapters: readonly PersistedNovelChapterEntry[],
+): ReadingPlaces {
+  return novelReadingPlaces(chapters, getNovelProgressEntry(state, novelId), getNovelHistoryEntries(state, novelId));
+}
+
+/** How far an unread chapter was read, between 0 and 1; null when it was not started. */
+export function getNovelChapterFraction(
+  state: PersistedNovelLibraryState,
+  novelId: string,
+  chapterId: string,
+): number | null {
+  const chapter = state.chapters.find((entry) => entry.novelId === novelId && entry.id === chapterId);
+  const fraction = chapter?.unread ? novelStateReadingPlaces(state, novelId, [chapter]).fraction(0) : null;
+  return fraction !== null && fraction > 0 && fraction < 1 ? fraction : null;
+}
+
+/** The unread chapters of a novel that were read in part. */
+export function getNovelStartedChapterIds(state: PersistedNovelLibraryState, novelId: string): Set<string> {
+  const chapters = state.chapters.filter((entry) => entry.novelId === novelId && entry.unread);
+  const places = novelStateReadingPlaces(state, novelId, chapters);
+  return new Set(chapters.filter((_, index) => (places.fraction(index) ?? 0) > 0).map((entry) => entry.id));
+}
+
+/** The chapter "Continue reading" goes by, or null when the novel was never opened. */
 export function getNovelLastReadChapterId(
   state: PersistedNovelLibraryState,
   novelId: string,
 ): string | null {
-  const latestId = getNovelLatestVisitedChapterId(state, novelId);
-  const chapters = getNovelLibraryChapters(state, novelId);
-  const latest = chapters.findIndex((chapter) => chapter.id === latestId);
-  if (latest < 0 || chapters[latest].unread) return latestId;
-  const furthest = chapters.findLastIndex((chapter) => !chapter.unread);
-  if (furthest <= latest) return latestId;
-  const next = chapters[furthest + 1];
-  const nextStarted = next && (getNovelPartialChapterFraction(next) !== null
-    || getNovelHistoryEntries(state, novelId).some((entry) => {
-      const fraction = entry.chapterId === next.id ? parseNovelScrollLocator(entry.locator, next.id) : null;
-      return fraction !== null && fraction > 0 && fraction < 1;
-    }));
-  return nextStarted ? next.id : chapters[furthest].id;
+  const opened = getNovelLatestVisitedChapterId(state, novelId) !== null
+    || state.chapters.some((chapter) => chapter.novelId === novelId && !chapter.unread);
+  return opened ? getNovelResumeChapter(state, novelId)?.id ?? null : null;
 }
 
 function getNovelLatestVisitedChapterId(
@@ -923,13 +1009,9 @@ export function getNovelResumeChapter(
   const chapters = getNovelLibraryChapters(state, novelId);
   if (chapters.length === 0) return null;
 
-  const lastReadChapterId = getNovelLastReadChapterId(state, novelId);
-  if (lastReadChapterId) {
-    const lastRead = chapters.find((entry) => entry.id === lastReadChapterId);
-    if (lastRead) return lastRead;
-  }
-
-  return chapters.find((entry) => entry.unread) ?? chapters[0] ?? null;
+  const visitedId = getNovelLatestVisitedChapterId(state, novelId);
+  const places = novelStateReadingPlaces(state, novelId, chapters);
+  return chapters[resumeIndex(chapters.length, places, chapters.findIndex((chapter) => chapter.id === visitedId))] ?? null;
 }
 
 /** What the reader needs to open a novel where it was left, or null when the novel cannot be read yet. */
@@ -958,19 +1040,11 @@ export function getNovelReadStats(
   const read = chapters.filter((entry) => !entry.unread).length;
   const unread = total - read;
   const progress = getNovelProgressEntry(state, novelId);
-  const furthestId = getNovelLastReadChapterId(state, novelId);
-  const furthest = progress && furthestId !== progress.chapterId
-    ? chapters.findIndex((entry) => entry.id === furthestId)
-    : -1;
-  // Rereading an earlier chapter leaves the saved place there; the novel is as far along as its furthest chapter.
-  const persistedProgress = progress && furthest >= 0
-    ? Math.max(progress.progressPercent, (furthest + (chapters[furthest].unread ? 0 : 1)) / total)
-    : progress?.progressPercent ?? null;
   return {
     total,
     read,
     unread,
-    progressPercent: persistedProgress ?? (total > 0 ? read / total : 0),
+    progressPercent: progress?.progressPercent ?? (total > 0 ? read / total : 0),
   };
 }
 
@@ -1090,27 +1164,19 @@ export function updateNovelReadingProgress(
   if (chapterIndex < 0 || chapters.length === 0) return state;
 
   const currentProgress = getNovelProgressEntry(state, input.novelId);
-  const previousFraction = currentProgress?.chapterId === input.chapterId
-    ? parseNovelScrollLocator(currentProgress.locator, input.chapterId) ?? 0
-    : 0;
+  // Coming back to a chapter left halfway, after another one, does not take it back to where the scroll starts.
+  const previousFraction = Math.max(
+    currentProgress?.chapterId === input.chapterId ? parseNovelScrollLocator(currentProgress.locator, input.chapterId) ?? 0 : 0,
+    getNovelChapterFraction(state, input.novelId, input.chapterId) ?? 0,
+  );
   const requestedFraction = Math.max(0, Math.min(1, input.chapterProgress));
   const reachesEnd = input.completed === true || requestedFraction >= (input.markReadAt ?? 0.95);
   const chapterProgress = reachesEnd ? 1 : Math.max(previousFraction, requestedFraction);
-  const progressPercent = (chapterIndex + chapterProgress) / chapters.length;
   const updatedAt = input.updatedAt ?? Date.now();
   const locator = createNovelScrollLocator(input.chapterId, chapterProgress);
   const nextChapters = state.chapters.map((entry) => entry.id === input.chapterId && reachesEnd
     ? { ...entry, unread: false }
     : entry);
-  const progressEntry: EpigraphNovelProgressEntry = {
-    novelId: input.novelId,
-    chapterId: input.chapterId,
-    chapterTitle: input.chapterTitle,
-    progressPercent,
-    locator,
-    updatedAt,
-  };
-
   const historyEntry: EpigraphNovelHistoryEntry = {
     novelId: input.novelId,
     chapterId: input.chapterId,
@@ -1119,23 +1185,34 @@ export function updateNovelReadingProgress(
     readAt: updatedAt,
   };
 
-  return {
+  const history = [
+    historyEntry,
+    ...state.history.filter((entry) => !(entry.novelId === input.novelId && entry.chapterId === input.chapterId)),
+  ].slice(0, 200);
+  const progressEntry: EpigraphNovelProgressEntry = {
+    novelId: input.novelId,
+    chapterId: input.chapterId,
+    chapterTitle: input.chapterTitle,
+    progressPercent: 0,
+    locator,
+    updatedAt,
+  };
+  const next = {
     ...state,
     chapters: nextChapters,
-    progress: [
-      ...state.progress.filter((entry) => entry.novelId !== input.novelId),
-      progressEntry,
-    ],
-    history: [
-      historyEntry,
-      ...state.history.filter((entry) => !(entry.novelId === input.novelId && entry.chapterId === input.chapterId)),
-    ].slice(0, 200),
+    progress: [...state.progress.filter((entry) => entry.novelId !== input.novelId), progressEntry],
+    history,
     updatedAtMs: updatedAt,
   };
+  const read = reachesEnd
+    ? chapters.map((entry, index) => index === chapterIndex ? { ...entry, unread: false } : entry)
+    : chapters;
+  progressEntry.progressPercent = novelReach(read, novelStateReadingPlaces(next, input.novelId, read)).percent;
+  return next;
 }
 
 /**
- * Marks chapters read or unread by hand. A read chapter marked unread starts over from its top;
+ * Marks chapters read or unread by hand. A read or half-read chapter marked unread starts over from its top;
  * otherwise reading progress and history stay as the reader left them.
  */
 export function setNovelChaptersRead(
@@ -1146,23 +1223,26 @@ export function setNovelChaptersRead(
 ): PersistedNovelLibraryState {
   const ids = new Set(chapterIds);
   const now = Date.now();
+  const startedIds = read ? new Set<string>() : getNovelStartedChapterIds(state, novelId);
   const changed = new Set<string>();
   const chapters = state.chapters.map((entry) => {
-    if (entry.novelId !== novelId || !ids.has(entry.id) || entry.unread === !read) return entry;
+    if (entry.novelId !== novelId || !ids.has(entry.id)) return entry;
+    if (entry.unread === !read && (read || !startedIds.has(entry.id))) return entry;
     changed.add(entry.id);
     return read ? { ...entry, unread: false } : { ...entry, unread: true, progress: 0, resetAt: now };
   });
   if (!changed.size) return state;
-  const novelChapters = getNovelLibraryChapters(state, novelId);
-  const progress = read ? state.progress : state.progress.map((entry) => {
-    if (entry.novelId !== novelId || !changed.has(entry.chapterId)) return entry;
-    return {
-      ...entry,
-      progressPercent: novelChapters.findIndex((chapter) => chapter.id === entry.chapterId) / novelChapters.length,
-      locator: createNovelScrollLocator(entry.chapterId, 0),
-    };
+  const next = { ...state, chapters, updatedAtMs: now };
+  const novelChapters = getNovelLibraryChapters(next, novelId);
+  const history = getNovelHistoryEntries(state, novelId);
+  next.progress = state.progress.map((entry) => {
+    if (entry.novelId !== novelId) return entry;
+    const place = !read && changed.has(entry.chapterId)
+      ? { ...entry, locator: createNovelScrollLocator(entry.chapterId, 0) }
+      : entry;
+    return { ...place, progressPercent: novelReach(novelChapters, novelReadingPlaces(novelChapters, place, history)).percent };
   });
-  return { ...state, chapters, progress, updatedAtMs: now };
+  return next;
 }
 
 export function buildNovelDetailRecordFromLibrary(

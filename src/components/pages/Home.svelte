@@ -25,7 +25,7 @@
   } from "../../lib/library/completion";
   import { comicSourceName } from "../../lib/library/comicFilters";
   import { chapterLabel } from "../../lib/library/chapterLabel";
-  import { resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
+  import { resumeChapterInReadingOrder, resumeElsewhere } from "../../lib/library/resumeChapter";
   import { prepareResumeSoon } from "../../lib/reader/chapterReadahead";
   import { isCompletedCategory, keepKnownCategoryMembers, normalizeCategories } from "../../lib/library/categories";
   import { dedupeSources, preferredSourceLanguage, shouldHideSource } from "../../lib/util";
@@ -40,6 +40,7 @@
     buildNovelDetailRecordFromLibrary,
     getNovelLibraryChapters,
     getNovelReaderTarget,
+    getNovelResumeChapter,
     getNovelReadingHistory,
     loadNovelLibraryState,
     type NovelReadingHistoryItem,
@@ -544,7 +545,7 @@
         eyebrow: chapters.length > 0
           ? $_("home_whereYouStoppedProgress", { values: { read, total: chapters.length } })
           : $_("home_whereYouStopped"),
-        chapterLabel: chapterLabel(item.entry.chapterTitle),
+        chapterLabel: chapterLabel((novelLibraryState && getNovelResumeChapter(novelLibraryState, item.novel.id)?.title) || item.entry.chapterTitle),
         actionLabel: $_("home_continueReading"),
         ts: item.entry.readAt,
         novelId: item.novel.id,
@@ -960,8 +961,18 @@
   $effect(() => {
     if (!continueKey) return;
     const entry = untrack(() => continueEntry);
-    if (entry) return prepareResumeSoon(async () => (await resumeTarget(entry)).target);
+    if (entry) return prepareResumeSoon(async () => {
+      const { chapters, target } = await resumeTarget(entry);
+      continueElsewhere = { key: continueKey, name: resumeElsewhere(chapters, target, entry.chapterId)?.name ?? null };
+      return target;
+    });
   });
+  // After a look at another chapter, the hero names the one Continue opens instead.
+  let continueElsewhere = $state.raw<{ key: string; name: string | null } | null>(null);
+  const continueLabel = $derived(
+    (continueEntry && continueElsewhere?.key === `${continueEntry.mangaId}:${continueEntry.chapterId}` && chapterLabel(continueElsewhere.name))
+      || featuredWork?.chapterLabel,
+  );
 
   async function resumeMangaEntry(entry: HistoryEntry, manga?: Manga) {
     try {
@@ -1182,7 +1193,7 @@
               {/if}
               <ContinueRibbon
                 eyebrow={featuredWork.eyebrow}
-                detail={featuredWork.chapterLabel}
+                detail={continueLabel}
                 actionLabel={featuredWork.actionLabel}
                 onAction={() => openFeatured(featuredWork)}
                 className="ep-cont__rib"

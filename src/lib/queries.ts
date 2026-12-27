@@ -185,17 +185,6 @@ export const UPDATE_MANGA = `
   }
 `;
 
-export const MARK_CHAPTER_READ = `
-  mutation MarkChapterRead($id: Int!, $isRead: Boolean!) {
-    updateChapter(input: { id: $id, patch: { isRead: $isRead } }) {
-      chapter {
-        id
-        isRead
-      }
-    }
-  }
-`;
-
 export const MARK_CHAPTERS_READ = `
   mutation MarkChaptersRead($ids: [Int!]!, $isRead: Boolean!) {
     updateChapters(input: { ids: $ids, patch: { isRead: $isRead } }) {

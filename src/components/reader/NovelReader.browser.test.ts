@@ -139,7 +139,12 @@ describe("novel reader progress lifecycle", () => {
   }
 
   test("refreshes the Continue button and opens the latest position after sync", async () => {
-    const state = seedDetailWithUnreadGap();
+    const seeded = seedDetailWithUnreadGap();
+    // Nothing past chapter 107 was read here until the other device got to 148.
+    const state = {
+      ...seeded,
+      chapters: seeded.chapters.map((chapter) => ({ ...chapter, unread: true, progress: undefined })),
+    };
     disk.state = updateNovelReadingProgress(state, {
       novelId: "novel", chapterId: "chapter-107", chapterTitle: "Chapter 107", chapterProgress: 0.4, updatedAt: 2,
     });

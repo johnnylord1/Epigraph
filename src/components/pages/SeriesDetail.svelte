@@ -6,7 +6,7 @@
   import { BookmarkSimple, Check, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, CaretDown, ArrowsClockwise, ArrowsLeftRight, FolderSimplePlus, Target, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak } from "phosphor-svelte";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import { _ } from "../../lib/i18n/runtime";
-  import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTER_READ, MARK_CHAPTERS_READ, UPDATE_CHAPTERS_PROGRESS, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_LIBRARY_CHAPTER_COUNTS, GET_CATEGORIES_WITH_MANGA_IDS, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
+  import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTERS_READ, UPDATE_CHAPTERS_PROGRESS, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_LIBRARY_CHAPTER_COUNTS, GET_CATEGORIES_WITH_MANGA_IDS, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
   import { fetchSourceMangaChapters } from "../../lib/manga/runtime";
   import { cache, CACHE_GROUPS, CACHE_KEYS, recordSourceAccess } from "../../lib/cache";
   import { getCategoryDisplayName, isCompletedCategory, normalizeCategories, withCategoryMember } from "../../lib/library/categories";
@@ -484,25 +484,13 @@
 
   const continueChapter = $derived((() => {
     if (!chaptersAsc.length) return null;
-    const asc        = chaptersAsc;
-    const anyRead    = asc.some(c => c.isRead);
-    // The chapter Home and the Library send you back to; the list's own state only decides without history.
-    const lastRead   = store.activeManga ? latestHistoryEntry(store.history, store.activeManga.id) : null;
-    if (lastRead && asc.some(c => c.id === lastRead.chapterId)) {
-      const chapter = resumeChapterInReadingOrder(asc, lastRead.chapterId);
-      if (chapter && !chapter.isRead) return { chapter, type: "continue" as const };
-    }
-    const inProgress = asc.find(c => !c.isRead && (c.lastPageRead ?? 0) > 0);
-    if (inProgress) return { chapter: inProgress, type: "continue" as const };
-    // Continue after the furthest read chapter; an unread prologue/extra before it is not "next".
-    let lastReadIndex = -1;
-    asc.forEach((c, index) => { if (c.isRead) lastReadIndex = index; });
-    const firstUnread = asc.find((c, index) => !c.isRead && index > lastReadIndex) ?? asc.find(c => !c.isRead);
-    if (firstUnread) {
-      const type = anyRead ? "continue" : "start";
-      return { chapter: firstUnread, type };
-    }
-    return { chapter: asc[0], type: "reread" as const };
+    const asc     = chaptersAsc;
+    const lastRead = store.activeManga ? latestHistoryEntry(store.history, store.activeManga.id) : null;
+    // The chapter Home and the Library send you back to.
+    const chapter = resumeChapterInReadingOrder(asc, lastRead?.chapterId);
+    if (!chapter || chapter.isRead) return { chapter: asc[0], type: "reread" as const };
+    const started = lastRead?.chapterId === chapter.id || (chapter.lastPageRead ?? 0) > 0 || asc.some(c => c.isRead);
+    return { chapter, type: started ? "continue" as const : "start" as const };
   })());
 
   // The chapter most likely to be opened from here is ready before the click, and so is the row under the pointer.
@@ -776,12 +764,17 @@
     await enqueueChapterIds(chapterIds);
   }
 
+  /** Marked unread, a chapter starts over from its first page; the page left behind would still count as reading it. */
+  const saveRead = (ids: number[], isRead: boolean) => isRead
+    ? gql(MARK_CHAPTERS_READ, { ids, isRead })
+    : gql(UPDATE_CHAPTERS_PROGRESS, { ids, isRead, lastPageRead: 0 });
+
   async function markRead(chapterId: number, isRead: boolean) {
     const mangaId = store.activeManga?.id;
-    const marked = await gql(MARK_CHAPTER_READ, { id: chapterId, isRead }).then(() => true, (error) => { console.error(error); return false; });
+    const marked = await saveRead([chapterId], isRead).then(() => true, (error) => { console.error(error); return false; });
     if (!marked) return;
     requestProgressMirror({ mangaIds: mangaId ? [mangaId] : [], chapterIds: [chapterId], byHand: true });
-    chapters = chapters.map(c => c.id === chapterId ? { ...c, isRead } : c);
+    chapters = chapters.map(c => c.id === chapterId ? { ...c, isRead, ...(isRead ? {} : { lastPageRead: 0 }) } : c);
     if (mangaId) {
       if (isRead) afterChaptersRead(mangaId, [chapterId]);
       chapterStore.set(mangaId, { data: chapters, fetchedAt: Date.now() });
@@ -805,11 +798,11 @@
   async function markBulk(ids: number[], isRead: boolean) {
     if (!ids.length) return;
     const mangaId = store.activeManga?.id;
-    const marked = await gql(MARK_CHAPTERS_READ, { ids, isRead }).then(() => true, (error) => { console.error(error); return false; });
+    const marked = await saveRead(ids, isRead).then(() => true, (error) => { console.error(error); return false; });
     if (!marked) return;
     requestProgressMirror({ mangaIds: mangaId ? [mangaId] : [], chapterIds: ids, byHand: true });
     const idSet = new Set(ids);
-    chapters = chapters.map(c => idSet.has(c.id) ? { ...c, isRead } : c);
+    chapters = chapters.map(c => idSet.has(c.id) ? { ...c, isRead, ...(isRead ? {} : { lastPageRead: 0 }) } : c);
     if (mangaId) {
       if (isRead) afterChaptersRead(mangaId, ids);
       chapterStore.set(mangaId, { data: chapters, fetchedAt: Date.now() });
@@ -817,10 +810,12 @@
     }
   }
 
+  // Marking unread also takes back a chapter read only in part.
+  const wasRead         = (c: Chapter) => c.isRead || (c.lastPageRead ?? 0) > 0;
   const markAboveRead   = (i: number) => markBulk(sortedChapters.slice(0, i + 1).filter(c => !c.isRead).map(c => c.id), true);
   const markBelowRead   = (i: number) => markBulk(sortedChapters.slice(i).filter(c => !c.isRead).map(c => c.id), true);
-  const markAboveUnread = (i: number) => markBulk(sortedChapters.slice(0, i + 1).filter(c => c.isRead).map(c => c.id), false);
-  const markBelowUnread = (i: number) => markBulk(sortedChapters.slice(i).filter(c => c.isRead).map(c => c.id), false);
+  const markAboveUnread = (i: number) => markBulk(sortedChapters.slice(0, i + 1).filter(wasRead).map(c => c.id), false);
+  const markBelowUnread = (i: number) => markBulk(sortedChapters.slice(i).filter(wasRead).map(c => c.id), false);
 
   async function deleteDownloaded(chapterId: number) {
     await deleteDownloadedChapters([chapterId]);
@@ -870,10 +865,10 @@
       { label: bookmarked ? translate("detail_actions_removeBookmark") : translate("reader_more_bookmarkChapter"), icon: BookmarkSimple, onClick: () => toggleChapterBookmark(ch) },
       { separator: true },
       { label: translate("ui_markAboveAsRead"),   icon: CheckCircle, onClick: () => markAboveRead(idx),   disabled: above.filter(c => !c.isRead).length === 0 },
-      { label: translate("ui_markAboveAsUnread"), icon: Circle,      onClick: () => markAboveUnread(idx), disabled: above.filter(c => c.isRead).length === 0 },
+      { label: translate("ui_markAboveAsUnread"), icon: Circle,      onClick: () => markAboveUnread(idx), disabled: !above.some(wasRead) },
       { separator: true },
       { label: translate("ui_markBelowAsRead"),   icon: CheckCircle, onClick: () => markBelowRead(idx),   disabled: idx === last || below.filter(c => !c.isRead).length === 0 },
-      { label: translate("ui_markBelowAsUnread"), icon: Circle,      onClick: () => markBelowUnread(idx), disabled: idx === last || below.filter(c => c.isRead).length === 0 },
+      { label: translate("ui_markBelowAsUnread"), icon: Circle,      onClick: () => markBelowUnread(idx), disabled: idx === last || !below.some(wasRead) },
       { separator: true },
       { label: ch.isDownloaded ? translate("detail_download_delete") : translate("detail_actions_download"), icon: ch.isDownloaded ? Trash : Download, danger: ch.isDownloaded, onClick: () => ch.isDownloaded ? deleteDownloaded(ch.id) : enqueueChapterIds([ch.id], ch.name) },
       { separator: true },
