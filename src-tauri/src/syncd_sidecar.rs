@@ -1,7 +1,6 @@
 use serde::Serialize;
 use std::env;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -15,7 +14,6 @@ use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 
 use crate::syncd::config::SyncdOwnershipMode;
-use crate::syncd::lifecycle::ShutdownOutcome;
 use crate::syncd::models::SyncdDiscoveryDescriptor;
 use crate::syncd::network::detect_lan_ip;
 use crate::syncd::runtime_manifest::{
@@ -24,8 +22,6 @@ use crate::syncd::runtime_manifest::{
 
 const DEFAULT_SYNCD_PORT: u16 = 4777;
 const DEFAULT_READY_TIMEOUT: Duration = Duration::from_secs(20);
-/// The sidecar log keeps at most this much, plus one older file of about the same size.
-const MAX_SIDECAR_LOG_BYTES: u64 = 8 * 1024 * 1024;
 
 #[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -514,14 +510,17 @@ pub fn shutdown_confirmed(app: &AppHandle) -> Result<(), String> {
     };
 
     if let Some(mut running) = running {
-        if running.desktop_owned.is_some() {
-            if let Err(error) = stop_desktop_owned_core(&mut running) {
-                let _ = append_line(&running.log_path, &format!("cleanup unconfirmed: {error}"));
-                *app.state::<SyncdState>().runtime.lock().unwrap() = Some(running);
-                return Err(error);
+        let keep_reachable = crate::syncd::autostart::keep_reachable(&running.data_dir);
+        match quit_plan(running.ownership, running.desktop_owned.is_some(), keep_reachable) {
+            QuitPlan::KeepRunning => keep_core_running(&mut running),
+            QuitPlan::StopOwned => {
+                if let Err(error) = stop_desktop_owned_core(&mut running) {
+                    let _ = append_line(&running.log_path, &format!("cleanup unconfirmed: {error}"));
+                    *app.state::<SyncdState>().runtime.lock().unwrap() = Some(running);
+                    return Err(error);
+                }
             }
-        } else {
-            stop_attached_core_unless_devices_connected(&running);
+            QuitPlan::StopAttached => stop_attached_core(&running),
         }
     }
 
@@ -531,10 +530,47 @@ pub fn shutdown_confirmed(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Quit stops a Core this desktop only attached to, such as the one started at sign-in, unless a
-/// paired device is connected: then the Core keeps serving it and stops on its own once devices
-/// have left. Quit never fails because of it; an attached Core is not this desktop's to kill.
-fn stop_attached_core_unless_devices_connected(running: &RunningSyncd) {
+/// What Quit does with the Core this desktop launched or attached to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QuitPlan {
+    /// Leave the persistent Core running so paired devices can still reach this computer. Its
+    /// Suwayomi stops by itself when idle and starts again on demand.
+    KeepRunning,
+    /// Stop the Core this desktop launched, together with its Suwayomi tree.
+    StopOwned,
+    /// Ask an attached Core to stop.
+    StopAttached,
+}
+
+/// With "Keep reachable from phone" on, Quit leaves the persistent Core running, whoever started
+/// it. Otherwise Quit stops it. A phase gate's ephemeral Core always ends with its desktop.
+fn quit_plan(ownership: SyncdOwnershipMode, owned: bool, keep_reachable: bool) -> QuitPlan {
+    match (ownership, owned) {
+        (SyncdOwnershipMode::PersistentAttached, _) if keep_reachable => QuitPlan::KeepRunning,
+        (_, true) => QuitPlan::StopOwned,
+        (_, false) => QuitPlan::StopAttached,
+    }
+}
+
+/// Leave the Core running after this desktop exits. A Core this desktop launched is let out of
+/// its kill-on-close job first. It writes its own log, so nothing is lost when the desktop that
+/// drained its output is gone.
+fn keep_core_running(running: &mut RunningSyncd) {
+    if let Some(job) = running.desktop_owned.as_mut().and_then(|owned| owned.job.take()) {
+        job.release();
+    }
+    let _ = append_line(
+        &running.log_path,
+        &format!(
+            "[{}] desktop quit; the Core keeps running so paired devices can reach this computer",
+            running.pid
+        ),
+    );
+}
+
+/// Quit never fails because of an attached Core; it is not this desktop's to kill. The exit of a
+/// stopped Core is confirmed for the log only.
+fn stop_attached_core(running: &RunningSyncd) {
     let outcome = match running.manifest.as_ref() {
         Some(manifest) => tauri::async_runtime::block_on(
             crate::syncd::lifecycle::request_exact_shutdown(
@@ -542,23 +578,56 @@ fn stop_attached_core_unless_devices_connected(running: &RunningSyncd) {
                 crate::syncd::lifecycle::ShutdownReason::ParentExited,
                 OWNED_CORE_GRACEFUL_SHUTDOWN,
                 manifest,
-                true,
+                false,
             ),
         )
         .map_err(|error| error.to_string()),
         None => Err("no Core run identity to address".to_string()),
     };
-    let line = match outcome {
-        Ok(ShutdownOutcome::KeptForDevices) => {
-            "desktop detached; the Core keeps serving connected devices and stops once they leave"
-                .to_string()
-        }
-        Ok(ShutdownOutcome::Stopped | ShutdownOutcome::NotRunning) => {
-            "desktop closed the Core; no device was connected".to_string()
+    let line = match &outcome {
+        Ok(_) => {
+            let exited = wait_until_exited(
+                || core_still_running(running.pid, running.birth.as_ref()),
+                OWNED_CORE_TERMINATION_WAIT,
+            );
+            if exited {
+                "desktop closed the Core; it has exited".to_string()
+            } else {
+                "desktop closed the Core, but it had not exited within the wait".to_string()
+            }
         }
         Err(error) => format!("desktop detached without stopping the Core: {error}"),
     };
     let _ = append_line(&running.log_path, &format!("[{}] {line}", running.pid));
+}
+
+const CORE_EXIT_POLL: Duration = Duration::from_millis(100);
+
+/// Whether the Core at `pid` is still running. A PID now held by a different process identity
+/// than the one this desktop validated counts as exited.
+fn core_still_running(pid: u32, expected: Option<&crate::suwayomi_runtime::RuntimeProcessIdentity>) -> bool {
+    if !crate::process_is_alive(pid) {
+        return false;
+    }
+    match (expected, crate::suwayomi_runtime::capture_process_identity(pid)) {
+        (Some(expected), Some(current)) => *expected == current,
+        _ => true,
+    }
+}
+
+/// Polls `still_running` until it reports an exit or `timeout` passes. Returns whether an exit
+/// was observed.
+fn wait_until_exited(mut still_running: impl FnMut() -> bool, timeout: Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if !still_running() {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(CORE_EXIT_POLL);
+    }
 }
 
 /// How long Quit waits for an owned persistent Core to stop its Suwayomi and exit before the
@@ -601,10 +670,10 @@ fn stop_desktop_owned_core(running: &mut RunningSyncd) -> Result<(), String> {
                 crate::syncd::lifecycle::ShutdownReason::ParentExited,
                 timeout,
                 manifest,
-                // A phase gate always ends with its desktop.
-                running.ownership == SyncdOwnershipMode::PersistentAttached,
+                false,
             ),
         )
+        .map(|_| ())
         .map_err(|error| error.to_string())
     })();
     if let Err(error) = &graceful {
@@ -618,20 +687,21 @@ fn stop_desktop_owned_core(running: &mut RunningSyncd) -> Result<(), String> {
         .desktop_owned
         .as_mut()
         .expect("caller checked ownership");
-    if matches!(graceful, Ok(ShutdownOutcome::KeptForDevices)) {
-        if let Some(job) = owned.job.take() {
-            job.release();
-        }
+    if graceful.is_ok() {
+        // The Core exits after its Suwayomi is stopped; the job below ends whatever is left.
+        let exited = wait_until_exited(
+            || core_still_running(running.pid, running.birth.as_ref()),
+            OWNED_CORE_TERMINATION_WAIT,
+        );
         let _ = append_line(
             &running.log_path,
             &format!(
-                "[{}] owned Core keeps serving connected devices and stops once they leave",
-                running.pid
+                "[{}] owned Core exit {}",
+                running.pid,
+                if exited { "confirmed" } else { "not confirmed" }
             ),
         );
-        return Ok(());
     }
-    let graceful = graceful.map(|_| ());
     // The job also ends a Suwayomi the Core could not stop. It is empty after a clean shutdown.
     let swept = match owned.job.take() {
         Some(job) => match job.terminate(OWNED_CORE_TERMINATION_WAIT) {
@@ -807,8 +877,11 @@ async fn ensure_spawned(
         .env("AETHON_SYNCD_MANUAL_PROVIDER", "disabled")
         .env("EPIGRAPH_SYNCD_EFFECTIVE_DISCOVERY_POLICY", "advertised-only")
         .env("AETHON_SYNCD_EFFECTIVE_DISCOVERY_POLICY", "advertised-only");
+    // A persistent Core may outlive this desktop (Quit with "Keep reachable from phone" on), so it
+    // writes its own bounded log; the desktop drains output only from a phase gate's Core.
     let command = if request.ownership == SyncdOwnershipMode::EphemeralOwned {
         command
+            .env(crate::syncd::log_file::DESKTOP_LOG_DRAIN_ENV, "1")
             .env("EPIGRAPH_SYNCD_PARENT_PID", std::process::id().to_string())
             .env("AETHON_SYNCD_PARENT_PID", std::process::id().to_string())
     } else {
@@ -906,7 +979,7 @@ fn claim_launched_core(
         let _ = append_line(
             log_path,
             &format!(
-                "[{}] Core registered to start at sign-in ({autostart_registered:?}); it keeps running for paired devices after Quit",
+                "[{}] Core registered to start at sign-in ({autostart_registered:?}); this desktop attaches to it",
                 child.pid()
             ),
         );
@@ -1224,22 +1297,12 @@ async fn probe_health(local_base_url: &str) -> Result<(), String> {
 }
 
 fn append_line(path: &Path, line: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    rotate_log_when_full(path, MAX_SIDECAR_LOG_BYTES);
-    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-    writeln!(file, "{line}")?;
-    Ok(())
+    crate::syncd::log_file::append_bounded_line(path, line, crate::syncd::log_file::MAX_LOG_BYTES)
 }
 
-/// Moves a full log aside, replacing the older one, so the two together stay bounded. A log that
-/// cannot be moved keeps growing for now: losing a line would be worse, and the next one tries again.
+#[cfg(test)]
 fn rotate_log_when_full(path: &Path, max_bytes: u64) {
-    let full = fs::metadata(path).is_ok_and(|metadata| metadata.len() >= max_bytes);
-    if full {
-        let _ = fs::rename(path, path.with_extension("log.1"));
-    }
+    crate::syncd::log_file::rotate_log_when_full(path, max_bytes);
 }
 
 fn phase_gate_autostart_enabled() -> bool {
@@ -1264,12 +1327,60 @@ fn phase_gate_data_dir() -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("epigraph").join("syncd-phase-gate"))
 }
 
+/// Lets a Core kept running for devices see that this desktop is open, so it keeps the comics
+/// server up while the desktop uses it. The lease lasts until the process exits, crash included.
+pub fn hold_desktop_lease() {
+    static LEASE: std::sync::OnceLock<fs::File> = std::sync::OnceLock::new();
+    let data_dir = desktop_syncd_data_dir();
+    let spawned = std::thread::Builder::new()
+        .name("epigraph-desktop-lease".into())
+        .spawn(move || match crate::syncd::desktop_lease::hold(&data_dir) {
+            Ok(lease) => {
+                let _ = LEASE.set(lease);
+            }
+            Err(err) => eprintln!("[syncd] could not take the desktop lease: {err}"),
+        });
+    if let Err(err) = spawned {
+        eprintln!("[syncd] could not start the desktop lease: {err}");
+    }
+}
+
 fn desktop_syncd_data_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")))
         .join("Epigraph")
         .join("syncd")
+}
+
+/// The Core executable the desktop launches, next to the desktop binary.
+fn desktop_syncd_executable() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let dir = exe
+        .parent()
+        .ok_or_else(|| "the desktop executable has no parent directory".to_string())?;
+    Ok(dir.join("epigraph-syncd.exe"))
+}
+
+#[tauri::command]
+pub fn get_keep_reachable() -> bool {
+    crate::syncd::autostart::keep_reachable(&desktop_syncd_data_dir())
+}
+
+/// Registry work runs off the UI thread. The data dir and executable match the desktop launch.
+#[tauri::command]
+pub async fn set_keep_reachable(enabled: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let executable = desktop_syncd_executable()?;
+        crate::syncd::autostart::set_keep_reachable(
+            &executable,
+            &desktop_syncd_data_dir(),
+            enabled,
+        )
+        .map_err(|error| format!("{error:#}"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 fn phase_gate_bind_host() -> String {
@@ -1558,5 +1669,65 @@ mod tests {
         assert!(OwnedCoreJob::contain(child.id(), None).is_err());
         child.kill().unwrap();
         child.wait().unwrap();
+    }
+
+    #[test]
+    fn quit_follows_the_on_disk_keep_reachable_preference() {
+        use SyncdOwnershipMode::PersistentAttached;
+        let dir = std::env::temp_dir().join(format!("epigraph-quit-pref-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        crate::syncd::autostart::write_keep_reachable(&dir, true).unwrap();
+        let on = crate::syncd::autostart::keep_reachable(&dir);
+        assert_eq!(quit_plan(PersistentAttached, false, on), QuitPlan::KeepRunning);
+        assert_eq!(quit_plan(PersistentAttached, true, on), QuitPlan::KeepRunning);
+        crate::syncd::autostart::write_keep_reachable(&dir, false).unwrap();
+        let off = crate::syncd::autostart::keep_reachable(&dir);
+        assert_eq!(quit_plan(PersistentAttached, false, off), QuitPlan::StopAttached);
+        assert_eq!(quit_plan(PersistentAttached, true, off), QuitPlan::StopOwned);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn quit_keeps_a_persistent_core_only_when_the_preference_is_on() {
+        use SyncdOwnershipMode::{EphemeralOwned, PersistentAttached};
+        // Preference on: the Core stays reachable whether this desktop launched it or not.
+        assert_eq!(quit_plan(PersistentAttached, true, true), QuitPlan::KeepRunning);
+        assert_eq!(quit_plan(PersistentAttached, false, true), QuitPlan::KeepRunning);
+        // Preference off: Quit stops it.
+        assert_eq!(quit_plan(PersistentAttached, true, false), QuitPlan::StopOwned);
+        assert_eq!(quit_plan(PersistentAttached, false, false), QuitPlan::StopAttached);
+        // A phase gate's ephemeral Core always ends with its desktop.
+        assert_eq!(quit_plan(EphemeralOwned, true, true), QuitPlan::StopOwned);
+        assert_eq!(quit_plan(EphemeralOwned, true, false), QuitPlan::StopOwned);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_released_job_leaves_the_core_running() {
+        let mut child = std::process::Command::new("cmd.exe")
+            .args(["/d", "/c", "ping -n 30 127.0.0.1 >nul"])
+            .spawn()
+            .unwrap();
+        let birth = crate::suwayomi_runtime::capture_process_identity(child.id());
+        let job = OwnedCoreJob::contain(child.id(), birth.as_ref()).unwrap();
+        // Releasing closes the job handle; with kill-on-close cleared, the process lives on.
+        job.release();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(child.try_wait().unwrap().is_none(), "released Core keeps running");
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    #[test]
+    fn wait_until_exited_reports_exit_and_gives_up_after_the_timeout() {
+        let mut polls = 0;
+        assert!(wait_until_exited(
+            || {
+                polls += 1;
+                polls < 3
+            },
+            Duration::from_secs(5),
+        ));
+        assert!(!wait_until_exited(|| true, Duration::from_millis(150)));
     }
 }

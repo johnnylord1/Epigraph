@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createProductionRestoreWorkflow, type MangaRestoreData } from "../../lib/backup/productionRestoreWorkflow";
+  import { loadKeepReachable, saveKeepReachable } from "../../lib/keepReachable";
   import { subpageBack } from "../../lib/shell/subpageBack.svelte";
   import type { BackupWorkflowFile } from "../../lib/backup/backupWorkflow";
   import FirstRunDependencies from "../firstRun/FirstRunDependencies.svelte";
@@ -1365,6 +1366,36 @@
     setNavPage("downloads");
   }
   let storageInfo: StorageInfo | null = $state(null);
+  let keepReachable = $state(false);
+  // Busy until the stored value is read, so a click cannot be overwritten by the late read.
+  let keepReachableSaving = $state(true);
+  let keepReachableError = $state(false);
+  onMount(() => {
+    void loadKeepReachable()
+      .then((value) => {
+        keepReachable = value;
+      })
+      .finally(() => {
+        keepReachableSaving = false;
+      });
+  });
+
+  async function toggleKeepReachable() {
+    if (keepReachableSaving) return;
+    const next = !keepReachable;
+    keepReachable = next;
+    keepReachableSaving = true;
+    keepReachableError = false;
+    try {
+      await saveKeepReachable(next);
+    } catch (error) {
+      console.warn("Keep-reachable preference failed:", error);
+      keepReachable = !next;
+      keepReachableError = true;
+    } finally {
+      keepReachableSaving = false;
+    }
+  }
   let storageLoading = $state(false);
   let storageError: OperationFailure | null = $state(null);
   let clearing = $state(false);
@@ -4680,6 +4711,25 @@
                     aria-checked={store.settings.closeToBackground}
                     aria-label={$_("settings.general.startup.closeToBackground")}
                     onclick={() => updateSettings({ closeToBackground: !store.settings.closeToBackground })}
+                  ></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">{$_("settings.general.startup.keepReachable")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings.general.startup.keepReachableHint")}</p>
+                    {#if keepReachableError}
+                      <p class="settings-mini-row__hint" role="alert">{$_("settings.general.startup.keepReachableError")}</p>
+                    {/if}
+                  </div>
+                  <button
+                    class="settings-toggle"
+                    class:is-on={keepReachable}
+                    type="button"
+                    role="switch"
+                    aria-checked={keepReachable}
+                    aria-label={$_("settings.general.startup.keepReachable")}
+                    disabled={keepReachableSaving}
+                    onclick={() => void toggleKeepReachable()}
                   ></button>
                 </div>
                 <div class="settings-row settings-mini-row">

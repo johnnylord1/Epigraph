@@ -18,12 +18,11 @@ epigraph_core_preinstall_done:
 
 !macro NSIS_HOOK_POSTINSTALL
   IfFileExists "$INSTDIR\epigraph-syncd.exe" 0 epigraph_core_postinstall_done
-  DetailPrint "Registering Epigraph Core for the current user..."
-  ExecWait '"$INSTDIR\epigraph-syncd.exe" autostart install' $0
+  DetailPrint "Applying Epigraph Core sign-in preference..."
+  ExecWait '"$INSTDIR\epigraph-syncd.exe" autostart reconcile' $0
   ${If} $0 != 0
-    DetailPrint "Epigraph Core autostart registration failed; installation will continue."
+    DetailPrint "Epigraph Core autostart reconcile failed; installation will continue."
   ${EndIf}
-  Exec '"$INSTDIR\epigraph-syncd.exe" serve --lan'
 epigraph_core_postinstall_done:
 !macroend
 

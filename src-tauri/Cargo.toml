@@ -1,6 +1,6 @@
 [package]
 name = "epigraph"
-version = "1.0.7"
+version.workspace = true
 edition = "2021"
 default-run = "epigraph"
 
@@ -11,10 +11,6 @@ crate-type = ["cdylib", "rlib"]
 [[bin]]
 name = "epigraph"
 path = "src/main.rs"
-
-[[bin]]
-name = "epigraph-syncd"
-path = "src/syncd_main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2.0", features = [] }
@@ -56,7 +52,7 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_JobObjects",
   "Win32_System_Threading",
 ] }
-anyhow = "1"
+anyhow.workspace = true
 async-stream = "0.3"
 axum = { version = "0.7", features = ["http2", "macros", "ws"] }
 axum-server = { version = "0.7", features = ["tls-rustls"] }
@@ -72,7 +68,7 @@ semver = "1"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "sqlite", "migrate", "macros"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 thiserror = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "time", "fs", "net", "io-util"] }
+tokio.workspace = true
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
@@ -98,3 +94,15 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+[workspace]
+resolver = "2"
+members = ["syncd-pkg"]
+default-members = [".", "syncd-pkg"]
+
+[workspace.package]
+version = "1.0.7"
+
+[workspace.dependencies]
+anyhow = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "time", "fs", "net", "io-util"] }

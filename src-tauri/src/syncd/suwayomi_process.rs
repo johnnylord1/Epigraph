@@ -90,6 +90,156 @@ fn unix_ms_now() -> i64 {
         .unwrap_or_default()
 }
 
+// ── On-demand main server ────────────────────────────────────────────────────────────────────────
+//
+// A Core the user keeps reachable from their devices (the keep-reachable preference) can run with
+// no desktop open: after Windows sign-in, or once the desktop quits. Its Suwayomi then starts when a
+// device needs comics and stops after SUWAYOMI_IDLE_TIMEOUT without a desktop, a connected device or
+// a comics request. With a desktop open, or with the preference off, it runs all the time as before.
+
+/// How long the main server may sit unused before an on-demand Core stops it.
+pub const SUWAYOMI_IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// How long a device request waits for a sleeping server to start. A slower start goes on, and the
+/// request gets the usual retryable "unavailable" answer, so the device's retry finds it ready.
+/// Shorter than common client read timeouts, so the device sees that answer and not a dropped call.
+const SUWAYOMI_WAKE_WAIT: Duration = Duration::from_secs(25);
+/// How often a Core whose server sleeps looks for a desktop or a device that needs it.
+const SUPERVISOR_ASLEEP_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Whether the main server starts on demand. The supervisor sets it from the preference.
+static ON_DEMAND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// When the main server was last needed, in unix milliseconds.
+static LAST_DEMAND_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+/// Read by each device comics request until it has reached the server. An idle stop takes it for
+/// writing without waiting, so it never stops the server under a request that has begun.
+static DEMAND_GATE: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+static WAKE: WakeFlights = WakeFlights::new();
+
+fn note_demand(now_ms: i64) {
+    LAST_DEMAND_MS.fetch_max(now_ms, std::sync::atomic::Ordering::AcqRel);
+}
+
+fn idle_for(last_demand_ms: i64, now_ms: i64, timeout: Duration) -> bool {
+    now_ms.saturating_sub(last_demand_ms) >= i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX)
+}
+
+type WakeResult = Option<Result<(), String>>;
+
+/// One start of a sleeping server at a time. Requests that arrive while it runs wait for that start.
+struct WakeFlights {
+    current: std::sync::Mutex<Option<tokio::sync::watch::Receiver<WakeResult>>>,
+}
+
+impl WakeFlights {
+    const fn new() -> Self {
+        Self {
+            current: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// The start in progress, or a new one. The start runs as its own task, so a request that stops
+    /// waiting does not cancel it.
+    fn join_or_start<Fut>(&self, start: impl FnOnce() -> Fut) -> tokio::sync::watch::Receiver<WakeResult>
+    where
+        Fut: std::future::Future<Output = Result<(), String>> + Send + 'static,
+    {
+        let mut current = self.current.lock().unwrap();
+        if let Some(flight) = current.as_ref().filter(|flight| flight_pending(flight)) {
+            return flight.clone();
+        }
+        let (sender, flight) = tokio::sync::watch::channel(None);
+        *current = Some(flight.clone());
+        let start = start();
+        tokio::spawn(async move {
+            sender.send_replace(Some(start.await));
+        });
+        flight
+    }
+
+    fn in_progress(&self) -> bool {
+        self.current.lock().unwrap().as_ref().is_some_and(flight_pending)
+    }
+}
+
+/// A start that has not finished. One whose task ended without an answer is over too.
+fn flight_pending(flight: &tokio::sync::watch::Receiver<WakeResult>) -> bool {
+    flight.borrow().is_none() && flight.has_changed().is_ok()
+}
+
+async fn wait_for_wake(
+    mut flight: tokio::sync::watch::Receiver<WakeResult>,
+    timeout: Duration,
+) -> Result<(), String> {
+    match tokio::time::timeout(timeout, flight.wait_for(Option::is_some)).await {
+        Ok(Ok(result)) => result.clone().unwrap_or_else(|| Err("Suwayomi start ended".into())),
+        Ok(Err(_)) => Err("Suwayomi start ended without an answer".into()),
+        Err(_) => Err("Suwayomi is still starting".into()),
+    }
+}
+
+async fn start_main_on_demand() -> Result<(), String> {
+    match ensure_main_owned_instance().await? {
+        HeadlessSuwayomiOutcome::Attached(_) => Ok(()),
+        HeadlessSuwayomiOutcome::Started(instance) => {
+            tracing::info!(pid = instance.java_pid, "started managed Suwayomi for a device");
+            Ok(())
+        }
+        HeadlessSuwayomiOutcome::NotConfigured => {
+            Err("managed Suwayomi profile is not configured".into())
+        }
+    }
+}
+
+/// Held by a device comics request until it is answered; see [DEMAND_GATE].
+pub(crate) struct SuwayomiDemand {
+    _gate: tokio::sync::RwLockReadGuard<'static, ()>,
+}
+
+/// For a device request that needs `profile_id`'s Suwayomi: records the demand and, when the server
+/// sleeps, starts it and waits for it up to [SUWAYOMI_WAKE_WAIT]. A start that fails or takes longer
+/// is left to the request, which then answers with its usual retryable "unavailable" error. Keep the
+/// result until the request is answered. None when the server does not start on demand.
+pub(crate) async fn serve_on_demand(profile_id: &str) -> Option<SuwayomiDemand> {
+    if profile_id != MAIN_PROFILE_KEY || !ON_DEMAND.load(std::sync::atomic::Ordering::Acquire) {
+        return None;
+    }
+    let gate = DEMAND_GATE.read().await;
+    note_demand(unix_ms_now());
+    if WAKE.in_progress() || attach_main_owned_instance().is_none() {
+        let flight = WAKE.join_or_start(start_main_on_demand);
+        if let Err(error) = wait_for_wake(flight, SUWAYOMI_WAKE_WAIT).await {
+            tracing::info!(
+                error = %crate::suwayomi_runtime::sanitize_log_line(&error, &[]),
+                "managed Suwayomi was not ready for a device request"
+            );
+        }
+    }
+    Some(SuwayomiDemand { _gate: gate })
+}
+
+/// Stops the main server when nothing has needed it for [SUWAYOMI_IDLE_TIMEOUT]. It gives up, without
+/// waiting, when a device request is reaching the server, a start is in progress or the runtime is
+/// held for maintenance, and checks `needed` again once requests are held off.
+async fn stop_main_when_idle(needed: impl Fn() -> bool) -> Result<Option<u32>, String> {
+    let Ok(_requests_held) = DEMAND_GATE.try_write() else {
+        return Ok(None);
+    };
+    let idle = idle_for(
+        LAST_DEMAND_MS.load(std::sync::atomic::Ordering::Acquire),
+        unix_ms_now(),
+        SUWAYOMI_IDLE_TIMEOUT,
+    );
+    if !idle || WAKE.in_progress() || needed() {
+        return Ok(None);
+    }
+    let Ok(_runtime) = crate::suwayomi_maintenance::try_acquire_shared_file_lease(
+        &crate::suwayomi_maintenance::default_runtime_root(),
+    ) else {
+        return Ok(None);
+    };
+    stop_main_instance().await
+}
+
 /// Records that the Suwayomi at `url` answered a request, whatever the status.
 pub(crate) fn note_suwayomi_answer(url: &Url) {
     if url.port_or_known_default() == Some(main_server_port()) {
@@ -181,33 +331,50 @@ struct RuntimeInvocation {
 
 pub fn start_headless_supervisor(
     mut shutdown: tokio::sync::watch::Receiver<Option<super::lifecycle::ShutdownRequest>>,
+    device_presence: super::device_presence::DevicePresence,
+    data_dir: PathBuf,
 ) {
+    // A server left running by an earlier run gets the whole idle time before it is stopped.
+    note_demand(unix_ms_now());
     tokio::spawn(async move {
         loop {
             if shutdown.borrow().is_some() {
                 return;
             }
 
-            let delay = match ensure_main_owned_instance().await {
-                Ok(HeadlessSuwayomiOutcome::Attached(_)) => SUPERVISOR_HEALTH_INTERVAL,
-                Ok(HeadlessSuwayomiOutcome::Started(instance)) => {
-                    tracing::info!(
-                        profile = instance.profile_key,
-                        pid = instance.java_pid,
-                        endpoint = instance.server_url,
-                        root = %instance.root_dir.display(),
-                        "headless Core restored owned Suwayomi"
-                    );
-                    SUPERVISOR_HEALTH_INTERVAL
-                }
-                Ok(HeadlessSuwayomiOutcome::NotConfigured) => SUPERVISOR_CONFIGURATION_INTERVAL,
-                Err(error) => {
-                    tracing::warn!(
+            let on_demand = super::autostart::keep_reachable(&data_dir);
+            ON_DEMAND.store(on_demand, std::sync::atomic::Ordering::Release);
+            let needed = || {
+                !on_demand
+                    || super::desktop_lease::desktop_is_open(&data_dir)
+                    || device_presence.has_open_device_stream()
+            };
+            let delay = if needed() {
+                note_demand(unix_ms_now());
+                supervise_main().await
+            } else if attach_main_owned_instance().is_none() {
+                // Asleep: a device request starts it, and this loop does once a desktop opens or a
+                // device connects.
+                SUPERVISOR_ASLEEP_INTERVAL
+            } else if idle_for(
+                LAST_DEMAND_MS.load(std::sync::atomic::Ordering::Acquire),
+                unix_ms_now(),
+                SUWAYOMI_IDLE_TIMEOUT,
+            ) {
+                match stop_main_when_idle(needed).await {
+                    Ok(Some(java_pid)) => tracing::info!(
+                        pid = java_pid,
+                        "stopped managed Suwayomi: nothing needed it for 15 minutes"
+                    ),
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!(
                         error = %crate::suwayomi_runtime::sanitize_log_line(&error, &[]),
-                        "headless Core could not ensure owned Suwayomi"
-                    );
-                    SUPERVISOR_RETRY_INTERVAL
+                        "could not stop idle managed Suwayomi"
+                    ),
                 }
+                SUPERVISOR_ASLEEP_INTERVAL
+            } else {
+                supervise_main().await
             };
 
             tokio::select! {
@@ -220,6 +387,31 @@ pub fn start_headless_supervisor(
             }
         }
     });
+}
+
+/// Keeps the main server running and healthy; returns when to check it again.
+async fn supervise_main() -> Duration {
+    match ensure_main_owned_instance().await {
+        Ok(HeadlessSuwayomiOutcome::Attached(_)) => SUPERVISOR_HEALTH_INTERVAL,
+        Ok(HeadlessSuwayomiOutcome::Started(instance)) => {
+            tracing::info!(
+                profile = instance.profile_key,
+                pid = instance.java_pid,
+                endpoint = instance.server_url,
+                root = %instance.root_dir.display(),
+                "headless Core restored owned Suwayomi"
+            );
+            SUPERVISOR_HEALTH_INTERVAL
+        }
+        Ok(HeadlessSuwayomiOutcome::NotConfigured) => SUPERVISOR_CONFIGURATION_INTERVAL,
+        Err(error) => {
+            tracing::warn!(
+                error = %crate::suwayomi_runtime::sanitize_log_line(&error, &[]),
+                "headless Core could not ensure owned Suwayomi"
+            );
+            SUPERVISOR_RETRY_INTERVAL
+        }
+    }
 }
 
 pub async fn ensure_main_owned_instance() -> Result<HeadlessSuwayomiOutcome, String> {
@@ -288,11 +480,16 @@ pub async fn stop_main_for_maintenance() -> Result<Option<u32>, String> {
     require_maintenance_elsewhere()?;
     tokio::time::sleep(crate::suwayomi_runtime::MAINTENANCE_WRITEBACK_GRACE).await;
     require_maintenance_elsewhere()?;
-    stop_main_instance().await
+    let stopped = stop_main_instance().await?;
+    if let Some(java_pid) = stopped {
+        tracing::info!(pid = java_pid, "managed Suwayomi stopped for runtime maintenance");
+    }
+    Ok(stopped)
 }
 
 /// Stops the main profile's Java, proving it is the one started for that profile. The caller keeps
-/// the supervisor from starting it again: it holds the runtime for maintenance, or acts for whoever does.
+/// the supervisor from starting it again: it holds the runtime for maintenance, acts for whoever
+/// does, or stops a server nothing needs (see [stop_main_when_idle]).
 async fn stop_main_instance() -> Result<Option<u32>, String> {
     let _spawn = CORE_SPAWN_GATE.lock().await;
     if CORE_CLOSING.load(std::sync::atomic::Ordering::Acquire) {
@@ -313,7 +510,6 @@ async fn stop_main_instance() -> Result<Option<u32>, String> {
         // proven to be the Java started for this profile.
         crate::suwayomi_runtime::stop_unresponsive_server(&root, instance.java_pid, Duration::ZERO)?;
     }
-    tracing::info!(pid = instance.java_pid, "managed Suwayomi stopped for runtime maintenance");
     Ok(Some(instance.java_pid))
 }
 
@@ -745,6 +941,13 @@ fn runtime_bundle_candidates(core_executable: &Path) -> Vec<PathBuf> {
 fn bundled_java_path(bundle: &Path) -> PathBuf {
     #[cfg(windows)]
     {
+        let launcher = bundle
+            .join("jre")
+            .join("bin")
+            .join(format!("{SUWAYOMI_LAUNCHER_STEM}.exe"));
+        if launcher.exists() {
+            return launcher;
+        }
         let javaw = bundle.join("jre").join("bin").join("javaw.exe");
         if javaw.exists() {
             return javaw;
@@ -1236,9 +1439,19 @@ fn owner_matches_root_and_endpoint(owner: &ServerOwner, root: &Path) -> bool {
         && url.fragment().is_none()
 }
 
+/// The bundled Java runs under its own name so Task Manager can tell it apart; a system or older
+/// bundled Java still runs as `java`/`javaw`.
+pub(crate) const SUWAYOMI_LAUNCHER_STEM: &str = "epigraph-suwayomi";
+
+/// Whether a process name belongs to a Java that may run Suwayomi. The root flag on its command
+/// line, checked separately, says whose Suwayomi it is.
+pub(crate) fn is_suwayomi_java_name(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy().to_ascii_lowercase();
+    name.contains("java") || name.trim_end_matches(".exe") == SUWAYOMI_LAUNCHER_STEM
+}
+
 fn java_process_matches_root(process: &sysinfo::Process, root: &Path) -> bool {
-    let name = process.name().to_string_lossy().to_ascii_lowercase();
-    if !name.contains("java") {
+    if !is_suwayomi_java_name(process.name()) {
         return false;
     }
     let expected = format!(
@@ -1686,5 +1899,122 @@ mod tests {
         let serialized = serde_json::to_value(parsed).unwrap();
         assert_eq!(serialized["profileKey"], "main");
         assert_eq!(serialized["port"], 4567);
+    }
+
+    fn counting_start(
+        starts: &std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        delay: Duration,
+        result: Result<(), String>,
+    ) -> impl FnOnce() -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send>>
+    {
+        let starts = std::sync::Arc::clone(starts);
+        move || {
+            starts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async move {
+                tokio::time::sleep(delay).await;
+                result
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn requests_arriving_together_share_one_start() {
+        let flights = std::sync::Arc::new(WakeFlights::new());
+        let starts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+
+        let mut waiters = Vec::new();
+        for _ in 0..8 {
+            let flight =
+                flights.join_or_start(counting_start(&starts, Duration::from_millis(50), Ok(())));
+            waiters.push(tokio::spawn(wait_for_wake(flight, Duration::from_secs(5))));
+        }
+        assert!(flights.in_progress());
+        for waiter in waiters {
+            assert_eq!(waiter.await.unwrap(), Ok(()));
+        }
+        assert_eq!(starts.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(!flights.in_progress());
+    }
+
+    #[tokio::test]
+    async fn a_request_that_joins_late_gets_the_answer_of_the_start_it_joined() {
+        let flights = WakeFlights::new();
+        let starts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let first =
+            flights.join_or_start(counting_start(&starts, Duration::from_millis(80), Ok(())));
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let late =
+            flights.join_or_start(counting_start(&starts, Duration::from_millis(80), Ok(())));
+
+        assert_eq!(wait_for_wake(late, Duration::from_secs(5)).await, Ok(()));
+        assert_eq!(wait_for_wake(first, Duration::from_secs(5)).await, Ok(()));
+        assert_eq!(starts.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_failed_start_is_reported_and_the_next_request_tries_again() {
+        let flights = WakeFlights::new();
+        let starts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let failed = flights.join_or_start(counting_start(
+            &starts,
+            Duration::ZERO,
+            Err("spawn failed".into()),
+        ));
+        assert_eq!(
+            wait_for_wake(failed, Duration::from_secs(5)).await,
+            Err("spawn failed".into())
+        );
+        assert!(!flights.in_progress());
+
+        let retried = flights.join_or_start(counting_start(&starts, Duration::ZERO, Ok(())));
+        assert_eq!(wait_for_wake(retried, Duration::from_secs(5)).await, Ok(()));
+        assert_eq!(starts.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_request_that_stops_waiting_does_not_cancel_the_start() {
+        let flights = WakeFlights::new();
+        let starts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let impatient =
+            flights.join_or_start(counting_start(&starts, Duration::from_millis(100), Ok(())));
+        assert!(wait_for_wake(impatient, Duration::from_millis(10)).await.is_err());
+        assert!(flights.in_progress());
+
+        let patient =
+            flights.join_or_start(counting_start(&starts, Duration::from_millis(100), Ok(())));
+        assert_eq!(wait_for_wake(patient, Duration::from_secs(5)).await, Ok(()));
+        assert_eq!(starts.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_start_that_ends_without_an_answer_is_over() {
+        let (sender, flight) = tokio::sync::watch::channel::<WakeResult>(None);
+        assert!(flight_pending(&flight));
+        drop(sender);
+        assert!(!flight_pending(&flight));
+        assert!(wait_for_wake(flight, Duration::from_secs(5)).await.is_err());
+    }
+
+    #[test]
+    fn the_renamed_bundled_java_still_counts_as_a_suwayomi_java() {
+        use std::ffi::OsStr;
+        for name in ["epigraph-suwayomi.exe", "Epigraph-Suwayomi.EXE", "epigraph-suwayomi", "javaw.exe", "java"] {
+            assert!(is_suwayomi_java_name(OsStr::new(name)), "{name}");
+        }
+        for name in ["epigraph.exe", "epigraph-syncd.exe", "epigraph-suwayomi-helper.exe", "cmd.exe"] {
+            assert!(!is_suwayomi_java_name(OsStr::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn idle_counts_from_the_last_demand() {
+        let idle = Duration::from_secs(15 * 60);
+        let now = 2_000_000_000;
+        assert!(!idle_for(now - 5 * 60 * 1000, now, idle));
+        assert!(!idle_for(now, now, idle));
+        assert!(idle_for(now - 15 * 60 * 1000, now, idle));
+        assert!(idle_for(now - 16 * 60 * 1000, now, idle));
+        // A clock that went back does not count as idle.
+        assert!(!idle_for(now + 1000, now, idle));
     }
 }

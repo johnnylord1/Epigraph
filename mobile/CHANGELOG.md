@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixes
+- Leaving a comic while it is still opening no longer closes the app or shows an error screen. It
+  could happen with downloaded chapters and with CBZ and EPUB files on the phone.
 - Continue reading goes to the furthest chapter you really read, the same one as on the computer. A
   chapter you only opened and scrolled a little no longer counts; at least a tenth of it has to be
   read. A chapter you skipped no longer pulls Continue back to it while there are newer ones to read.

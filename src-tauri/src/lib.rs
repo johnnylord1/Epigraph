@@ -4444,8 +4444,7 @@ fn rootdir_flag_matches_arg(arg: &str, rootdir_flag: &str) -> bool {
 }
 
 fn java_process_uses_rootdir(process: &sysinfo::Process, rootdir_flag: &str) -> bool {
-    let name = process.name().to_string_lossy().to_ascii_lowercase();
-    if !name.contains("java") {
+    if !syncd::suwayomi_process::is_suwayomi_java_name(process.name()) {
         return false;
     }
 
@@ -7345,6 +7344,13 @@ struct ServerInvocation {
 fn find_java_in_bundle(bundle_dir: &PathBuf, log: &mut Option<std::fs::File>) -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
+        let launcher = strip_unc(bundle_dir.join("jre").join("bin").join("epigraph-suwayomi.exe"));
+        do_log(log, &format!("[find_java] checking path: {:?}", launcher));
+        do_log(log, &format!("[find_java] exists: {}", launcher.exists()));
+        if launcher.exists() {
+            return Some(launcher);
+        }
+
         let javaw = strip_unc(bundle_dir.join("jre").join("bin").join("javaw.exe"));
         do_log(log, &format!("[find_java] checking path: {:?}", javaw));
         do_log(log, &format!("[find_java] exists: {}", javaw.exists()));
@@ -9552,6 +9558,8 @@ pub fn run() {
             restore_commands::restore_context,
             cloudflare_solver::builtin_cloudflare_solver_url,
             desktop_background::set_close_to_background,
+            syncd_sidecar::get_keep_reachable,
+            syncd_sidecar::set_keep_reachable,
             desktop_background::show_background_notification,
             restore_commands::restore_session_admit,
             restore_commands::restore_session_release,
@@ -9753,6 +9761,7 @@ pub fn run() {
             syncd_sidecar::maybe_install_exit_sentinel(app.handle());
             tauri::async_runtime::block_on(syncd_sidecar::maybe_spawn_for_phase_gate(app.handle()))
                 .map_err(|err| -> Box<dyn std::error::Error> { err.into() })?;
+            syncd_sidecar::hold_desktop_lease();
             syncd_sidecar::attach_existing_host_in_background(app.handle());
             tauri::async_runtime::block_on(syncd_replication::bootstrap_runtime(
                 app.handle().clone(),

@@ -943,7 +943,7 @@ exports.default = new Plugin();
     });
 
     expect(details.name).toBe("Recovered");
-    const [url, init] = tauriFetchMock.mock.calls[1] as [string, { body: string }];
+    const [url, init] = tauriFetchMock.mock.calls[1] as unknown as [string, { body: string }];
     expect(url).toBe(`${endpoint}/v1`);
     expect(JSON.parse(init.body).epigraphPage).toEqual({
       method: "POST",

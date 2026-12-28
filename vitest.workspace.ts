@@ -180,6 +180,9 @@ export default defineWorkspace([
         screenshotDirectory: BROWSER_TRANSIENT_SCREENSHOT_DIR,
         providerOptions: {
           context: {
+            // The window around the tested page. Shorter than the page, it stays scrolled after one test and
+            // puts the top of the next one out of reach.
+            viewport: { width: 1280, height: 800 },
             colorScheme: "dark",
             deviceScaleFactor: 1,
             reducedMotion: "reduce",

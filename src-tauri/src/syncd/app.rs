@@ -30,9 +30,8 @@ use super::runtime_manifest::{RuntimeManifestLease, RuntimeProcessLock, SyncdRun
 use super::tls;
 
 pub async fn run() -> anyhow::Result<()> {
-    install_tracing();
-
     let config = SyncdConfig::from_env();
+    install_tracing(&config.data_dir);
     let _runtime_process_lock = if config.ownership_mode == SyncdOwnershipMode::PersistentAttached {
         Some(
             RuntimeProcessLock::acquire(&config.data_dir)
@@ -148,7 +147,11 @@ pub async fn run() -> anyhow::Result<()> {
         .context("Core listener bind failed")?;
     listener.set_nonblocking(true)?;
     if config.ownership_mode == SyncdOwnershipMode::PersistentAttached {
-        super::suwayomi_process::start_headless_supervisor(shutdown.subscribe());
+        super::suwayomi_process::start_headless_supervisor(
+            shutdown.subscribe(),
+            state.device_presence.clone(),
+            config.data_dir.clone(),
+        );
     }
     let server_handle = axum_server::Handle::new();
     let shutdown_task = spawn_shutdown_task(
@@ -516,19 +519,33 @@ fn spawn_discovery_provider_task(
     });
 }
 
-fn install_tracing() {
+fn install_tracing(data_dir: &std::path::Path) {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     // A persistent Core outlives the desktop that reads its stdout and stderr. Once that pipe is
     // gone, reporting a failed log write would itself print to the broken stderr, and `eprintln!`
     // panics there: the task that logged dies (the shutdown task, so the Core never exits), or the
     // whole process aborts in release builds. Lost log lines are dropped instead.
-    let _ = tracing_subscriber::fmt()
-        .log_internal_errors(false)
-        .with_env_filter(filter)
-        .json()
-        .with_current_span(false)
-        .with_span_list(false)
-        .try_init();
+    if let Some(log_path) = super::log_file::headless_log_path(data_dir) {
+        let writer =
+            super::log_file::BoundedLogMakeWriter::new(log_path, super::log_file::MAX_LOG_BYTES);
+        let _ = tracing_subscriber::fmt()
+            .log_internal_errors(false)
+            .with_env_filter(filter)
+            .with_ansi(false)
+            .with_writer(writer)
+            .json()
+            .with_current_span(false)
+            .with_span_list(false)
+            .try_init();
+    } else {
+        let _ = tracing_subscriber::fmt()
+            .log_internal_errors(false)
+            .with_env_filter(filter)
+            .json()
+            .with_current_span(false)
+            .with_span_list(false)
+            .try_init();
+    }
 }
 
 #[cfg(test)]

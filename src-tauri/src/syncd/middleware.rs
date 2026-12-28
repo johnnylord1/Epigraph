@@ -8,8 +8,10 @@ use semver::Version;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 
+use super::config::SyncdOwnershipMode;
 use super::db;
 use super::models::{AppError, AuthenticatedSession, SharedAppState};
+use super::suwayomi_process;
 
 pub const CLIENT_VERSION_HEADER: HeaderName = HeaderName::from_static("x-epigraph-client-version");
 pub const CLIENT_PROTOCOL_HEADER: HeaderName =
@@ -42,9 +44,24 @@ pub async fn require_authenticated_session(
     validate_client_headers(request.headers(), &state)?;
     let token = bearer_token(request.headers())?;
     let session = authenticate_token(&state, &token).await?;
+    // A Core kept reachable for devices may let its comics server sleep; a comics request starts it
+    // and keeps it from being stopped until the request is answered.
+    let _demand = if request.uri().path().starts_with(SUWAYOMI_ROUTES)
+        && state.config.ownership_mode == SyncdOwnershipMode::PersistentAttached
+        && session
+            .scopes
+            .contains(&format!("comics:profile:{}", session.profile_id))
+    {
+        suwayomi_process::serve_on_demand(&session.profile_id).await
+    } else {
+        None
+    };
     request.extensions_mut().insert(session);
     Ok(next.run(request).await)
 }
+
+/// The routes that reach a profile's Suwayomi: the proxy, catalog, extensions, commands and content.
+const SUWAYOMI_ROUTES: &str = "/v1/suwayomi/";
 
 pub fn validate_client_headers(
     headers: &HeaderMap,

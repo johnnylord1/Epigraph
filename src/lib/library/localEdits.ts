@@ -17,7 +17,7 @@ function same(left: unknown, right: unknown): boolean {
 
 /** Both sides changed the row: the fields changed here win, the others keep the file's values. */
 export function mergeLocalFields<T extends object>(base: T, local: T, remote: T): T {
-  const merged: Record<string, unknown> = { ...remote };
+  const merged = { ...remote } as Record<string, unknown>;
   const before = base as Record<string, unknown>;
   const after = local as Record<string, unknown>;
   for (const field of new Set([...Object.keys(before), ...Object.keys(after)])) {

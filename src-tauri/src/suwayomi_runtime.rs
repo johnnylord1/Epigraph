@@ -283,7 +283,7 @@ pub fn stop_unresponsive_server(root: &Path, pid: u32, min_age: std::time::Durat
         let listed = system.process(sysinfo::Pid::from_u32(pid)).ok_or("Process is no longer listed; preserved")?;
         let expected = comparable_root(&root.to_string_lossy());
         if listed.start_time().abs_diff(born) > 1
-            || !listed.name().to_string_lossy().to_ascii_lowercase().contains("java")
+            || !crate::syncd::suwayomi_process::is_suwayomi_java_name(listed.name())
             || !listed.cmd().iter().any(|arg| arg_points_at_root(&arg.to_string_lossy(), &expected))
         {
             return Err("Process is not the Suwayomi of this profile; preserved".into());
@@ -309,7 +309,7 @@ fn suwayomi_may_run_for_root(root: &Path, recorded: Option<(u32, Option<&Runtime
     let expected = comparable_root(&root.to_string_lossy());
     let system = java_process_snapshot();
     let java_for_root = system.processes().values().any(|process| {
-        process.name().to_string_lossy().to_ascii_lowercase().contains("java")
+        crate::syncd::suwayomi_process::is_suwayomi_java_name(process.name())
             && (process.cmd().is_empty()
                 || process.cmd().iter().any(|arg| arg_points_at_root(&arg.to_string_lossy(), &expected)))
     });

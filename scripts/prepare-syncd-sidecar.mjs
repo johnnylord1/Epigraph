@@ -48,7 +48,16 @@ execFileSync(
     "--bin",
     "epigraph-syncd",
   ],
-  { cwd: projectRoot, stdio: "inherit" },
+  {
+    cwd: projectRoot,
+    stdio: "inherit",
+    // `tauri build` sets STATIC_VCRUNTIME=true so tauri-build links the
+    // static C runtime. Build the release Core the same way so the bundled
+    // sidecar, like the app, runs without the VC++ Redistributable.
+    env: release && targetTriple.endsWith("-msvc")
+      ? { ...process.env, STATIC_VCRUNTIME: "true" }
+      : process.env,
+  },
 );
 
 fs.copyFileSync(sourceBinary, targetBinary);
