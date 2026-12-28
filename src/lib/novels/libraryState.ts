@@ -1237,8 +1237,9 @@ export function setNovelChaptersRead(
   const history = getNovelHistoryEntries(state, novelId);
   next.progress = state.progress.map((entry) => {
     if (entry.novelId !== novelId) return entry;
-    const place = !read && changed.has(entry.chapterId)
-      ? { ...entry, locator: createNovelScrollLocator(entry.chapterId, 0) }
+    const { chapterId } = entry;
+    const place = !read && chapterId && changed.has(chapterId)
+      ? { ...entry, locator: createNovelScrollLocator(chapterId, 0) }
       : entry;
     return { ...place, progressPercent: novelReach(novelChapters, novelReadingPlaces(novelChapters, place, history)).percent };
   });
