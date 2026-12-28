@@ -43,11 +43,9 @@ internal class ArchivePageLoader(private val reader: ArchiveReader) : PageLoader
     }
 
     /**
-     * No additional action required to load the page
+     * Pages are ready from the start. A page may still ask while the reader closes; that is not an error.
      */
-    override suspend fun loadPage(page: ReaderPage) {
-        check(!isRecycled)
-    }
+    override suspend fun loadPage(page: ReaderPage) = Unit
 }
 
 internal data class ArchiveSourcePagePosition(

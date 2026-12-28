@@ -5,18 +5,18 @@ import android.system.Os
 import android.system.OsConstants
 import java.io.Closeable
 import java.io.InputStream
-import me.zhanghai.android.libarchive.ArchiveException
 
 class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
     private val size = pfd.statSize
     private val address = Os.mmap(0, size, OsConstants.PROT_READ, OsConstants.MAP_PRIVATE, pfd.fileDescriptor, 0)
+    private val mapping = SharedRelease { Os.munmap(address, size) }
 
-    fun <T> useEntries(block: (Sequence<ArchiveEntry>) -> T): T = ArchiveInputStream(address, size).use {
+    fun <T> useEntries(block: (Sequence<ArchiveEntry>) -> T): T = openStream().use {
         block(generateSequence { it.getNextEntry() })
     }
 
     fun getInputStream(entryName: String): InputStream? {
-        val archive = ArchiveInputStream(address, size)
+        val archive = openStream()
         try {
             while (true) {
                 val entry = archive.getNextEntry() ?: break
@@ -24,7 +24,7 @@ class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
                     return archive
                 }
             }
-        } catch (e: ArchiveException) {
+        } catch (e: Throwable) {
             archive.close()
             throw e
         }
@@ -32,7 +32,16 @@ class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
         return null
     }
 
-    override fun close() {
-        Os.munmap(address, size)
+    private fun openStream(): ArchiveInputStream {
+        mapping.enter()
+        return try {
+            ArchiveInputStream(address, size, onClosed = mapping::leave)
+        } catch (e: Throwable) {
+            mapping.leave()
+            throw e
+        }
     }
+
+    /** Streams already open stay readable; new ones fail with an [java.io.IOException]. */
+    override fun close() = mapping.close()
 }

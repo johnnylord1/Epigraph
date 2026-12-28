@@ -7,7 +7,11 @@ import me.zhanghai.android.libarchive.Archive
 import me.zhanghai.android.libarchive.ArchiveEntry
 import me.zhanghai.android.libarchive.ArchiveException
 
-internal class ArchiveInputStream(buffer: Long, size: Long) : InputStream() {
+internal class ArchiveInputStream(
+    buffer: Long,
+    size: Long,
+    private val onClosed: () -> Unit,
+) : InputStream() {
     private val lock = Any()
 
     @Volatile
@@ -22,7 +26,7 @@ internal class ArchiveInputStream(buffer: Long, size: Long) : InputStream() {
             Archive.readSupportFormatAll(archive)
             Archive.readOpenMemoryUnsafe(archive, buffer, size)
         } catch (e: ArchiveException) {
-            close()
+            Archive.readFree(archive)
             throw e
         }
     }
@@ -52,7 +56,11 @@ internal class ArchiveInputStream(buffer: Long, size: Long) : InputStream() {
             isClosed = true
         }
 
-        Archive.readFree(archive)
+        try {
+            Archive.readFree(archive)
+        } finally {
+            onClosed()
+        }
     }
 
     fun getNextEntry(): yokai.core.archive.ArchiveEntry? = Archive.readNextHeader(archive).takeUnless { it == 0L }?.let { entry ->
