@@ -11,9 +11,9 @@ export interface ResumeCandidate {
  * How much of a chapter has to be behind the reader before it counts as being read. Opening one far ahead and
  * scrolling a little is only a look at it.
  */
-export const STARTED_CHAPTER = 0.25;
+export const STARTED_CHAPTER = 0.1;
 /** Stands in for the share while a chapter's page count is unknown. */
-const STARTED_PAGES = 5;
+const STARTED_PAGES = 3;
 
 export interface ReadingPlaces {
   isRead(index: number): boolean;

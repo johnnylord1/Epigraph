@@ -4,10 +4,10 @@ import { latestHistoryEntry, resumeChapterInReadingOrder, resumeElsewhere } from
 const chapters = (...read: boolean[]) => read.map((isRead, index) => ({ id: index + 1, isRead }));
 
 describe("resumeChapterInReadingOrder", () => {
-  /** Twenty-page chapters; `pages` says how many of each unread one are behind the reader. */
+  /** Forty-page chapters; `pages` says how many of each unread one are behind the reader. */
   const started = (read: number, ...pages: number[]) => [
     ...chapters(...Array<boolean>(read).fill(true)),
-    ...pages.map((count, index) => ({ id: read + index + 1, isRead: false, lastPageRead: Math.max(0, count - 1), pageCount: 20 })),
+    ...pages.map((count, index) => ({ id: read + index + 1, isRead: false, lastPageRead: Math.max(0, count - 1), pageCount: 40 })),
   ];
 
   test("a chapter opened far ahead and scrolled a little is not the one to continue", () => {
@@ -22,8 +22,8 @@ describe("resumeChapterInReadingOrder", () => {
 
   test("goes by a few pages while the number of pages is unknown", () => {
     const ahead = (lastPageRead: number) => [...chapters(true, false), { id: 3, isRead: false, lastPageRead, pageCount: -1 }];
-    expect(resumeChapterInReadingOrder(ahead(2), 3)?.id).toBe(2);
-    expect(resumeChapterInReadingOrder(ahead(4), 3)?.id).toBe(3);
+    expect(resumeChapterInReadingOrder(ahead(1), 3)?.id).toBe(2);
+    expect(resumeChapterInReadingOrder(ahead(2), 3)?.id).toBe(3);
   });
 
   test("names the chapter only when it is not where the last opened one leads", () => {
