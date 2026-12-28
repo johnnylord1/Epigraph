@@ -132,6 +132,13 @@
     files = files.filter((file) => file.key !== key);
   }
 
+  /** A reading that failed, as when the server took too long, starts again without choosing the file again. */
+  async function readAgain(entry: BackupWorkflowFile) {
+    if (working) return;
+    removeFile(entry.key);
+    await addFiles([entry.file]);
+  }
+
   function reviewImport() {
     if (working || readyFiles.length === 0) return;
     restoreError = null;
@@ -237,7 +244,8 @@
               <small>{fileSummary(file)}</small>
               {#if file.error}<small class="file-error" role="alert">{operationError(file.cause ?? file.error, "outcomes.invalidBackup", $_)}</small>{/if}
             </span>
-            {#if file.status === "inspecting"}<span class="backup-read"><span class="fr-spinner" aria-hidden="true"></span>{$_("firstRun.backup.inspecting")}</span>
+            {#if file.status === "inspecting"}<span class="backup-read"><span class="fr-spinner" aria-hidden="true"></span>{$_(file.waitingForServer ? "firstRun.backup.waitingServer" : "firstRun.backup.inspecting")}</span>
+            {:else if file.status === "invalid" && file.kind && editable}<button class="fr-link" type="button" disabled={working} onclick={() => readAgain(file)}>{$_("firstRun.sources.retry")}</button>
             {:else if file.status === "ready"}<span class="backup-read" in:arrive><Check size={14} weight="bold" />{$_("firstRun.backup.read")}</span>{/if}
             {#if editable}<button class="fr-link fr-link--quiet backup-remove" type="button" aria-label={$_("firstRun.backup.remove", { name: file.name })} disabled={working} onclick={() => removeFile(file.key)}><X size={15} /></button>{/if}
           </div>

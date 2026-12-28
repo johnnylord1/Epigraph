@@ -100,6 +100,23 @@ describe("FirstRunBackupStep", () => {
     expect(screen.queryByText(translate("restoreDeps.searchingReplacements"))).toBeNull();
     deps.manga = null;
   });
+  it("says it waits for a server that is starting, and reads again on request when it stayed silent", async () => {
+    let attempt = 0;
+    let silent!: (error: Error) => void;
+    const workflow = createBackupWorkflow({ inspect: (_file, _kind, onServerWait) => {
+      if (++attempt > 1) return Promise.resolve(inspection);
+      onServerWait(true);
+      return new Promise((_, reject) => { silent = reject; });
+    }, restore: async () => {} });
+    render(FirstRunBackupStep, { props: { workflow, picker: async () => [new File(["a"], "a.tachibk")] } });
+    await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
+    await screen.findByText(translate("firstRun.backup.waitingServer"));
+    silent(Error("RESTORE_SERVER_SILENT"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(translate("outcomes.serverStarting")));
+    await fireEvent.click(screen.getByRole("button", { name: translate("firstRun.sources.retry") }));
+    await screen.findByText(translate("firstRun.backup.read"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
   it("presents domain warnings before advancing after a successful restore", async () => {
     const onRestored = vi.fn();
     const workflow = Object.assign(createBackupWorkflow({ inspect: async () => ({ ...inspection, libraryKinds: ["novels"] }), restore: async () => {} }),

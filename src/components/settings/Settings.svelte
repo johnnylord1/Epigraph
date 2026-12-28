@@ -1945,6 +1945,9 @@
   let backupFileInput = $state<HTMLInputElement | undefined>(undefined);
   let backupExporting = $state(false);
   let backupValidating = $state(false);
+  // The reading waits for a server that is still starting.
+  let backupServerWaiting = $state(false);
+  const backupReadingLabel = $derived(translate(backupServerWaiting ? "firstRun.backup.waitingServer" : "settings_inline_inspecting"));
   let backupRestoring = $state(false);
   let backupError: OperationFailure | null = $state(null);
   let backupSelectedFile: File | null = $state(null);
@@ -2670,7 +2673,9 @@
   }
 
   async function inspectBackupEntry(file: File): Promise<BackupWorkflowFile> {
-    const [entry] = await createProductionRestoreWorkflow({ mangaChoices: backupReviewSelections }).inspectFiles([file]);
+    const [entry] = await createProductionRestoreWorkflow({ mangaChoices: backupReviewSelections })
+      .inspectFiles([file], [], ([reading]) => { backupServerWaiting = reading?.waitingForServer ?? false; })
+      .finally(() => { backupServerWaiting = false; });
     if (entry?.status !== "ready") throw entry?.cause ?? Error(entry?.error ?? "RESTORE_INPUT_INVALID");
     backupDependencyCounts = null;
     backupSuggestions = [];
@@ -2712,7 +2717,7 @@
   );
 
   const backupSourcesStatus = $derived.by(() => {
-    if (backupValidating) return translate("settings_inline_inspecting");
+    if (backupValidating) return backupReadingLabel;
     // Novels have no Manga readiness: the row agrees with the list it opens, which knows what is installed.
     if (!backupReadiness && backupInspectedEntry && !backupInspectedEntry.libraryKinds.includes("manga")) {
       if (!backupDependencyCounts) return translate("settings_inline_inspecting");
@@ -7502,7 +7507,7 @@
                 {/if}
               </div>
               <p>
-                {backupValidating ? $_("settings_inline_inspecting")
+                {backupValidating ? backupReadingLabel
                   : backupInstalls?.current && backupRestoredFraction === 0 ? $_("firstRun.backup.installingItem", { name: backupInstalls.current, current: Math.min(backupInstalls.done + 1, backupInstalls.total), total: backupInstalls.total })
                   : $_("settings_inline_restoring")}
                 {#if backupRestoring && backupRestorePercent > 0}· {backupRestorePercent}%{/if}

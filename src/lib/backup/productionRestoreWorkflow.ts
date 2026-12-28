@@ -62,6 +62,22 @@ function wakeRestoreServer() {
   });
 }
 
+const SERVER_WAIT_NOTICE_MS = 1500;
+
+/**
+ * The server's first start on a busy computer can outlast one wake, so a second one follows before the
+ * reading gives up. `onWait` hears about it once the wait is long enough to be worth a word.
+ */
+async function awaitRestoreServer(onWait: (waiting: boolean) => void = () => {}): Promise<boolean> {
+  const notice = setTimeout(() => onWait(true), SERVER_WAIT_NOTICE_MS);
+  try {
+    return await wakeRestoreServer() || await wakeRestoreServer();
+  } finally {
+    clearTimeout(notice);
+    onWait(false);
+  }
+}
+
 /**
  * The sources the user mapped to another one: the only ones a restore needs candidates for. Opening
  * a file searches for none; the dependency list suggests them while the file can already be restored.
@@ -71,15 +87,15 @@ function mappedSources(choices: Record<string, NativeSourceRestoreChoice> = {}):
 }
 
 /** `choices` are the ones the restore applies; the look that opens a file has none yet. */
-async function inspectManga(file: File, choices?: Record<string, NativeSourceRestoreChoice>): Promise<BackupInspection> {
-  await wakeRestoreServer();
+async function inspectManga(file: File, choices?: Record<string, NativeSourceRestoreChoice>, onWait?: (waiting: boolean) => void): Promise<BackupInspection> {
+  const awake = await awaitRestoreServer(onWait);
   const runtime = await loadSettingsStorageRuntime();
   const bytes = await backupFileBytes(file);
   const [inventory, trackers, overlay] = await Promise.all([
     runtime.loadSourceInventory({ refresh: !choices }),
     gql<{ trackers: { nodes: Tracker[] } }>(GET_TRACKERS),
     runtime.readOverlayFile(),
-  ]);
+  ]).catch((error) => { throw awake ? error : Error("RESTORE_SERVER_SILENT"); });
   const parsed = await runtime.parseMihonBackup(bytes, inventory.inventory);
   const { analysis } = await runtime.analyzeBackupReconciliation(
     bytes,
@@ -103,11 +119,12 @@ async function inspectManga(file: File, choices?: Record<string, NativeSourceRes
   };
 }
 
-async function inspectEpigraph(file: File, choices?: Record<string, NativeSourceRestoreChoice>): Promise<BackupInspection> {
+async function inspectEpigraph(file: File, choices?: Record<string, NativeSourceRestoreChoice>, onWait?: (waiting: boolean) => void): Promise<BackupInspection> {
   const runtime = await loadSettingsStorageRuntime();
   const bytes = await file.arrayBuffer();
-  if (!isZipContainer(bytes)) return inspectManga(file, choices);
-  // A missing Manga backend must not disable local-domain inspection.
+  if (!isZipContainer(bytes)) return inspectManga(file, choices, onWait);
+  // A server still starting would leave the comics out. A missing Manga backend must not disable local-domain inspection.
+  await awaitRestoreServer(onWait).catch(() => false);
   const [mangaContext, novels] = await Promise.all([
     Promise.all([runtime.loadSourceInventory({ refresh: !choices }), gql<{ trackers: { nodes: Tracker[] } }>(GET_TRACKERS), runtime.readOverlayFile()])
       .then(([inventory, trackers, overlay]) => ({ supported: true, repositoryUrls: inventory.repoUrls,
@@ -326,7 +343,7 @@ export function createProductionRestoreWorkflow(options: ProductionRestoreOption
       }
       return true;
     },
-    inspect: async (file, kind) => kind === "manga" ? inspectManga(file) : kind === "novels-lnreader" ? inspectLnReader(file) : inspectEpigraph(file),
+    inspect: async (file, kind, onWait) => kind === "manga" ? inspectManga(file, undefined, onWait) : kind === "novels-lnreader" ? inspectLnReader(file) : inspectEpigraph(file, undefined, onWait),
     restore: async () => { throw Error("RESTORE_DOMAIN_PLAN_REQUIRED"); },
     invocations: (entry, onProgress) => {
       const kinds = selectedKinds(entry);
