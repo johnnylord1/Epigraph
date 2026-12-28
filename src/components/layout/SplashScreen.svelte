@@ -367,7 +367,7 @@
 {#if (interactive || locked) && !exiting && (mode === "loading" || onDismiss)}
   <!-- Keep native controls outside the dismiss button and its keyboard handlers. -->
   <!-- svelte-ignore a11y_no_static_element_interactions: native window drag region -->
-  <header class="launch-titlebar" data-theme="nocturne" data-tauri-drag-region bind:this={launchTitlebar}
+  <header class="launch-titlebar" data-theme="nocturne" bind:this={launchTitlebar}
     onmousedown={(event) => handleWindowDragMouseDown(event, "button, [data-no-window-drag]")}>
     <WindowControlsInline variant="titlebar" />
   </header>

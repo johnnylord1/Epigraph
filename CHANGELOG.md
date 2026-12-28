@@ -19,6 +19,8 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
+- On Home and in the Library, the title beside the large cover starts level with the top of the cover instead of sitting at its foot.
+- Double-clicking the title bar maximizes the window again; it used to go back to its size at once. A press on the bar also asks Windows to move the window only once.
 - The Library now keeps its top breathing room above the scroll edge when you scroll down, so covers are no longer clipped right against the Comics / Books header.
 - Interactive controls across the Desktop app (cards, buttons, tabs, menus, switches, sliders and selectors) now show the pointer cursor on hover, while disabled items keep the default cursor.
 - The app answers clicks right away on fast monitors. The starry background redrew at the full refresh rate on every page and kept the graphics card busy; it now uses a small share of that, and the stars rest when the window is minimized or has not been used for 45 seconds. The first run also moves between steps faster, and buttons react when pressed. First-run buttons no longer widen when pressed, and their light fades in and out. Its screens no longer freeze for a moment the first time each one opens on a new computer. Finishing it opens the app without a pause, and the first theme change no longer holds the screen. A theme card now reacts as soon as you press it. Buttons keep their full clickable area while pressed. Icons, switch knobs and previews respond to mouse and keyboard presses without moving the labels. Repeated taps no longer make controls progressively darker. Showing the pairing QR code no longer stalls the window either.

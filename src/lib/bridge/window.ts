@@ -73,6 +73,8 @@ export function getCurrentWebviewWindow(): TauriWebviewWindow {
  * over the visible page's buttons: the OS took those clicks and nothing in the page responded.
  *
  * Same contract as Tauri's own drag script: a first click drags, a double click toggles maximize.
+ * Never also set `data-tauri-drag-region` on that bar: Tauri's script then answers the same press, so
+ * a double click maximizes and restores at once and a drag starts twice.
  * Returns whether the press was taken by the window.
  */
 export function handleWindowDragMouseDown(event: MouseEvent, interactiveSelector: string): boolean {

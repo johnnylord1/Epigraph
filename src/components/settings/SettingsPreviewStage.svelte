@@ -545,7 +545,7 @@
 
   .ep-spv__home {
     display: flex;
-    align-items: flex-end;
+    align-items: flex-start;
     gap: 14px;
   }
 

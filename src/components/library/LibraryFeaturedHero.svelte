@@ -123,7 +123,7 @@
   .feature {
     position: relative;
     display: flex;
-    align-items: flex-end;
+    align-items: flex-start;
     gap: 32px;
     min-width: 0;
     padding: 0 var(--library-shell-padding-x, 40px) 0;
@@ -164,7 +164,6 @@
     z-index: 1;
     min-width: 0;
     flex: 1 1 auto;
-    padding-bottom: 4px;
   }
 
   .feature-info h1 {
@@ -245,9 +244,7 @@
     display: flex;
     flex: 0 0 clamp(240px, 24cqw, 320px);
     flex-direction: column;
-    align-self: flex-end;
     min-width: 0;
-    padding-bottom: 0;
   }
 
   .also-heading {

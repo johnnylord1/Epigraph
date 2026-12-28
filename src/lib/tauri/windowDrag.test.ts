@@ -56,4 +56,11 @@ describe("handleWindowDragMouseDown", () => {
     expect(appWindow.startDragging).not.toHaveBeenCalled();
     expect(appWindow.toggleMaximize).not.toHaveBeenCalled();
   });
+
+  // Tauri's own script answers a press on the attribute too, so a bar with both maximizes and restores on one double click.
+  it("is never paired with Tauri's drag attribute", () => {
+    const components = import.meta.glob("../../components/**/*.svelte", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+    expect(Object.keys(components).length).toBeGreaterThan(50);
+    expect(Object.keys(components).filter((path) => components[path].includes("data-tauri-drag-region"))).toEqual([]);
+  });
 });

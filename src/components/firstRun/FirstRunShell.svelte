@@ -119,7 +119,6 @@
     <header
       class="first-run-titlebar"
       aria-label="Epigraph"
-      data-tauri-drag-region
       onmousedown={(event) => handleWindowDragMouseDown(event, "button, [data-no-window-drag]")}
     >
       <div class="first-run-identity" aria-hidden={welcome}>

@@ -276,7 +276,6 @@
   class="ep-tb"
   class:is-rail={rail}
   class:is-full={fullScreen}
-  data-tauri-drag-region
   onmousedown={handleMouseDown}
   bind:this={headerEl}
 >
