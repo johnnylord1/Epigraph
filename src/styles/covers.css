@@ -1,0 +1,21 @@
+/* A cover on its way breathes softly, so an empty frame never looks finished. It starts after a
+   moment, since most covers are already on this computer, and rests by itself if none ever comes. */
+:where(.ep-cover, .n-library-card__cover, .searchRankCover, .downloads-work__cover, .mgd-ent-cover, .mgd-card-cover, .search-palette__preview-cover, .cover-wall) img:not([data-loaded]) {
+  background: var(--ep-track);
+  animation: ep-cover-wait 1.6s ease-in-out 400ms 20 alternate backwards;
+}
+
+/* The frame behind it stays; the browser's broken-image icon does not show. */
+:where(.ep-cover, .n-library-card__cover, .searchRankCover, .downloads-work__cover, .mgd-ent-cover, .mgd-card-cover, .search-palette__preview-cover, .cover-wall) img[data-loaded="failed"] {
+  visibility: hidden;
+}
+
+@keyframes ep-cover-wait {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+html[data-epigraph-reduced-motion="true"] img:not([data-loaded]) { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-epigraph-reduced-motion="false"]) img:not([data-loaded]) { animation: none; }
+}

@@ -622,7 +622,8 @@
               {@const sy = [-420, -460, 420, -620, 380, 260, -120][idx] ?? 0}
               {@const sr = (idx % 2 ? 1 : -1) * (30 + idx * 14)}
               <span class="complete-fan-card" class:fr-toned-cover={card.hue !== null} style:--cover-hue={card.hue} style={`--offset:${idx - 3};--k:${idx};--sx:${sx}px;--sy:${sy}px;--sr:${sr}deg`}>
-                <img src={card.src} alt="" loading="eager" decoding="async" />
+                <!-- A picked cover the server cannot give yet leaves the fan, and the bundled one stands there again. -->
+                <img src={card.src} alt="" loading="eager" decoding="async" onerror={() => { selectedCovers = selectedCovers.filter((cover) => cover.src !== card.src); }} />
               </span>
             {/each}
           </div>
@@ -686,7 +687,7 @@
   .first-run-page[data-page="discover"] { padding-top: 3cqh; }
   .first-run-page:is([data-page="theme"], [data-page="entry"]) { padding-top: 4cqh; }
   .first-run-page:is([data-page="theme"], [data-page="entry"]) .first-run-page-inner :global(h1) { margin-top: 8px; }
-  .first-run-page:is([data-page="discover"], [data-page="sources"]) .first-run-page-inner { height: 100%; }
+  .first-run-page:is([data-page="discover"], [data-page="sources"], [data-page="backup"]) .first-run-page-inner { height: 100%; }
 
   @container (width < 1180px) or (height < 800px) {
     .first-run-page[data-page="complete"] { padding-bottom: 64px; }
@@ -866,10 +867,6 @@
     padding: 0;
     field-sizing: content;
     cursor: pointer;
-  }
-  .welcome-lang select option {
-    background: var(--ep-bg-overlay);
-    color: var(--ep-ink-1);
   }
   .welcome-version {
     font-size: 12px;

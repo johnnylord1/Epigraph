@@ -27,6 +27,20 @@ function selectedCandidateForCluster(
   return null;
 }
 
+/** The analysis with the replacements found since, for the sources it did not search. */
+export function withSuggestions(analysis: ReconciliationAnalysis, found: readonly ReconciliationClusterResult[]): ReconciliationAnalysis {
+  const byId = new Map(found.filter((cluster) => !cluster.notSearched).map((cluster) => [cluster.orphanSourceId, cluster]));
+  if (!byId.size) return analysis;
+  const searched = [...analysis.autoReconciled, ...analysis.needsReview, ...analysis.unresolved]
+    .map((cluster) => cluster.notSearched ? byId.get(cluster.orphanSourceId) ?? cluster : cluster);
+  return {
+    ...analysis,
+    autoReconciled: searched.filter((cluster) => cluster.status === "auto_reconciled"),
+    needsReview: searched.filter((cluster) => cluster.status === "needs_review"),
+    unresolved: searched.filter((cluster) => cluster.status === "unresolved"),
+  };
+}
+
 function clusterKind(cluster: ReconciliationClusterResult): RestoreReadinessItem["clusterKind"] {
   switch (cluster.status) {
     case "exact_resolved":

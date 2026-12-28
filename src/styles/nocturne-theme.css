@@ -1053,7 +1053,6 @@
   --component-browse-catalogtaglist-max-height:  clamp(122px, 21vh, 190px);
   --component-browse-catalogtaglist-padding:  0 clamp(3px, 0.3vw, 5px) 0 0;
   --component-browse-catalogtaglist-gap-2:  8px;
-  --component-browse-catalogtaglist-scrollbar-color:  color-mix(in srgb, var(--accent-bright) 18%, transparent) transparent;
   --component-browse-catalogtaglist-width:  5px;
   --component-browse-catalogtaglist-border-radius:  999px;
   --component-browse-catalogtaglist-background:  color-mix(in srgb, var(--accent-bright) 18%, transparent);
@@ -1236,7 +1235,6 @@
   --component-sources-field-fg: color-mix(in srgb, var(--color-sources-text-bright-source) 86%, transparent);
   --component-sources-field-error-border: color-mix(in srgb, var(--color-sources-field-error-source) 45%, transparent);
   --component-sources-error-fg: color-mix(in srgb, var(--color-sources-danger-source) 72%, transparent);
-  --component-sources-scrollbar-thumb: color-mix(in srgb, var(--accent-bright) 18%, transparent);
   --component-sources-repo-row-radius: 11px;
   --component-sources-repo-row-bg: transparent;
   --component-sources-repo-row-border: transparent;
@@ -1663,8 +1661,6 @@
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: geometricPrecision;
-  scrollbar-width: thin;
-  scrollbar-color: var(--component-popover-scrollbar-color) transparent;
 }
 
 .n-popover-surface::-webkit-scrollbar {

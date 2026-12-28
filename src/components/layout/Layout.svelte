@@ -166,6 +166,11 @@
   let firstRunLaunchCheck = $state(firstRunPendingAtLaunch && !readFirstRunReopenedByUser());
   // Setup plays its entrance once, so it also waits for the launch screen to start leaving.
   const firstRunHeld = $derived(firstRunLaunchCheck || firstRunLaunch.covered);
+  // A slow server keeps the check open for seconds: the launch screen stays instead of an empty window.
+  $effect(() => {
+    firstRunLaunch.checking = firstRunPending && firstRunLaunchCheck;
+    return () => { firstRunLaunch.checking = false; };
+  });
   // The check could not reach the server: setup opens with a way to skip it, and the check goes
   // on in the background until the server answers. The notice joins only if that takes long.
   let firstRunServerUnavailable = $state(false);

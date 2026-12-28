@@ -190,12 +190,12 @@ describe("novel reader progress lifecycle", () => {
     try {
       render(NovelReader);
       const select = await openFontMenu();
-      const option = getComputedStyle(select.options[0]);
+      const list = getComputedStyle(select, "::picker(select)");
       const swatch = document.createElement("span");
-      swatch.style.backgroundColor = "var(--color-reader-panel-source)";
+      swatch.style.backgroundColor = "var(--ep-bg-overlay)";
       select.before(swatch);
-      expect(option.backgroundColor).toBe(getComputedStyle(swatch).backgroundColor);
-      expect(option.color).toBe(getComputedStyle(select).color);
+      expect(list.backgroundColor).toBe(getComputedStyle(swatch).backgroundColor);
+      expect(list.appearance).toBe("base-select");
     } finally {
       if (previousTheme === undefined) delete root.dataset.theme;
       else root.dataset.theme = previousTheme;

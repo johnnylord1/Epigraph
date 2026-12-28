@@ -19,6 +19,13 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
+- Every list that opens from a field (language, repository type, replacement source, extension settings, reader fonts and more) now looks like the rest of Epigraph, in dark and light themes, instead of the white Windows list. The search palette and other long lists lost the Windows scrollbar with arrows too.
+- Restoring a backup says what it is doing from the start: the file being read, then each source by name with the real percentage. The bar moves while a step has no percentage yet, instead of standing at 0%.
+- Restoring a backup is much faster. In Settings, the backup can be restored a few seconds after it is chosen; replacements for sources that are gone are looked up meanwhile and appear in the list when found.
+- Opening Epigraph again in the middle of the first run no longer shows an empty black window while its server starts. The launch screen stays until there is something to show, and its bar moves.
+- While the sources are still being prepared in the first run, the page says so, and you can already paste a repository link. In a small window, the list of extensions no longer runs under the buttons at the bottom.
+- Covers that are still loading breathe softly, and one that cannot be loaded no longer shows the broken-image icon. The large cover on Home no longer stays on the previous work for a moment.
+- Opening an online book from Browse or search shows that it is opening, and says which source did not answer when it fails.
 - On Home and in the Library, the title beside the large cover starts level with the top of the cover instead of sitting at its foot.
 - Double-clicking the title bar maximizes the window again; it used to go back to its size at once. A press on the bar also asks Windows to move the window only once.
 - The Library now keeps its top breathing room above the scroll edge when you scroll down, so covers are no longer clipped right against the Comics / Books header.

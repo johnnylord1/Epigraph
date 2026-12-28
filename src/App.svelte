@@ -553,8 +553,9 @@
   let serverProbeOk = $state(false);
   let shellReady    = $state(false);
   let startupSplashVisible = $state(true);
-  // Setup is next and what it draws first would freeze it, so the launch screen stays until that is drawn.
-  const drawingFirstRun = $derived(firstRunOpen && !firstRunLaunch.drawn);
+  // Setup is next and what it draws first would freeze it, so the launch screen stays until that is drawn
+  // and until the app knows whether setup is needed at all.
+  const drawingFirstRun = $derived(firstRunOpen && (!firstRunLaunch.drawn || firstRunLaunch.checking));
   firstRunLaunch.covered = untrack(() => firstRunOpen);
   $effect(() => { if (!startupSplashVisible) firstRunLaunch.covered = false; });
   let startupLandingApplied = $state(false);
@@ -4072,9 +4073,14 @@
   let startupSplashFallback: ReturnType<typeof setTimeout> | null = null;
   function releaseStartupSplash() {
     if (lockEnabled || startupSplashFallback) return;
-    startupSplashFallback = setTimeout(() => {
+    const release = () => {
       startupSplashFallback = null;
       if (shellReady && !failed && !notConfigured) startupSplashVisible = false;
+    };
+    startupSplashFallback = setTimeout(() => {
+      // The check for existing data gives up by itself after 15 s; leaving before it shows an empty window.
+      if (firstRunOpen && firstRunLaunch.checking) startupSplashFallback = setTimeout(release, 9000);
+      else release();
     }, firstRunOpen ? 9000 : 2500);
   }
 

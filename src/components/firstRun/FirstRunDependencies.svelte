@@ -6,7 +6,9 @@
   import { createProductionMangaDependencySession, type MangaDependencyPlan, type MangaRestoreChoices } from "../../lib/backup/mangaRestoreDependencies";
   import { createProductionNovelDependencySession, type NovelDependencyPlan } from "../../lib/backup/restoreDependencies";
   import type { BackupWorkflowFile } from "../../lib/backup/backupWorkflow";
+  import type { RestoreInstallProgress } from "../../lib/backup/restoreStageProgress";
   import { fetchRepoEntries } from "../../lib/extensionSourceMap";
+  import type { ReconciliationCandidate } from "../../lib/reconciliation/types";
   import { extensionStoreBaseUrl, extensionStoreKey } from "../../lib/manga/runtime/storeUrl";
   import { parseNovelCatalogEntries } from "../../lib/novels/repositories";
   import {
@@ -25,7 +27,7 @@
   type NovelSession = Awaited<ReturnType<typeof createProductionNovelDependencySession>>;
   type NovelPlugin = NovelDependencyPlan["plugins"][number];
 
-  let { entries, heading = true, disabled = false, choices = {}, onChoices = () => {}, onCounts = () => {} }: {
+  let { entries, heading = true, disabled = false, choices = {}, onChoices = () => {}, onCounts = () => {}, onProgress = () => {}, onSuggestions = () => {} }: {
     entries: BackupWorkflowFile[];
     /** Off where the dialog's own title already says it. */
     heading?: boolean;
@@ -34,6 +36,10 @@
     onChoices?: (key: string, choices: MangaRestoreChoices) => void;
     /** What this list shows, so the review totals count the same rows. */
     onCounts?: (counts: { repositories: number; extensions: number }) => void;
+    /** Each repository and extension as `installAll` gets to it. */
+    onProgress?: (progress: RestoreInstallProgress) => void;
+    /** The backup's sources once replacements were looked up for the missing ones. */
+    onSuggestions?: (key: string, sources: MangaDependencyPlan["sources"]) => void;
   } = $props();
 
   let repositories = $state<Item[]>([]);
@@ -41,12 +47,13 @@
   let plugins = $state<Item[]>([]);
   let mangaPlans = $state<Record<string, MangaDependencyPlan>>({});
   let checking = $state(true);
+  let searching = $state(false);
   const mangaSessions = new Map<string, MangaSession>();
   const novelSessions = new Map<string, { session: NovelSession; plan: NovelDependencyPlan }>();
   let preparing: Promise<void> | null = null;
   let detached = false;
   onDestroy(() => { detached = true; });
-  onMount(() => { void prepare().then(describe).catch(() => {}); });
+  onMount(() => { void prepare().then(() => { void suggest(); return describe(); }).catch(() => {}); });
 
   const total = $derived(repositories.length + extensions.length + plugins.length);
   $effect(() => {
@@ -90,6 +97,15 @@
     if (!item) return;
     item.state = state;
     item.reason = state === "failed" ? reason : undefined;
+    report();
+  }
+  function report() {
+    const items = [...repositories, ...extensions, ...plugins];
+    onProgress({
+      done: items.filter(item => item.state === "done" || item.state === "failed").length,
+      total: items.length,
+      current: items.find(item => item.state === "working")?.name ?? null,
+    });
   }
   function rename(list: Item[], key: string, name: string) {
     const item = list.find(entry => entry.key === key);
@@ -136,6 +152,27 @@
     return preparing;
   }
 
+  // Replacements are only offers, and finding them asks every installed source: the list never waits for it.
+  async function suggest() {
+    const pending = [...mangaSessions].filter(([key]) => mangaPlans[key].sources.some(source => source.notSearched));
+    if (!pending.length) return;
+    searching = true;
+    for (const [key, session] of pending) {
+      try {
+        const { sources } = await session.suggest();
+        if (detached) return;
+        mangaPlans[key] = { ...mangaPlans[key], sources: withFound(mangaPlans[key].sources, sources) };
+        onSuggestions(key, sources);
+      } catch (error) { console.warn("[first-run] replacements unavailable", error); }
+    }
+    searching = false;
+  }
+  /** A plan's sources, with the replacements another look found for those this one did not search. */
+  function withFound(sources: MangaDependencyPlan["sources"], found: MangaDependencyPlan["sources"]) {
+    const byId = new Map(found.map(source => [source.orphanSourceId, source]));
+    return sources.map(source => source.candidates.length ? source : byId.get(source.orphanSourceId) ?? source);
+  }
+
   // Names and icons of what comes from repositories that are not added yet, read from their public catalogs.
   async function describe() {
     const backupSources = new Set(Object.values(mangaPlans).flatMap(plan => plan.sources.map(source => source.orphanSourceId)));
@@ -179,9 +216,8 @@
     let plan = mangaPlans[key];
     const missing = missingRepositories(plan);
     if (missing.length) {
-      missing.forEach(url => mark(repositories, extensionStoreKey(url), "working"));
       try {
-        const added = await session.addRepositories(missing);
+        const added = await session.addRepositories(missing, (url, state) => mark(repositories, extensionStoreKey(url), state, "firstRun.backup.repositoryUnavailable"));
         plan = added.plan;
         missing.forEach(url => mark(repositories, extensionStoreKey(url), added.failed.includes(url) ? "failed" : "done", "firstRun.backup.repositoryUnavailable"));
       } catch (error) {
@@ -200,15 +236,17 @@
     }
     for (const extension of installable) {
       upsert(extensions, { key: extension.packageName, name: extensionName(extension.name ?? extension.packageName), detail: languageLabel(extension.language), icons: icons(extension.iconUrl) });
-      mark(extensions, extension.packageName, "working");
     }
+    report();
     if (installable.length) {
       const approvals = installable.map(extension => ({ packageName: extension.packageName, storeId: extension.storeId! }));
       try {
-        plan = await session.installMany(approvals);
+        plan = await session.installMany(approvals, (packageName, state) => mark(extensions, packageName, state));
       } catch {
         // One broken extension must not hold back the others.
         for (const approval of approvals) {
+          if (extensions.some(item => item.key === approval.packageName && item.state === "done")) continue;
+          mark(extensions, approval.packageName, "working");
           try { plan = await session.install(approval); } catch (error) { console.warn("[first-run] extension not installed", approval.packageName, error); }
         }
       }
@@ -217,7 +255,8 @@
         mark(extensions, extension.packageName, now?.isInstalled ? "done" : "failed", "firstRun.backup.installFailed");
       }
     }
-    mangaPlans[key] = plan;
+    // Installing does not search for replacements again: keep the ones already found.
+    mangaPlans[key] = { ...plan, sources: withFound(plan.sources, mangaPlans[key].sources) };
   }
 
   async function installNovels(session: NovelSession, plan: NovelDependencyPlan) {
@@ -244,6 +283,7 @@
   /** Installs every listed dependency. Failures are shown on their rows and never stop the restore. */
   export async function installAll() {
     await prepare();
+    report();
     for (const [key, session] of mangaSessions) {
       if (detached) return;
       await installManga(session, key);
@@ -273,6 +313,16 @@
     if (kind === "repository") item.icons = [];
     else applyServiceIconFallback(event, "extension");
   }
+  // Some backups name a source only by its number; its works tell the user which one it is.
+  function sourceLabel(source: MangaDependencyPlan["sources"][number]) {
+    if (source.sourceName !== source.orphanSourceId || !source.sampleManga?.length) return source.sourceName;
+    return source.sampleManga.map(manga => manga.title).join(", ");
+  }
+  // The number only helps between two sources with the same name.
+  function candidateLabel(source: MangaDependencyPlan["sources"][number], candidate: ReconciliationCandidate) {
+    const sameName = source.candidates.filter(other => other.displayName === candidate.displayName).length > 1;
+    return sameName ? `${candidate.displayName} (${candidate.sourceId})` : candidate.displayName;
+  }
   function choiceValue(key: string, sourceId: string) {
     const choice = choices[key]?.[sourceId];
     return choice?.mode === "map" ? `map:${choice.sourceId}` : choice?.mode ?? "preserve";
@@ -285,7 +335,7 @@
       <p class="dep-label"><span>{label.charAt(0).toLocaleUpperCase()}{label.slice(1)}</span><b>{items.length}</b></p>
       <ul class="dep-grid">
         {#each items as item (item.key)}
-          <li class="dep-item" class:is-working={item.state === "working"} class:is-failed={item.state === "failed"} title={item.state === "failed" ? `${$_("firstRun.backup.notInstalled")}: ${$_(item.reason ?? "firstRun.backup.installFailed")}` : item.name}>
+          <li class="dep-item" class:is-failed={item.state === "failed"} title={item.state === "failed" ? `${$_("firstRun.backup.notInstalled")}: ${$_(item.reason ?? "firstRun.backup.installFailed")}` : item.name}>
             {#if kind === "repository" && !item.icons.length}
               <span class="dep-icon dep-icon--glyph"><GitBranch size={16} /></span>
             {:else}
@@ -293,7 +343,8 @@
                 onerror={event => nextIcon(event, item, kind)} />
             {/if}
             <span class="dep-copy"><strong>{item.name}</strong>{#if item.state === "failed"}<small class="dep-reason">{$_(item.reason ?? "firstRun.backup.installFailed")}</small>{:else if item.detail}<small>{item.detail}</small>{/if}</span>
-            {#if item.state === "done"}<CheckCircle class="dep-state dep-state--done" size={16} weight="fill" />
+            {#if item.state === "working"}<span class="dep-spinner" aria-hidden="true"></span>
+            {:else if item.state === "done"}<CheckCircle class="dep-state dep-state--done" size={16} weight="fill" />
             {:else if item.state === "failed"}<WarningCircle class="dep-state dep-state--failed" size={16} weight="fill" />{/if}
           </li>
         {/each}
@@ -319,15 +370,17 @@
       <p class="dep-label"><span>{$_("restoreDeps.replacements")}</span><b>{choosable.length}</b></p>
       {#each choosable as { key, source } (`${key}:${source.orphanSourceId}`)}
         <label class="dep-choice">
-          <strong>{source.sourceName}</strong>
+          <strong title={source.orphanSourceId}>{sourceLabel(source)}</strong>
           <select {disabled} value={choiceValue(key, source.orphanSourceId)} onchange={event => choose(key, source.orphanSourceId, event.currentTarget.value)}>
             <option value="preserve">{$_("restoreDeps.preserve")}</option>
             <option value="skip">{$_("ui_exclude")}</option>
-            {#each source.candidates as candidate}<option value={`map:${candidate.sourceId}`}>{candidate.displayName} ({candidate.sourceId})</option>{/each}
+            {#each source.candidates as candidate (candidate.sourceId)}<option value={`map:${candidate.sourceId}`}>{candidateLabel(source, candidate)}</option>{/each}
           </select>
         </label>
       {/each}
     </div>
+  {:else if searching}
+    <p class="dep-note dep-searching" role="status"><span class="dep-spinner" aria-hidden="true"></span>{$_("restoreDeps.searchingReplacements")}</p>
   {/if}
 </section>
 
@@ -335,12 +388,13 @@
   .first-run-dependencies { display: grid; gap: 14px; margin-top: 22px; }
   .dep-heading { margin: 0; color: var(--ep-ink-2); font-size: 13px; font-weight: 500; }
   .dep-note { margin: 0; color: var(--ep-ink-3); font-size: 13px; }
+  .dep-searching { display: flex; align-items: center; gap: 10px; }
   .dep-group { display: grid; gap: 8px; }
   .dep-label { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; line-height: 18px; }
   .dep-label b { color: var(--ep-ink-2); font-weight: 500; font-variant-numeric: tabular-nums; }
-  .dep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 16px; max-height: 196px; margin: 0; padding: 0; overflow-y: auto; list-style: none; scrollbar-width: thin; }
+  .dep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 16px; margin: 0; padding: 0; list-style: none; }
   .dep-item { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 0; transition: background .3s, opacity .3s; }
-  .dep-item.is-working { animation: dep-pulse 1.2s ease-in-out infinite; }
+  .dep-spinner { flex: none; width: 14px; height: 14px; border: 2px solid var(--ep-track); border-top-color: var(--ep-accent); border-radius: 50%; animation: dep-spin 900ms linear infinite; }
   .dep-item.is-failed { opacity: .6; }
   .dep-icon { flex: none; width: 30px; height: 30px; border-radius: 8px; object-fit: cover; background: var(--ep-pressed); }
   .dep-icon--glyph { display: grid; place-items: center; color: var(--ep-accent); }
@@ -355,6 +409,6 @@
   .dep-choice { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 4px 0; font-size: 13px; }
   .dep-choice strong { flex: 1; min-width: 0; overflow: hidden; color: var(--ep-ink-1); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
   .dep-choice select { flex-shrink: 0; max-width: 50%; height: 30px; padding: 0 10px; border: 0; border-radius: var(--ep-radius-md); color: var(--ep-ink-1); background: var(--ep-hover); font: inherit; }
-  @keyframes dep-pulse { 50% { opacity: .55; } }
-  @media (prefers-reduced-motion: reduce) { .dep-item.is-working { animation: none; } }
+  @keyframes dep-spin { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { .dep-spinner { animation-duration: 2.4s; } }
 </style>

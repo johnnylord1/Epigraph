@@ -11,6 +11,7 @@
   } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { operationError, restoreNote } from "../../lib/i18n/operationPresentation";
+  import { restoredWorkCount, restoreStageProgress, type RestoreInstallProgress } from "../../lib/backup/restoreStageProgress";
   import { arrive, countUp } from "../../lib/motion/firstRunMotion";
   import { setupCovers } from "./setupCovers";
   import FirstRunTitle from "./FirstRunTitle.svelte";
@@ -77,12 +78,30 @@
     }
     return [...counts].map(([note, count]) => ({ note, count }));
   });
+  // A chosen file only gets its row once it was identified, and a large one takes a moment.
+  let opening = $derived(working && !files.some((file) => file.status === "inspecting"));
   let readyFiles = $derived(files.filter((file) => file.status === "ready"));
-  let restoreProgress = $derived(
+  let installs = $state.raw<RestoreInstallProgress | null>(null);
+  let restoredFraction = $derived(
     readyFiles.length === 0
       ? 0
       : readyFiles.reduce((sum, file) => sum + file.restoreProgress, 0) / readyFiles.length,
   );
+  let restoreProgress = $derived(restoreStageProgress(installs, restoredFraction));
+  // What is happening right now, so a slow step still shows it is moving.
+  let progressDetail = $derived.by(() => {
+    if (installingDependencies) {
+      if (!installs?.current) return $_("firstRun.backup.preparing");
+      return $_("firstRun.backup.installingItem", { name: installs.current, current: Math.min(installs.done + 1, installs.total), total: installs.total });
+    }
+    if (restoredFraction <= 0) return $_("firstRun.backup.preparing");
+    // Only a comics backup reports work by work; the others move one part at a time.
+    if (!readyFiles.every((file) => file.kind === "manga")) return "";
+    const done = readyFiles.reduce((sum, file) => sum + restoredWorkCount(file.restoreProgress, file.workCount), 0);
+    return done < summary.workCount
+      ? $_("firstRun.backup.restoredCount", { current: done, total: summary.workCount })
+      : $_("firstRun.backup.finishing");
+  });
 
   async function addFiles(selected: readonly File[]) {
     if (selected.length === 0) return;
@@ -140,10 +159,11 @@
       };
       restoreWarnings = Object.values(workflow.warnings?.() ?? {}).flat();
       if (restoreWarnings.length === 0) onRestored(completedResult);
-      else revealRestoreNotes();
+      else revealAtEnd(() => restoreNotes);
     } catch (error) {
       files = [...files];
       restoreError = error;
+      revealAtEnd(() => restoreProblem);
     } finally {
       installingDependencies = false;
       working = false;
@@ -152,11 +172,13 @@
 
   let restoreNotes = $state<HTMLElement | null>(null);
 
-  /* The notes sit under the review, below the fold on a short window; the heading already says the
-     import is done, and the notes come into view above the footer. */
-  async function revealRestoreNotes() {
+  let restoreProblem = $state<HTMLElement | null>(null);
+
+  /* The notes and the error sit under the review, below the fold on a short window; they come into
+     view above the footer. */
+  async function revealAtEnd(target: () => HTMLElement | null) {
     await tick();
-    restoreNotes?.scrollIntoView?.({ block: "end", behavior: "smooth" });
+    target()?.scrollIntoView?.({ block: "end", behavior: "smooth" });
   }
 
   function kindLabel(file: BackupWorkflowFile): string {
@@ -208,14 +230,15 @@
 {#snippet backupFiles(editable: boolean)}
       <div class="backup-list" aria-live="polite">
         {#each files as file (file.key)}
-          <div class="fr-row backup-row" class:is-invalid={file.status === "invalid"} in:arrive>
+          <div class="fr-row backup-row" class:is-invalid={file.status === "invalid"} class:is-reading={file.status === "inspecting"} in:arrive>
             <span class="backup-format" aria-hidden="true">{#if file.status === "invalid"}<WarningCircle size={15} />{:else}{backupFormat(file.name).tag}{/if}</span>
             <span class="fr-row-copy">
               <strong>{file.name}</strong>
-              <small>{#if file.status === "inspecting"}<span class="inspecting" aria-label={$_("firstRun.backup.inspecting")}></span>{:else}{fileSummary(file)}{/if}</small>
+              <small>{fileSummary(file)}</small>
               {#if file.error}<small class="file-error" role="alert">{operationError(file.cause ?? file.error, "outcomes.invalidBackup", $_)}</small>{/if}
             </span>
-            {#if file.status === "ready"}<span class="backup-read" in:arrive><Check size={14} weight="bold" />{$_("firstRun.backup.read")}</span>{/if}
+            {#if file.status === "inspecting"}<span class="backup-read"><span class="fr-spinner" aria-hidden="true"></span>{$_("firstRun.backup.inspecting")}</span>
+            {:else if file.status === "ready"}<span class="backup-read" in:arrive><Check size={14} weight="bold" />{$_("firstRun.backup.read")}</span>{/if}
             {#if editable}<button class="fr-link fr-link--quiet backup-remove" type="button" aria-label={$_("firstRun.backup.remove", { name: file.name })} disabled={working} onclick={() => removeFile(file.key)}><X size={15} /></button>{/if}
           </div>
         {/each}
@@ -261,7 +284,7 @@
       <div class="backup-files" data-enter>
         <div class="fr-section-label">{$_("firstRun.backup.backupsLabel")}</div>
         {@render backupFiles(true)}
-        <button class="fr-link backup-add" type="button" disabled={working} onclick={chooseFiles}><Plus size={14} />{files.length ? $_("firstRun.backup.addAnother") : $_("firstRun.backup.add")}</button>
+        <button class="fr-link backup-add" type="button" disabled={working} onclick={chooseFiles}>{#if opening}<span class="fr-spinner" aria-hidden="true"></span>{$_("firstRun.backup.inspecting")}{:else}<Plus size={14} />{files.length ? $_("firstRun.backup.addAnother") : $_("firstRun.backup.add")}{/if}</button>
         <input bind:this={fileInput} class="native-file-input" type="file" multiple accept=".epigraphbk,.aethonbk,.tachibk,.proto,.gz,.zip" onchange={onInputChange} />
       </div>
     </div>
@@ -282,7 +305,7 @@
   <div class="review" in:arrive>
   {#if completedResult}
     <FirstRunTitle text={$_("firstRun.backup.doneTitle")} />
-    <p class="fr-lede">{$_("firstRun.backup.doneLede")}</p>
+    {#if restoreWarnings.length > 0}<p class="fr-lede">{$_("firstRun.backup.doneLede")}</p>{/if}
   {:else}
     <FirstRunTitle text={$_("firstRun.backup.reviewTitle")} />
     <p class="fr-lede">{$_("firstRun.backup.reviewLede")}</p>
@@ -307,23 +330,16 @@
     <FirstRunDependencies bind:this={dependencies} entries={readyFiles} choices={mangaChoices}
       disabled={working || completedResult !== null}
       onCounts={(counts) => { dependencyCounts = counts; }}
+      onProgress={(progress) => { installs = progress; }}
       onChoices={(key, choices) => {
         if (!workflow.setMangaChoices) throw Error("RESTORE_CHOICES_UNAVAILABLE");
         workflow.setMangaChoices(choices, key); mangaChoices[key] = choices;
       }} />
   {/if}
 
-  {#if working || restoreProgress > 0}
-    <div class="restore-progress" in:arrive>
-      <div class="progress-copy"><span>{installingDependencies ? $_("firstRun.backup.installingDependencies") : restoreProgress >= 1 ? $_("firstRun.backup.restoreComplete") : $_("firstRun.backup.restoring")}</span><strong>{Math.round(restoreProgress * 100)}%</strong></div>
-      <div class="progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(restoreProgress * 100)} aria-label={$_("firstRun.backup.restoreProgress")}>
-        <i class:is-done={restoreProgress >= 1} style:width={`${Math.round(restoreProgress * 100)}%`}></i>
-      </div>
-    </div>
-  {/if}
-  {#if restoreError}<div class="fr-error restore-error" role="alert"><WarningCircle size={18} /><span>{operationError(restoreError, "firstRun.backup.restoreError", $_)}</span></div>{/if}
+  {#if restoreError}<div class="fr-error restore-error" role="alert" bind:this={restoreProblem}><WarningCircle size={18} /><span>{operationError(restoreError, "firstRun.backup.restoreError", $_)}</span></div>{/if}
   {#if restoreWarnings.length > 0}
-    <div class="restore-progress restore-notes" role="status" bind:this={restoreNotes}><ul>{#each warningNotes as { note, count } (note)}<li>{note}{#if count > 1} <b class="note-count">({count})</b>{/if}</li>{/each}</ul></div>
+    <div class="restore-notes" role="status" bind:this={restoreNotes}><ul>{#each warningNotes as { note, count } (note)}<li>{note}{#if count > 1} <b class="note-count">({count})</b>{/if}</li>{/each}</ul></div>
   {/if}
 
   </div>
@@ -331,7 +347,18 @@
   </div>
 
   <div class="fr-footer">
-    <button class="fr-btn" type="button" disabled={working || completedResult !== null} onclick={() => view = "select"}><CaretLeft class="fr-arrow-back" size={16} /> {$_("firstRun.backup.back")}</button>
+    {#if working || completedResult}
+      <!-- In the footer, so it stays in sight however long the list above it is. -->
+      <div class="restore-progress" in:arrive>
+        <div class="progress-copy"><span>{installingDependencies ? $_("firstRun.backup.installingDependencies") : restoreProgress >= 1 ? $_("firstRun.backup.restoreComplete") : $_("firstRun.backup.restoring")}</span><strong>{Math.round(restoreProgress * 100)}%</strong></div>
+        <div class="progress-track" class:is-working={working} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(restoreProgress * 100)} aria-label={$_("firstRun.backup.restoreProgress")}>
+          <i style:width={`${Math.round(restoreProgress * 100)}%`}></i>
+        </div>
+        {#if working}<p class="progress-detail" role="status">{progressDetail}</p>{/if}
+      </div>
+    {:else}
+      <button class="fr-btn" type="button" onclick={() => view = "select"}><CaretLeft class="fr-arrow-back" size={16} /> {$_("firstRun.backup.back")}</button>
+    {/if}
     <span class="fr-spacer"></span>
     {#if working}
       <button class="fr-btn" type="button" disabled={cancellationRequested} onclick={cancelRestore}>{$_("ui_cancel")}</button>
@@ -339,7 +366,7 @@
     {#if completedResult && restoreWarnings.length > 0}
       <button class="fr-btn fr-btn--primary" type="button" onclick={() => { if (completedResult) onRestored(completedResult); }}>{$_("firstRun.sources.continue")}</button>
     {:else}
-      <button class="fr-btn fr-btn--primary" type="button" disabled={working || readyFiles.length === 0} onclick={restoreAll}>{$_("firstRun.backup.restoreAll")}</button>
+      <button class="fr-btn fr-btn--primary" type="button" disabled={working || completedResult !== null || readyFiles.length === 0} onclick={restoreAll}>{$_("firstRun.backup.restoreAll")}</button>
     {/if}
   </div>
 {/if}
@@ -350,6 +377,7 @@
     min-height: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     align-items: center;
     gap: 4cqw;
   }
@@ -432,6 +460,8 @@
     animation: backup-read 1.1s 0.35s ease-in-out both;
     pointer-events: none;
   }
+  /* The light keeps crossing the row for as long as the file is being read. */
+  .backup-row.is-reading::after { animation-delay: 0s; animation-iteration-count: infinite; }
   @keyframes backup-scan { from { top: -30%; } to { top: 100%; } }
   @keyframes backup-read { to { left: 100%; } }
   @keyframes backup-fly {
@@ -452,30 +482,34 @@
   .backup-add { gap: 8px; margin-top: 8px; color: var(--ep-ink-2); }
   .backup-add > :global(svg) { width: 14px; height: 14px; }
   .backup-list { display: grid; }
+  /* The column scrolls by itself and fades out before the footer, which has no background to hide it. */
+  .backup-col-main, .review { box-sizing: border-box; max-height: 100%; margin-inline: -6px; padding: 0 6px 24px; overflow-y: auto; mask-image: linear-gradient(black calc(100% - 24px), transparent); }
   @container (width < 1180px) {
     .backup-split { grid-template-columns: 1fr; }
     .backup-art { display: none; }
     .backup-col-main, .review { width: 100%; max-width: 580px; margin-inline: auto; }
   }
-  .inspecting { display: inline-block; width: 110px; height: 10px; border-radius: 5px; vertical-align: middle; background: linear-gradient(90deg, var(--ep-pressed) 25%, color-mix(in srgb, var(--ep-ink-1) 14%, transparent) 50%, var(--ep-pressed) 75%); background-size: 300% 100%; animation: fr-shimmer 1.2s linear infinite; }
   .file-error { color: var(--ep-danger) !important; }
   .review { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .review > :global(*) { flex-shrink: 0; }
   /* Plain figures on the page, no tiles (DESIGN.md: no stacked boxes). */
   .summary-strip { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 16px 32px; margin-top: 8px; }
   .summary-strip strong { display: block; color: var(--ep-ink-1); font-size: 28px; font-weight: 600; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
   .summary-strip span { display: block; margin-top: 5px; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; }
   .merge-rule { margin: 14px 0 0; color: var(--ep-ink-2); font-size: 13px; line-height: 18px; }
-  .restore-progress { margin-top: 24px; }
-  .progress-copy { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; color: var(--ep-ink-1); font-size: 15px; font-weight: 500; line-height: 20px; }
+  .restore-progress { flex: 0 1 520px; min-width: 0; }
+  .progress-copy { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; color: var(--ep-ink-1); font-size: 14px; font-weight: 500; line-height: 20px; }
+  .progress-copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .progress-copy strong { color: var(--ep-ink-2); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
-  .progress-track { height: 3px; margin-top: 14px; overflow: hidden; border-radius: 2px; background: var(--ep-track); }
+  .progress-track { position: relative; height: 3px; margin-top: 6px; overflow: hidden; border-radius: 2px; background: var(--ep-track); }
   .progress-track i { position: relative; display: block; height: 100%; overflow: hidden; border-radius: inherit; background: linear-gradient(90deg, color-mix(in oklch, var(--ep-accent) 60%, var(--ep-bg-base)), var(--ep-accent)); transition: width .5s var(--ep-ease-out); }
-  .progress-track i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ep-ink-1) 40%, transparent), transparent); animation: backup-sheen 1.4s linear infinite; }
-  .progress-track i.is-done::after { animation: none; opacity: 0; }
+  /* The light crosses the whole track, so the bar shows life before its first step is done. */
+  .progress-track.is-working::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ep-ink-1) 40%, transparent), transparent); animation: backup-sheen 1.4s linear infinite; }
+  .progress-detail { min-height: 18px; margin: 5px 0 0; overflow: hidden; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .restore-error { margin: 14px 0 0; }
-  /* Room for the sticky footer, so the last note is not hidden under it once scrolled into view. */
-  .restore-notes { scroll-margin-bottom: 96px; }
-  .restore-progress ul { margin: 0; padding-left: 18px; color: var(--ep-ink-2); font-size: 12.5px; }
+  .restore-notes { margin-top: 24px; }
+  .restore-notes, .restore-error { scroll-margin-bottom: 24px; }
+  .restore-notes ul { margin: 0; padding-left: 18px; color: var(--ep-ink-2); font-size: 12.5px; }
   .note-count { color: var(--ep-ink-3); font-weight: 600; font-variant-numeric: tabular-nums; }
   @keyframes backup-sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
   @container (width < 1180px) or (height < 800px) {

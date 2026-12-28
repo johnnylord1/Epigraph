@@ -259,7 +259,6 @@
     line-height: 20px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    scrollbar-width: thin;
     user-select: text;
   }
 

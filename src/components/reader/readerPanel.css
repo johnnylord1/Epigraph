@@ -308,8 +308,8 @@
   font-size: 15px;
 }
 
-/* borderless pickers: a value and a caret, a hover fill only. A native select sits over it, invisible, so the
-   system list opens and keyboard choice works. */
+/* borderless pickers: a value and a caret, a hover fill only. A native select sits over it, invisible, so its
+   list (styles/select.css) opens and keyboard choice works. */
 .rp-panel .rp-pick {
   position: relative;
   display: inline-flex;

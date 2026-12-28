@@ -58,6 +58,7 @@
     type KitsuNovel,
   } from "../../lib/recommendations/kitsuNovels";
   import { readableErrorText } from "../../lib/i18n/networkErrorText";
+  import { openingFailureText, whileOpening } from "../../lib/ui/openingNotice";
   import { classifySourceAccessError, isConfirmedAntibotChallengeMessage, isSourceChallengeMessage, sourceAccessErrorMessage } from "../../lib/sourceAccess";
   import {
     getHardcoverUserBooks,
@@ -8526,13 +8527,13 @@
     kw_abortCtrl?.abort();
     src_openingNovelPath = result.path;
     try {
-      const detail = await readInstalledNovelDetails({
+      const detail = await whileOpening(result.title, () => readInstalledNovelDetails({
         profileId: store.runtimeResolvedLocalProfileId,
         serverUrl: store.runtimeServerUrl,
       }, source.pluginId, result.path, {
         title: result.title,
         coverUrl: result.coverUrl,
-      });
+      }));
       setActiveNovelDetail({
         novel: detail,
         inLibrary: novelLibraryState ? isNovelInLibrary(novelLibraryState, createNovelLibraryId(result.sourceId, result.path)) : false,
@@ -8546,7 +8547,7 @@
         addToast({
           kind: "error",
           title: translate("novelSources_errors_openDetailTitle"),
-          body: message || translate("ui_epigraphCouldnTOpenThisNovel"),
+          body: isSourceChallengeMessage(sourceAccessErrorMessage(error)) ? message : openingFailureText(error, source.name),
         });
       }
     } finally {
@@ -10633,8 +10634,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--component-browse-catalogtaglist-gap-2);
-    scrollbar-width: thin;
-    scrollbar-color: var(--component-browse-catalogtaglist-scrollbar-color);
   }
   .catalogTagList::-webkit-scrollbar {
     width: var(--component-browse-catalogtaglist-width);

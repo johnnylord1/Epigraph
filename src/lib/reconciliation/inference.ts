@@ -204,11 +204,15 @@ function clusterCacheKey(
   return `${backupFingerprint}:${sourceInventoryFingerprint}:${cluster.orphanSourceId}`;
 }
 
+/** Suwayomi's folder on this computer: always there, and never the new home of an online source. */
+const LOCAL_SOURCE_ID = "0";
+const MAX_PARALLEL_SOURCES = 4;
+
 function candidatePool(
   inventory: SourceInventoryEntry[],
   cluster: OrphanSourceCluster,
 ): SourceInventoryEntry[] {
-  const installed = inventory.filter((entry) => entry.kind === "installed");
+  const installed = inventory.filter((entry) => entry.kind === "installed" && entry.sourceId !== LOCAL_SOURCE_ID);
   if (cluster.sourceLang) {
     const sameLang = installed.filter((entry) => entry.lang === cluster.sourceLang);
     if (sameLang.length > 0) return sameLang;
@@ -245,14 +249,18 @@ export async function inferClusterCandidate(
       break;
     }
 
-    for (const source of sources) {
-      if (Date.now() - startedAt > config.clusterTimeoutMs) break;
-      if (searchErrors >= config.maxClusterSearchErrors) break;
+    // Each source is its own site, so a few answer at once; no source is asked twice at a time.
+    const queue = [...sources];
+    const searchNext = async (): Promise<void> => {
+      const source = queue.shift();
+      if (!source) return;
+      if (Date.now() - startedAt > config.clusterTimeoutMs) return;
+      if (searchErrors >= config.maxClusterSearchErrors) return;
 
       try {
         const searchResults = await searchSource(source, manga.title, config);
         const top = searchResults[0];
-        if (!top) continue;
+        if (!top) return searchNext();
         const evidence = await fetchSearchEvidence(source, manga, top, config);
         const key = `${source.sourceId}`;
         const accumulator = accumulators.get(key) ?? {
@@ -274,7 +282,9 @@ export async function inferClusterCandidate(
       } catch {
         searchErrors += 1;
       }
-    }
+      return searchNext();
+    };
+    await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL_SOURCES, sources.length) }, searchNext));
   }
 
   if (searchErrors >= config.maxClusterSearchErrors) {

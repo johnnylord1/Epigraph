@@ -1502,7 +1502,6 @@
   }
   .chapter-list-select select:disabled { color: var(--ep-ink-3); }
   .chapter-list-select :global(svg) { position: absolute; right: 0; pointer-events: none; }
-  .chapter-list-select select option { color: var(--ep-ink-1); background: var(--ep-bg-overlay); }
   .chapter-list-select select:focus-visible, .chapter-scanlators summary:focus-visible, .chapter-scanlators button:focus-visible {
     outline: 2px solid var(--ep-accent); outline-offset: 2px;
   }

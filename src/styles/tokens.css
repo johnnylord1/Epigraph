@@ -545,7 +545,6 @@
   --component-popover-strong-fg: var(--color-popover-text-strong);
   --component-popover-meta-fg: var(--color-popover-meta);
   --component-popover-item-hover-bg: var(--color-popover-item-hover);
-  --component-popover-scrollbar-color: color-mix(in srgb, var(--accent-bright) 34%, transparent);
   --component-popover-scrollbar-thumb-bg: color-mix(in srgb, var(--accent-bright) 28%, transparent);
   --component-menu-bg: var(--color-menu);
   --component-menu-border: color-mix(in srgb, var(--border-strong) 26%, transparent);
@@ -1653,7 +1652,6 @@
   --component-browse-catalogtaglist-max-height:  clamp(122px, 21vh, 190px);
   --component-browse-catalogtaglist-padding:  0 clamp(3px, 0.3vw, 5px) 0 0;
   --component-browse-catalogtaglist-gap-2:  8px;
-  --component-browse-catalogtaglist-scrollbar-color:  color-mix(in srgb, var(--accent-bright) 18%, transparent) transparent;
   --component-browse-catalogtaglist-width:  5px;
   --component-browse-catalogtaglist-border-radius:  999px;
   --component-browse-catalogtaglist-background:  color-mix(in srgb, var(--accent-bright) 18%, transparent);
@@ -1828,7 +1826,6 @@
   --component-sources-field-fg: var(--component-input-fg);
   --component-sources-field-error-border: var(--color-danger);
   --component-sources-error-fg: var(--color-danger);
-  --component-sources-scrollbar-thumb: var(--color-border);
   --component-sources-repo-row-radius: var(--radius-md);
   --component-sources-repo-row-bg: transparent;
   --component-sources-repo-row-border: transparent;

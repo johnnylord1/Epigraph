@@ -236,7 +236,8 @@ describe("SearchPalette contract", () => {
     expect(source).toContain(".search-palette__results::-webkit-scrollbar");
     expect(source).toContain(".search-palette__group-results.is-work-grid {");
     expect(source).toContain("overflow: visible");
-    expect(source).toContain("scrollbar-color: var(--ep-ink-3) transparent");
+    // Setting it would bring back the system bar over the rules above.
+    expect(source).not.toContain("scrollbar-color:");
     expect(source).toContain("background: var(--ep-line)");
     expect(source).toContain("background: var(--ep-ink-3)");
     expect(source).not.toContain("*::-webkit-scrollbar");

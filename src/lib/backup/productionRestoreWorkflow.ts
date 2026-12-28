@@ -23,6 +23,7 @@ import { preflightEpigraphRestorePayloads } from "./epigraphRestorePreflight";
 import { selectedExecutablePayloadKinds } from "./backupRollout";
 import { captureMangaRestoreParity, localMangaParityLedger } from "./mangaRestoreParity";
 import { restoreDigest } from "./restoreOperation";
+import { backupFileBytes } from "./backupFileBytes";
 import { createBackupWorkflow, type BackupInspection, type BackupWorkflowFile } from "./backupWorkflow";
 import { loadSettingsStorageRuntime } from "../../components/settings/settingsStorageRuntime";
 import { ensureServerAwakeFor, holdServerAwake } from "../serverLifecycle";
@@ -61,12 +62,21 @@ function wakeRestoreServer() {
   });
 }
 
-async function inspectManga(file: File): Promise<BackupInspection> {
+/**
+ * The sources the user mapped to another one: the only ones a restore needs candidates for. Opening
+ * a file searches for none; the dependency list suggests them while the file can already be restored.
+ */
+function mappedSources(choices: Record<string, NativeSourceRestoreChoice> = {}): Set<string> {
+  return new Set(Object.keys(choices).filter((id) => choices[id]?.mode === "map"));
+}
+
+/** `choices` are the ones the restore applies; the look that opens a file has none yet. */
+async function inspectManga(file: File, choices?: Record<string, NativeSourceRestoreChoice>): Promise<BackupInspection> {
   await wakeRestoreServer();
   const runtime = await loadSettingsStorageRuntime();
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await backupFileBytes(file);
   const [inventory, trackers, overlay] = await Promise.all([
-    runtime.loadSourceInventory(),
+    runtime.loadSourceInventory({ refresh: !choices }),
     gql<{ trackers: { nodes: Tracker[] } }>(GET_TRACKERS),
     runtime.readOverlayFile(),
   ]);
@@ -76,6 +86,8 @@ async function inspectManga(file: File): Promise<BackupInspection> {
     inventory.inventory,
     trackers.trackers.nodes ?? [],
     overlay,
+    undefined,
+    mappedSources(choices),
   );
   return {
     plan: null,
@@ -91,15 +103,16 @@ async function inspectManga(file: File): Promise<BackupInspection> {
   };
 }
 
-async function inspectEpigraph(file: File): Promise<BackupInspection> {
+async function inspectEpigraph(file: File, choices?: Record<string, NativeSourceRestoreChoice>): Promise<BackupInspection> {
   const runtime = await loadSettingsStorageRuntime();
   const bytes = await file.arrayBuffer();
-  if (!isZipContainer(bytes)) return inspectManga(file);
+  if (!isZipContainer(bytes)) return inspectManga(file, choices);
   // A missing Manga backend must not disable local-domain inspection.
   const [mangaContext, novels] = await Promise.all([
-    Promise.all([runtime.loadSourceInventory(), gql<{ trackers: { nodes: Tracker[] } }>(GET_TRACKERS), runtime.readOverlayFile()])
+    Promise.all([runtime.loadSourceInventory({ refresh: !choices }), gql<{ trackers: { nodes: Tracker[] } }>(GET_TRACKERS), runtime.readOverlayFile()])
       .then(([inventory, trackers, overlay]) => ({ supported: true, repositoryUrls: inventory.repoUrls,
-        inventory: inventory.inventory, availableExtensions: inventory.availableExtensions, trackers: trackers.trackers.nodes ?? [], overlay }))
+        inventory: inventory.inventory, availableExtensions: inventory.availableExtensions, trackers: trackers.trackers.nodes ?? [], overlay,
+        suggestFor: mappedSources(choices) }))
       .catch(() => undefined),
     loadNovelRuntimeState().catch(() => undefined),
   ]);
@@ -232,7 +245,7 @@ export function createProductionRestoreWorkflow(options: ProductionRestoreOption
     if (kind === "manga") {
       const { file, inspected } = await (async () => {
         const file = entry.plan ? await runtime.extractEpigraphMangaPayloadFile(bytes) : entry.file;
-        const inspected = await inspectManga(file);
+        const inspected = await inspectManga(file, choicesFor(entry));
         assertTarget();
         return { file, inspected };
       })().catch(error => { throw mangaPreparationError(error, observationOnly); });
@@ -292,13 +305,13 @@ export function createProductionRestoreWorkflow(options: ProductionRestoreOption
           const runtime = await loadSettingsStorageRuntime();
           assertTarget();
           const file = entry.plan ? await runtime.extractEpigraphMangaPayloadFile(entry.restoreData as ArrayBuffer) : entry.file;
-          const current = await inspectManga(file);
+          const current = await inspectManga(file, choicesFor(entry));
           assertTarget();
           const data = current.restoreData as MangaRestoreData;
           if (buildRestoreReadiness(data.analysis, choicesFor(entry), data.inventory, data.availableExtensions).blocksRestore) return false;
         }
         if (entry.plan) {
-          const current = await inspectEpigraph(entry.file);
+          const current = await inspectEpigraph(entry.file, choicesFor(entry));
           assertTarget();
           if (!current.plan || kinds.some(kind => {
             const payload = current.plan!.payloads.find(p => p.kind === kind);
