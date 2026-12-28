@@ -33,13 +33,13 @@ class ChapterSortTest {
 
     @Test
     fun `a chapter opened far ahead and scrolled a little is not the one to continue`() {
-        assertEquals(4f, next(read(1), read(2), read(3), pages(4, 0), pages(5, 0), pages(6, 2)))
-        assertEquals(1f, next(pages(1, 0), pages(2, 0), pages(3, 3)))
+        assertEquals(4f, next(read(1), read(2), read(3), pages(4, 0), pages(5, 0), pages(6, 1)))
+        assertEquals(1f, next(pages(1, 0), pages(2, 0), pages(3, 1)))
     }
 
     @Test
     fun `continues the furthest chapter being read`() {
-        assertEquals(6f, next(read(1), pages(2, 10), pages(3, 0), pages(6, 5)))
+        assertEquals(6f, next(read(1), pages(2, 10), pages(3, 0), pages(6, 2)))
     }
 
     @Test
@@ -53,16 +53,16 @@ class ChapterSortTest {
     fun `goes by a few pages while the number of pages is unknown`() {
         fun ahead(lastPage: Int) = pages(3, 0).apply { last_page_read = lastPage }
 
-        assertEquals(2f, next(read(1), pages(2, 0), ahead(2)))
-        assertEquals(3f, next(read(1), pages(2, 0), ahead(4)))
+        assertEquals(2f, next(read(1), pages(2, 0), ahead(1)))
+        assertEquals(3f, next(read(1), pages(2, 0), ahead(2)))
     }
 
     @Test
     fun `a novel goes by the percent read`() {
         fun ahead(percent: Int) = pages(3, 0).apply { last_page_read = percent }
 
-        assertEquals(2f, next(read(1), pages(2, 0), ahead(10), novel = true))
-        assertEquals(3f, next(read(1), pages(2, 0), ahead(30), novel = true))
+        assertEquals(2f, next(read(1), pages(2, 0), ahead(9), novel = true))
+        assertEquals(3f, next(read(1), pages(2, 0), ahead(10), novel = true))
     }
 
     private fun next(vararg chapters: Chapter, novel: Boolean = false): Float? {

@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixes
 - Continue reading goes to the furthest chapter you really read, the same one as on the computer. A
-  chapter you only opened and scrolled a little no longer counts; at least a quarter of it has to be
+  chapter you only opened and scrolled a little no longer counts; at least a tenth of it has to be
   read. A chapter you skipped no longer pulls Continue back to it while there are newer ones to read.
   Recents follows it too, also when the last chapter you opened is not finished.
 - Changing between the light and dark theme no longer leaves a washed-out strip over the top of the
