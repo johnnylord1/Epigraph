@@ -56,15 +56,17 @@ describe("FirstRunBackupStep", () => {
     expect(screen.getByRole("button", { name: translate("firstRun.backup.reviewImport") }).hasAttribute("disabled")).toBe(true);
   });
 
-  it("says a backup is being read until it is", async () => {
+  it("shows only a spinner on a backup until it is read", async () => {
     let finish = (_: BackupInspection) => {};
     const workflow = createBackupWorkflow({ inspect: () => new Promise((resolve) => { finish = resolve; }), restore: async () => {} });
     render(FirstRunBackupStep, { props: { workflow, picker: async () => [new File(["slow"], "slow.tachibk")] } });
     await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     const row = (await screen.findByText("slow.tachibk")).closest(".backup-row")!;
-    expect(row.textContent).toContain("Reading…");
+    const spinner = row.querySelector('[role="status"]');
+    expect(spinner?.getAttribute("aria-label")).toBe("Reading…");
+    expect(row.textContent).not.toContain("Reading…");
     finish(inspection);
-    await waitFor(() => expect(row.textContent).not.toContain("Reading…"));
+    await waitFor(() => expect(row.querySelector('[role="status"]')).toBeNull());
     expect(row.textContent).toContain("Read");
   });
 
@@ -93,24 +95,23 @@ describe("FirstRunBackupStep", () => {
     render(FirstRunBackupStep, { props: { workflow, picker: async () => [new File(["a"], "a.tachibk")] } });
     await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
     await reviewWhenRead();
-    await screen.findByText(translate("restoreDeps.searchingReplacements"));
+    await screen.findByRole("status", { name: translate("restoreDeps.searchingReplacements") });
     expect(screen.getByRole("button", { name: "Restore all" }).hasAttribute("disabled")).toBe(false);
     found({ ...plan, sources: [{ orphanSourceId: "old", sourceName: "Gone source", candidates: [{ sourceId: "new", displayName: "New source" }] }] });
     await screen.findByRole("combobox", { name: /Gone source/ });
-    expect(screen.queryByText(translate("restoreDeps.searchingReplacements"))).toBeNull();
+    expect(screen.queryByRole("status", { name: translate("restoreDeps.searchingReplacements") })).toBeNull();
     deps.manga = null;
   });
-  it("says it waits for a server that is starting, and reads again on request when it stayed silent", async () => {
+  it("reads a backup again on request when the server stayed silent", async () => {
     let attempt = 0;
     let silent!: (error: Error) => void;
-    const workflow = createBackupWorkflow({ inspect: (_file, _kind, onServerWait) => {
+    const workflow = createBackupWorkflow({ inspect: () => {
       if (++attempt > 1) return Promise.resolve(inspection);
-      onServerWait(true);
       return new Promise((_, reject) => { silent = reject; });
     }, restore: async () => {} });
     render(FirstRunBackupStep, { props: { workflow, picker: async () => [new File(["a"], "a.tachibk")] } });
     await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
-    await screen.findByText(translate("firstRun.backup.waitingServer"));
+    await screen.findByText("a.tachibk");
     silent(Error("RESTORE_SERVER_SILENT"));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(translate("outcomes.serverStarting")));
     await fireEvent.click(screen.getByRole("button", { name: translate("firstRun.sources.retry") }));

@@ -27,8 +27,6 @@ export interface BackupWorkflowFile extends BackupInspection {
   error: string | null;
   /** The inspection failure itself, so a network or runtime error is not shown as a bad file. */
   cause?: unknown;
-  /** The server the reading needs is still starting. */
-  waitingForServer?: boolean;
   restoreProgress: number;
 }
 
@@ -43,7 +41,7 @@ export interface BackupWorkflowSummary {
 }
 
 export interface BackupWorkflowDependencies {
-  inspect(file: File, kind: BackupImportKind, onServerWait: (waiting: boolean) => void): Promise<BackupInspection>;
+  inspect(file: File, kind: BackupImportKind): Promise<BackupInspection>;
   restore(file: BackupWorkflowFile, onProgress: (progress: number) => void): Promise<void>;
   target?(): string;
   admit?(): Promise<() => Promise<void>>;
@@ -117,11 +115,7 @@ export function createBackupWorkflow(dependencies: BackupWorkflowDependencies) {
       }
 
       try {
-        const inspected = await dependencies.inspect(file, kind, (waiting) => {
-          if ((base.waitingForServer ?? false) === waiting) return;
-          base.waitingForServer = waiting;
-          onUpdate(ordered.map((entry) => entry === base ? { ...base } : entry));
-        });
+        const inspected = await dependencies.inspect(file, kind);
         Object.assign(base, inspected, { status: "ready", error: null });
       } catch (error) {
         Object.assign(base, {

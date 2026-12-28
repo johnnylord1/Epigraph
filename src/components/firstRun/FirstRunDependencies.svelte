@@ -355,7 +355,7 @@
 
 <section class="first-run-dependencies" aria-label={$_("firstRun.backup.installsTitle")}>
   {#if checking && total === 0}
-    <p class="dep-note" role="status">{$_("restoreDeps.checking")}</p>
+    <span class="dep-spinner" role="status" aria-label={$_("restoreDeps.checking")}></span>
   {:else if total === 0}
     <p class="dep-note">{$_("restoreDeps.nothingToInstall")}</p>
   {:else}
@@ -380,7 +380,7 @@
       {/each}
     </div>
   {:else if searching}
-    <p class="dep-note dep-searching" role="status"><span class="dep-spinner" aria-hidden="true"></span>{$_("restoreDeps.searchingReplacements")}</p>
+    <span class="dep-spinner" role="status" aria-label={$_("restoreDeps.searchingReplacements")}></span>
   {/if}
 </section>
 
@@ -388,7 +388,6 @@
   .first-run-dependencies { display: grid; gap: 14px; margin-top: 22px; }
   .dep-heading { margin: 0; color: var(--ep-ink-2); font-size: 13px; font-weight: 500; }
   .dep-note { margin: 0; color: var(--ep-ink-3); font-size: 13px; }
-  .dep-searching { display: flex; align-items: center; gap: 10px; }
   .dep-group { display: grid; gap: 8px; }
   .dep-label { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; line-height: 18px; }
   .dep-label b { color: var(--ep-ink-2); font-weight: 500; font-variant-numeric: tabular-nums; }

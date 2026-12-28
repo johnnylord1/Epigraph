@@ -20,9 +20,9 @@ All notable user-facing changes to Epigraph are documented here.
 ### Fixed
 
 - Every list that opens from a field (language, repository type, replacement source, extension settings, reader fonts and more) now looks like the rest of Epigraph, in dark and light themes, instead of the white Windows list. The search palette and other long lists lost the Windows scrollbar with arrows too.
-- Restoring a backup says what it is doing from the start: the file being read, then each source by name with the real percentage. The bar moves while a step has no percentage yet, instead of standing at 0%.
+- Restoring a backup shows that it is working from the start: a spinner while the file is read, then each source by name with the real percentage. The bar moves while a step has no percentage yet, instead of standing at 0%.
 - Restoring a backup is much faster. In Settings, the backup can be restored a few seconds after it is chosen; replacements for sources that are gone are looked up meanwhile and appear in the list when found.
-- Opening a backup while Epigraph's server is still starting, as on a slow or busy computer, waits for it and says so. If the server stays silent, Retry reads the same file without choosing it again; before, it failed and blamed your connection.
+- Opening a backup while Epigraph's server is still starting, as on a slow or busy computer, waits for it. If the server stays silent, Retry reads the same file without choosing it again; before, it failed and blamed your connection.
 - Opening Epigraph again in the middle of the first run no longer shows an empty black window while its server starts. The launch screen stays until there is something to show, and its bar moves.
 - While the sources are still being prepared in the first run, the page says so, and you can already paste a repository link. In a small window, the list of extensions no longer runs under the buttons at the bottom.
 - Covers that are still loading breathe softly, and one that cannot be loaded no longer shows the broken-image icon. The large cover on Home no longer stays on the previous work for a moment.

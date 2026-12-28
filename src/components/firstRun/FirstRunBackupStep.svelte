@@ -237,14 +237,14 @@
 {#snippet backupFiles(editable: boolean)}
       <div class="backup-list" aria-live="polite">
         {#each files as file (file.key)}
-          <div class="fr-row backup-row" class:is-invalid={file.status === "invalid"} class:is-reading={file.status === "inspecting"} in:arrive>
+          <div class="fr-row backup-row" class:is-invalid={file.status === "invalid"} in:arrive>
             <span class="backup-format" aria-hidden="true">{#if file.status === "invalid"}<WarningCircle size={15} />{:else}{backupFormat(file.name).tag}{/if}</span>
             <span class="fr-row-copy">
               <strong>{file.name}</strong>
               <small>{fileSummary(file)}</small>
               {#if file.error}<small class="file-error" role="alert">{operationError(file.cause ?? file.error, "outcomes.invalidBackup", $_)}</small>{/if}
             </span>
-            {#if file.status === "inspecting"}<span class="backup-read"><span class="fr-spinner" aria-hidden="true"></span>{$_(file.waitingForServer ? "firstRun.backup.waitingServer" : "firstRun.backup.inspecting")}</span>
+            {#if file.status === "inspecting"}<span class="fr-spinner" role="status" aria-label={$_("firstRun.backup.inspecting")}></span>
             {:else if file.status === "invalid" && file.kind && editable}<button class="fr-link" type="button" disabled={working} onclick={() => readAgain(file)}>{$_("firstRun.sources.retry")}</button>
             {:else if file.status === "ready"}<span class="backup-read" in:arrive><Check size={14} weight="bold" />{$_("firstRun.backup.read")}</span>{/if}
             {#if editable}<button class="fr-link fr-link--quiet backup-remove" type="button" aria-label={$_("firstRun.backup.remove", { name: file.name })} disabled={working} onclick={() => removeFile(file.key)}><X size={15} /></button>{/if}
@@ -292,7 +292,7 @@
       <div class="backup-files" data-enter>
         <div class="fr-section-label">{$_("firstRun.backup.backupsLabel")}</div>
         {@render backupFiles(true)}
-        <button class="fr-link backup-add" type="button" disabled={working} onclick={chooseFiles}>{#if opening}<span class="fr-spinner" aria-hidden="true"></span>{$_("firstRun.backup.inspecting")}{:else}<Plus size={14} />{files.length ? $_("firstRun.backup.addAnother") : $_("firstRun.backup.add")}{/if}</button>
+        <button class="fr-link backup-add" type="button" disabled={working} onclick={chooseFiles}>{#if opening}<span class="fr-spinner" role="status" aria-label={$_("firstRun.backup.inspecting")}></span>{:else}<Plus size={14} />{/if}{files.length ? $_("firstRun.backup.addAnother") : $_("firstRun.backup.add")}</button>
         <input bind:this={fileInput} class="native-file-input" type="file" multiple accept=".epigraphbk,.aethonbk,.tachibk,.proto,.gz,.zip" onchange={onInputChange} />
       </div>
     </div>
@@ -453,25 +453,7 @@
     opacity: 0;
     animation: backup-fly 3.6s calc(var(--d) * 0.45s) cubic-bezier(0.3, 0, 0.2, 1) infinite;
   }
-  .backup-row {
-    position: relative;
-    overflow: hidden;
-  }
-  .backup-row::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 30%;
-    left: -30%;
-    background: linear-gradient(90deg, transparent, color-mix(in oklch, var(--ep-accent) 16%, transparent), transparent);
-    animation: backup-read 1.1s 0.35s ease-in-out both;
-    pointer-events: none;
-  }
-  /* The light keeps crossing the row for as long as the file is being read. */
-  .backup-row.is-reading::after { animation-delay: 0s; animation-iteration-count: infinite; }
   @keyframes backup-scan { from { top: -30%; } to { top: 100%; } }
-  @keyframes backup-read { to { left: 100%; } }
   @keyframes backup-fly {
     0% { opacity: 0; transform: translate(0, 40px) scale(0.6) rotate(0); }
     15% { opacity: 1; }

@@ -1945,9 +1945,6 @@
   let backupFileInput = $state<HTMLInputElement | undefined>(undefined);
   let backupExporting = $state(false);
   let backupValidating = $state(false);
-  // The reading waits for a server that is still starting.
-  let backupServerWaiting = $state(false);
-  const backupReadingLabel = $derived(translate(backupServerWaiting ? "firstRun.backup.waitingServer" : "settings_inline_inspecting"));
   let backupRestoring = $state(false);
   let backupError: OperationFailure | null = $state(null);
   let backupSelectedFile: File | null = $state(null);
@@ -2674,8 +2671,7 @@
 
   async function inspectBackupEntry(file: File): Promise<BackupWorkflowFile> {
     const [entry] = await createProductionRestoreWorkflow({ mangaChoices: backupReviewSelections })
-      .inspectFiles([file], [], ([reading]) => { backupServerWaiting = reading?.waitingForServer ?? false; })
-      .finally(() => { backupServerWaiting = false; });
+      .inspectFiles([file]);
     if (entry?.status !== "ready") throw entry?.cause ?? Error(entry?.error ?? "RESTORE_INPUT_INVALID");
     backupDependencyCounts = null;
     backupSuggestions = [];
@@ -2716,11 +2712,12 @@
     ),
   );
 
+  // Empty while the file or what is installed is still being read.
   const backupSourcesStatus = $derived.by(() => {
-    if (backupValidating) return backupReadingLabel;
+    if (backupValidating) return "";
     // Novels have no Manga readiness: the row agrees with the list it opens, which knows what is installed.
     if (!backupReadiness && backupInspectedEntry && !backupInspectedEntry.libraryKinds.includes("manga")) {
-      if (!backupDependencyCounts) return translate("settings_inline_inspecting");
+      if (!backupDependencyCounts) return "";
       if (backupDependencyCounts.repositories + backupDependencyCounts.extensions === 0) return translate("settings_backup_sourcesReady");
     }
     if (!backupReadiness) return translate("settings_backup_sourcesReview");
@@ -7489,28 +7486,31 @@
           </div>
         {:else if page === "main"}
           <div class="backup-file-row">
-            <span class="backup-file" class:is-empty={!backupSelectedFileLabel} title={backupSelectedFileLabel ?? undefined}>{backupSelectedFileLabel ?? $_("settings_backup_noFile")}</span>
+            <span class={["backup-file", !backupSelectedFileLabel && "is-empty", backupValidating && "is-reading"]} title={backupSelectedFileLabel ?? undefined}>{backupSelectedFileLabel ?? $_("settings_backup_noFile")}</span>
             <button type="button" class="ep-btn" onclick={triggerBackupImport} disabled={backupExporting || backupValidating || backupRestoring}>
               {backupSelectedFileLabel ? $_("settings_backup_change") : $_("settings_storage_chooseFile")}
             </button>
-            {#if !backupValidating && backupDependencyPreview?.titleCount != null}
+            {#if backupValidating}
+              <span class="backup-file-reading" role="status" aria-label={$_("settings_inline_inspecting")}><CircleNotch size={16} weight="bold" class="anim-spin" /></span>
+              <!-- Keeps the line of the counts, so the dialog does not grow when they arrive. -->
+              <small aria-hidden="true">&nbsp;</small>
+            {:else if backupDependencyPreview?.titleCount != null}
               <small>{backupDependencyPreview.titleCount} {$_("ui_titles")}{#if backupDependencyPreview.chapterCount}{" · "}{backupDependencyPreview.chapterCount} {$_("ui_chapters")}{/if}</small>
             {/if}
           </div>
-          {#if backupValidating || backupRestoring}
+          {#if backupRestoring}
             <div class="backup-progress" role="status" aria-live="polite">
               <div class="ep-line">
-                {#if backupRestoring && backupRestorePercent > 0}
+                {#if backupRestorePercent > 0}
                   <span class="ep-line__fill" style:width={`${backupRestorePercent}%`}></span>
                 {:else}
                   <span class="ep-line__fill is-waiting"></span>
                 {/if}
               </div>
               <p>
-                {backupValidating ? backupReadingLabel
-                  : backupInstalls?.current && backupRestoredFraction === 0 ? $_("firstRun.backup.installingItem", { name: backupInstalls.current, current: Math.min(backupInstalls.done + 1, backupInstalls.total), total: backupInstalls.total })
+                {backupInstalls?.current && backupRestoredFraction === 0 ? $_("firstRun.backup.installingItem", { name: backupInstalls.current, current: Math.min(backupInstalls.done + 1, backupInstalls.total), total: backupInstalls.total })
                   : $_("settings_inline_restoring")}
-                {#if backupRestoring && backupRestorePercent > 0}· {backupRestorePercent}%{/if}
+                {#if backupRestorePercent > 0}· {backupRestorePercent}%{/if}
               </p>
             </div>
           {/if}
@@ -7545,7 +7545,7 @@
           {#if backupShowsSourcesRow}
             <button class="ep-dlg-check backup-nav-row" type="button" onclick={() => (backupRestorePage = "sources")} disabled={backupRestoring}>
               {$_("settings_backup_sourcesTitle")}
-              <span class="ep-dlg-check__n">{backupSourcesStatus}</span>
+              <span class="ep-dlg-check__n">{#if backupSourcesStatus}{backupSourcesStatus}{:else if !backupValidating}<CircleNotch size={14} weight="bold" class="anim-spin" />{/if}</span>
               <CaretRight size={14} weight="bold" aria-hidden="true" />
             </button>
           {/if}
@@ -7877,8 +7877,11 @@
   .backup-file-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 22px; margin-top: 20px; }
   .backup-file-row small { grid-column: 1 / -1; color: var(--ep-ink-3); font-size: 13px; line-height: 18px; }
   .backup-file-row .ep-btn { height: 36px; font-size: 14px; }
+  .backup-file, .backup-file-reading { grid-area: 1 / 1; }
   .backup-file { overflow: hidden; height: 36px; box-shadow: var(--ep-field-line); color: var(--ep-ink-1); font-size: 14px; line-height: 36px; text-overflow: ellipsis; white-space: nowrap; }
   .backup-file.is-empty { color: var(--ep-ink-3); }
+  .backup-file.is-reading { padding-right: 28px; }
+  .backup-file-reading { display: grid; align-self: center; justify-self: end; color: var(--ep-accent); }
   .backup-progress { margin-top: 16px; }
   .backup-progress p { margin: 8px 0 0; color: var(--ep-ink-3); font-size: 13px; line-height: 18px; }
   .backup-progress .is-waiting { width: 38%; animation: backupProgress 1.2s ease-in-out infinite; }
