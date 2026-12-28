@@ -1020,6 +1020,15 @@ export const GET_RECENTLY_READ_CHAPTERS = `
   }
 `;
 
+/** Just what telling the chapter Continue reading opens takes, for a few works at once. */
+export const GET_CONTINUE_CHAPTERS = `
+  query GetContinueChapters($mangaIds: [Int!]!) {
+    chapters(filter: { mangaId: { in: $mangaIds } }) {
+      nodes { id name mangaId sourceOrder isRead lastPageRead pageCount }
+    }
+  }
+`;
+
 /** Only of works in the library. Suwayomi takes twice as long to filter by that. */
 export const GET_READ_LIBRARY_CHAPTERS = `
   query GetReadLibraryChapters($first: Int!) {

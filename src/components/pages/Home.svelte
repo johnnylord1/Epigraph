@@ -25,7 +25,8 @@
   } from "../../lib/library/completion";
   import { comicSourceName } from "../../lib/library/comicFilters";
   import { chapterLabel } from "../../lib/library/chapterLabel";
-  import { resumeChapterInReadingOrder, resumeElsewhere } from "../../lib/library/resumeChapter";
+  import { continueName, keepContinueNames } from "../../lib/library/continueNames.svelte";
+  import { resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
   import { prepareResumeSoon } from "../../lib/reader/chapterReadahead";
   import { isCompletedCategory, keepKnownCategoryMembers, normalizeCategories } from "../../lib/library/categories";
   import { dedupeSources, preferredSourceLanguage, shouldHideSource } from "../../lib/util";
@@ -793,6 +794,8 @@
     book?: BookEntry;
   }
 
+  const continueScope = $derived(`${store.runtimeServerUrl}|${store.runtimeResolvedLocalProfileId ?? ""}`);
+
   const inProgressRows = $derived.by((): InProgressRow[] => {
     const rows: InProgressRow[] = [];
     const seenManga = new Set<number>();
@@ -810,7 +813,7 @@
         key: `hm:${manga.id}`,
         kind: "manga",
         title: manga.title,
-        subtitle: chapterLabel(entry.chapterName) || $_("home_inProgress"),
+        subtitle: chapterLabel(continueName(continueScope, entry) ?? entry.chapterName) || $_("home_inProgress"),
         remaining: String(unread),
         remainingUnit: $_(unread === 1 ? "home_leftUnitOne" : "home_leftUnit"),
         coverUrl: resolveMangaCoverUrl(entry.thumbnailUrl || manga.thumbnailUrl, {
@@ -961,18 +964,20 @@
   $effect(() => {
     if (!continueKey) return;
     const entry = untrack(() => continueEntry);
-    if (entry) return prepareResumeSoon(async () => {
-      const { chapters, target } = await resumeTarget(entry);
-      continueElsewhere = { key: continueKey, name: resumeElsewhere(chapters, target, entry.chapterId)?.name ?? null };
-      return target;
-    });
+    if (entry) return prepareResumeSoon(async () => (await resumeTarget(entry)).target);
   });
-  // After a look at another chapter, the hero names the one Continue opens instead.
-  let continueElsewhere = $state.raw<{ key: string; name: string | null } | null>(null);
-  const continueLabel = $derived(
-    (continueEntry && continueElsewhere?.key === `${continueEntry.mangaId}:${continueEntry.chapterId}` && chapterLabel(continueElsewhere.name))
-      || featuredWork?.chapterLabel,
+
+  // After a look at another chapter, the hero and the rows name the one they open instead.
+  const continueLabel = $derived(chapterLabel(continueName(continueScope, continueEntry)) || featuredWork?.chapterLabel);
+  const continueShown = $derived(
+    libraryAnswered && store.frontPage === "home" && !store.activeChapter
+      ? JSON.stringify([continueEntry, ...inProgressRows.map((row) => row.historyEntry)]
+        .flatMap((entry) => entry ? [{ mangaId: entry.mangaId, chapterId: entry.chapterId, readAt: entry.readAt }] : []))
+      : null,
   );
+  $effect(() => {
+    if (continueShown) return keepContinueNames(continueScope, JSON.parse(continueShown));
+  });
 
   async function resumeMangaEntry(entry: HistoryEntry, manga?: Manga) {
     try {

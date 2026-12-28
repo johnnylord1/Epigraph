@@ -478,6 +478,8 @@ class RecentsPresenter(
                     getFirstUpdatedChapter(it.manga, it.chapter)
                         ?: if ((showRead && it.chapter.id != null)) it.chapter else null
                 }
+                // The last chapter opened may only have been glanced at, so it is not the one to continue
+                viewType.isAll && query.isEmpty() -> getNextChapter(it.manga) ?: it.chapter
                 else -> it.chapter
             }
             if (chapter == null) {

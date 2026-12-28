@@ -36,6 +36,7 @@
     toggleNovelChapterBookmark,
     updateNovelReadingProgress,
   } from "../../lib/novels/libraryState";
+  import { withWrittenChapterNumbers } from "../../lib/novels/chapterNumbers";
   import { chunkNovelReaderChanges, coalesceNovelReaderChanges, loadNovelChapterContent, relayNovelReaderChanges, saveNovelReaderChanges, type NovelReaderChange } from "../../lib/novels/readerData";
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
   import { openChapterPage } from "../../lib/reader/chapterPage";
@@ -267,10 +268,11 @@
   });
   const currentNovel = $derived.by(() => {
     if (!activeReader) return null;
-    if (activeDetail?.novel.id === activeReader.novelId) return activeDetail.novel;
     const entry = getNovelLibraryEntry(libraryState, activeReader.novelId);
-    if (!entry) return null;
-    return buildNovelDetailRecordFromLibrary(entry, getNovelLibraryChapters(libraryState, activeReader.novelId));
+    const novel = activeDetail?.novel.id === activeReader.novelId
+      ? activeDetail.novel
+      : entry && buildNovelDetailRecordFromLibrary(entry, getNovelLibraryChapters(libraryState, activeReader.novelId));
+    return novel && { ...novel, chapters: withWrittenChapterNumbers(novel.chapters) };
   });
   const currentChapterIndex = $derived.by(() => {
     if (!activeReader || !currentNovel) return -1;

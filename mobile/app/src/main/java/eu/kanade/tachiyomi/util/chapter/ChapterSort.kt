@@ -89,7 +89,7 @@ class ChapterSort(val manga: Manga, val chapterFilter: ChapterFilter = get(), va
     }
 
     private companion object {
-        const val STARTED_CHAPTER = 0.25f
-        const val STARTED_PAGES = 5
+        const val STARTED_CHAPTER = 0.1f
+        const val STARTED_PAGES = 3
     }
 }

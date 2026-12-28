@@ -36,6 +36,7 @@
     setNovelChaptersRead,
     upsertNovelInLibrary,
   } from "../../lib/novels/libraryState";
+  import { withWrittenChapterNumbers } from "../../lib/novels/chapterNumbers";
   import type { PersistedNovelLibraryState } from "../../lib/novels/domain";
   import { loadNovelSourceClassificationState, peekNovelSourceClassificationState, type PersistedNovelSourceClassificationState } from "../../lib/novels/sourceClassificationState";
   import { getNovelMigrationBlockerKind } from "../../lib/novels/migrationSafe";
@@ -113,18 +114,20 @@
   }));
   const displayedNovel = $derived.by(() => {
     if (!activeDetail) return null;
-    if (!activeDetail.inLibrary) return activeDetail.novel;
-    const entry = getNovelLibraryEntry(libraryState, activeDetail.novel.id);
-    if (!entry) return activeDetail.novel;
-    return buildNovelDetailRecordFromLibrary(entry, getNovelLibraryChapters(libraryState, activeDetail.novel.id));
+    const entry = activeDetail.inLibrary ? getNovelLibraryEntry(libraryState, activeDetail.novel.id) : null;
+    const novel = entry
+      ? buildNovelDetailRecordFromLibrary(entry, getNovelLibraryChapters(libraryState, activeDetail.novel.id))
+      : activeDetail.novel;
+    return { ...novel, chapters: withWrittenChapterNumbers(novel.chapters) };
   });
   const readStats = $derived.by(() => activeDetail ? getNovelReadStats(libraryState, activeDetail.novel.id) : null);
   const resumeChapter = $derived.by(() => {
     if (!activeDetail) return null;
     if (activeDetail.inLibrary) {
-      return getNovelResumeChapter(libraryState, activeDetail.novel.id);
+      const resume = getNovelResumeChapter(libraryState, activeDetail.novel.id);
+      return displayedNovel?.chapters.find((chapter) => chapter.id === resume?.id) ?? resume;
     }
-    return activeDetail.novel.chapters.find((chapter) => chapter.unread) ?? activeDetail.novel.chapters[0] ?? null;
+    return displayedNovel?.chapters.find((chapter) => chapter.unread) ?? displayedNovel?.chapters[0] ?? null;
   });
   const lastReadChapterId = $derived.by(() => activeDetail ? getNovelLastReadChapterId(libraryState, activeDetail.novel.id) : null);
   const bookmarkedChapterIds = $derived.by(() => {

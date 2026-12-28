@@ -179,7 +179,8 @@
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { mangaLibraryTimes } from "../../lib/library/sortTimes";
   import { chapterLabel } from "../../lib/library/chapterLabel";
-  import { latestHistoryEntry, resumeChapterInReadingOrder, resumeElsewhere } from "../../lib/library/resumeChapter";
+  import { continueName, keepContinueNames } from "../../lib/library/continueNames.svelte";
+  import { latestHistoryEntry, resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
   import { prepareResumeSoon } from "../../lib/reader/chapterReadahead";
   import { naturalSortDir } from "../../lib/library/sortOrder";
   import LibraryEmptyState from "../library/LibraryEmptyState.svelte";
@@ -1532,6 +1533,8 @@
     }) || null;
   }
 
+  const continueScope = $derived(`${store.runtimeServerUrl}|${store.runtimeResolvedLocalProfileId ?? ""}`);
+
   const featuredComic = $derived.by(() => {
     const latestHistory = [...store.history].sort((left, right) => right.readAt - left.readAt);
     const comicById = new Map(genreFilteredComicsManga.map((manga) => [manga.id, manga]));
@@ -1550,9 +1553,10 @@
         const entry = latestHistory.find((historyEntry) => historyEntry.mangaId === candidate.id);
         return {
           id: `comic:${candidate.id}`,
+          mangaId: candidate.id,
           title: candidate.title,
           coverSrc: featuredCoverSrc(candidate),
-          chapterLabel: chapterLabel(entry?.chapterName) || $_("home_continueReading"),
+          chapterLabel: chapterLabel(continueName(continueScope, entry) ?? entry?.chapterName) || $_("home_continueReading"),
           unreadLabel: !candidate.unreadCount ? undefined
             : candidate.unreadCount === 1 ? $_("shell_recentNewOne") : $_("activity_newCount", { values: { count: candidate.unreadCount } }),
           onOpen: () => openMangaDetail(candidate),
@@ -1568,7 +1572,7 @@
       author: manga.author ?? manga.artist ?? "",
       coverSrc: featuredCoverSrc(manga),
       eyebrow: history ? stopped : $_("home.inYourLibrary"),
-      detail: chapterLabel(history?.chapterName),
+      detail: chapterLabel(continueName(continueScope, history) ?? history?.chapterName),
       started: Boolean(history),
       alsoReading,
       onResume: () => void resumeComic(manga),
@@ -1587,15 +1591,21 @@
     const mangaId = continueComicId;
     if (mangaId === null) return;
     const manga = untrack(() => genreFilteredComicsManga.find((entry) => entry.id === mangaId));
-    if (manga) return prepareResumeSoon(async () => {
-      const lastOpened = latestHistoryEntry(store.history, manga.id)?.chapterId ?? null;
-      const { chapters, target } = await comicResume(manga);
-      continueElsewhere = { key: `${manga.id}:${lastOpened}`, name: resumeElsewhere(chapters, target, lastOpened)?.name ?? null };
-      return target;
-    });
+    if (manga) return prepareResumeSoon(async () => (await comicResume(manga)).target);
   });
-  // After a look at another chapter, the hero names the one Continue opens instead.
-  let continueElsewhere = $state.raw<{ key: string; name: string | null } | null>(null);
+
+  // After a look at another chapter, the hero and Also reading name the one Continue opens instead.
+  const continueShown = $derived.by(() => {
+    if (continueComicId === null || !featuredComic) return null;
+    const mangaIds = [featuredComic.id, ...featuredComic.alsoReading.map((row) => row.mangaId)];
+    return JSON.stringify(mangaIds.flatMap((mangaId) => {
+      const entry = latestHistoryEntry(store.history, mangaId);
+      return entry ? [{ mangaId, chapterId: entry.chapterId, readAt: entry.readAt }] : [];
+    }));
+  });
+  $effect(() => {
+    if (continueShown) return keepContinueNames(continueScope, JSON.parse(continueShown));
+  });
 
   function openSettingsAt(tab: "storage" | "sync-pair" | "library") {
     setRuntimeSettingsTab(tab);
@@ -1692,14 +1702,7 @@
     };
   });
 
-  const featuredComicNamed = $derived.by(() => {
-    if (!featuredComic || !continueElsewhere?.name) return featuredComic;
-    const lastOpened = latestHistoryEntry(store.history, featuredComic.id)?.chapterId ?? null;
-    return continueElsewhere.key === `${featuredComic.id}:${lastOpened}`
-      ? { ...featuredComic, detail: chapterLabel(continueElsewhere.name) }
-      : featuredComic;
-  });
-  const featuredWork = $derived(visualLibrarySection === "books" ? featuredBook : featuredComicNamed);
+  const featuredWork = $derived(visualLibrarySection === "books" ? featuredBook : featuredComic);
   const entireLibraryEmpty = $derived(allManga.length === 0 && store.books.length === 0 && novelsLibraryState.entries.length === 0);
 
   // A library already read at startup never loads its sources here, and the empty page names them.
