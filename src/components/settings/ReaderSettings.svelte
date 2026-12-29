@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { CaretRight } from "phosphor-svelte";
   import { _, appliedAppLanguage } from "../../lib/i18n/runtime";
+  import { fitVerticalMenu } from "../../lib/ui/fitVerticalMenu";
   import { popIn } from "../../lib/motion/motion";
   import { resolveBookReaderSettings } from "../../lib/reader/bookReaderSettings";
   import type { ComicClickInvert, ComicClickLayout } from "../../lib/reader/clickZones";
@@ -175,7 +176,7 @@
         {@render caret(openMenu === id)}
       </button>
       {#if openMenu === id}
-        <div class="pick__menu" role="listbox" aria-label={label} in:popIn>
+        <div class="pick__menu" role="listbox" aria-label={label} in:popIn {@attach fitVerticalMenu}>
           {#each options as [value, name] (value)}
             <button type="button" class="pick__option" role="option" aria-selected={current === value} onclick={() => { change(value as never); openMenu = null; }}>{name}</button>
           {/each}

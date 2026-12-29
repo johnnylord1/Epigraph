@@ -20,6 +20,7 @@ All notable user-facing changes to Epigraph are documented here.
 ### Fixed
 
 - Every list that opens from a field (language, repository type, replacement source, extension settings, reader fonts and more) now looks like the rest of Epigraph, in dark and light themes, instead of the white Windows list. The search palette and other long lists lost the Windows scrollbar with arrows too.
+- Lists in Settings are as wide as their longest option; short fields such as a time limit broke "60 s" or "Every 12 hours" into two lines. One near the bottom of the window opens upwards, and a long one, such as the source language, scrolls instead of running off the page.
 - Restoring a backup shows that it is working from the start: a spinner while the file is read, then each source by name with the real percentage. The bar moves while a step has no percentage yet, instead of standing at 0%.
 - Restoring a backup is much faster. In Settings, the backup can be restored a few seconds after it is chosen; replacements for sources that are gone are looked up meanwhile and appear in the list when found.
 - Opening a backup while Epigraph's server is still starting, as on a slow or busy computer, waits for it. If the server stays silent, Retry reads the same file without choosing it again; before, it failed and blamed your connection.
