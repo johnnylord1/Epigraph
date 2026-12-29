@@ -16,6 +16,15 @@ export async function warmAllLibraryCovers(scope: CoverCacheScope, mangas: reado
   const scopeKey = `${scope.profileId ?? ""}::${scope.serverUrl ?? ""}::${scope.coverCacheGeneration ?? ""}`;
   if (warmedScopes.has(scopeKey)) return 0;
   warmedScopes.add(scopeKey);
+  return warmLibraryCovers(scope, mangas, { workers: WORKERS, pauseMs: PAUSE_MS });
+}
+
+/** Fetches the covers of these works that are not on disk yet, behind any cover that is on screen. */
+export async function warmLibraryCovers(
+  scope: CoverCacheScope,
+  mangas: readonly Manga[],
+  { workers = 16, pauseMs = 0 }: { workers?: number; pauseMs?: number } = {},
+): Promise<number> {
   const missing = await findUncachedLibraryCovers(scope, mangas);
   // Without its source installed a cover often has nowhere to come from, and waiting for it is slow.
   const queue = [...missing.filter((manga) => manga.source), ...missing.filter((manga) => !manga.source)];
@@ -25,9 +34,9 @@ export async function warmAllLibraryCovers(scope: CoverCacheScope, mangas: reado
     while (next < queue.length) {
       const manga = queue[next++];
       if (await cacheLibraryCoverFromServer(scope, manga)) fetched += 1;
-      await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+      await new Promise((resolve) => setTimeout(resolve, pauseMs));
     }
   };
-  await Promise.all(Array.from({ length: Math.min(WORKERS, queue.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(workers, queue.length) }, worker));
   return fetched;
 }

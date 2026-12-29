@@ -3,6 +3,7 @@ import { invoke } from "../tauri/invoke";
 import { getServerAuthHeader, getServerUrl } from "../client";
 import { resolveMangaCoverUrl } from "../manga/coverResolver";
 import type { Manga } from "../types";
+import { createCoverRequestQueue } from "./coverRequestQueue";
 
 type CoverCacheScope = {
   profileId?: string | null;
@@ -12,12 +13,14 @@ type CoverCacheScope = {
 
 const LIBRARY_COVER_CACHE_VARIANT = "thumb-v2-edge420";
 const COVER_LOOKUP_BATCH = 200;
+const REFUSED_COVER_RETRY_MS = 400;
 
 const stableCoverUrls = new Map<string, string>();
 const sessionCoverUrls = new Map<string, string>();
 
 /** Why a cover did not come: the server has none to give, took too long, or does not answer yet. */
 export type LibraryCoverProblem = "refused" | "slow" | "offline";
+const coverRequests = createCoverRequestQueue();
 const coverProblems = new Map<string, LibraryCoverProblem>();
 const syncedCoverRequests = new Map<string, Promise<string | null>>();
 
@@ -102,12 +105,29 @@ export async function findUncachedLibraryCovers(
   return uncached;
 }
 
+/** Has the app fetch a cover and keep it on disk. `visible`: it is on screen now, so it goes ahead of the others. */
 export async function cacheLibraryCoverFromServer(
   scope: CoverCacheScope,
   manga: Manga,
+  visible = false,
 ): Promise<string | null> {
   if (!manga.thumbnailUrl) return null;
   const lookupKey = cacheLookupKey(scope, manga);
+  return coverRequests.ask(lookupKey, visible, async () => {
+    const url = await fetchLibraryCover(scope, manga, lookupKey);
+    if (url || coverProblems.get(lookupKey) !== "refused") return url;
+    // The server also refuses a good cover while another page (Home, a phone) is asking for the same one.
+    await new Promise((resolve) => setTimeout(resolve, REFUSED_COVER_RETRY_MS));
+    return fetchLibraryCover(scope, manga, lookupKey);
+  });
+}
+
+/** Moves a cover that still waits its turn ahead, because it came on screen. */
+export function promoteLibraryCover(scope: CoverCacheScope, manga: Manga) {
+  coverRequests.promote(cacheLookupKey(scope, manga));
+}
+
+async function fetchLibraryCover(scope: CoverCacheScope, manga: Manga, lookupKey: string): Promise<string | null> {
   const path = await invoke<string | null>("cache_library_cover", {
     profileId: scopeProfileId(scope),
     serverUrl: scopeServerUrl(scope),

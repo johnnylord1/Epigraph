@@ -15,6 +15,23 @@
     void src;
     failed = false;
   });
+
+  // The server refuses a good cover while something else asks for the same one, so a missing cover is asked
+  // for once more behind its icon.
+  $effect(() => {
+    const asked = src;
+    if (!failed || !asked) return;
+    let again: HTMLImageElement | null = null;
+    const timer = setTimeout(() => {
+      again = new Image();
+      again.onload = () => { failed = false; };
+      again.src = asked;
+    }, 1000);
+    return () => {
+      clearTimeout(timer);
+      if (again) again.onload = null;
+    };
+  });
 </script>
 
 <span

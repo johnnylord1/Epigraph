@@ -61,7 +61,7 @@ describe("library cover cache", () => {
   it("tells a refused cover from a slow one and forgets it once the cover comes", async () => {
     const scope = { profileId: "main", serverUrl: "http://127.0.0.1:4567", coverCacheGeneration: 91 };
     expect(getLibraryCoverProblem(scope, manga)).toBeNull();
-    invokeMock.mockRejectedValueOnce("library_cover_refused");
+    invokeMock.mockRejectedValueOnce("library_cover_refused").mockRejectedValueOnce("library_cover_refused");
     expect(await cacheLibraryCoverFromServer(scope, manga)).toBeNull();
     expect(getLibraryCoverProblem(scope, manga)).toBe("refused");
     invokeMock.mockRejectedValueOnce("library_cover_slow");
@@ -69,6 +69,13 @@ describe("library cover cache", () => {
     expect(getLibraryCoverProblem(scope, manga)).toBe("slow");
     invokeMock.mockResolvedValueOnce("C:/covers/late.jpg");
     expect(await cacheLibraryCoverFromServer(scope, manga)).toBe("cover://C:/covers/late.jpg");
+    expect(getLibraryCoverProblem(scope, manga)).toBeNull();
+  });
+
+  it("asks once more for a cover the server refused, which it also does to two requests at the same time", async () => {
+    const scope = { profileId: "main", serverUrl: "http://127.0.0.1:4567", coverCacheGeneration: 92 };
+    invokeMock.mockRejectedValueOnce("library_cover_refused").mockResolvedValueOnce("C:/covers/shared.jpg");
+    expect(await cacheLibraryCoverFromServer(scope, manga)).toBe("cover://C:/covers/shared.jpg");
     expect(getLibraryCoverProblem(scope, manga)).toBeNull();
   });
 

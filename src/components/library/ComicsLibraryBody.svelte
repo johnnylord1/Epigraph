@@ -19,6 +19,7 @@
     clearSessionLibraryCoverUrl,
     getCachedLibraryCoverUrl,
     getLibraryCoverProblem,
+    promoteLibraryCover,
     getSessionLibraryCoverUrl,
     libraryCoverCacheKey,
     setSessionLibraryCoverUrl,
@@ -553,11 +554,14 @@
     return `${store.runtimeResolvedLocalProfileId ?? ""}::${store.runtimeServerUrl ?? ""}::${coverCacheGeneration}`;
   }
 
-  async function loadCachedCoverForManga(manga: Manga, knownMissing = false, askAgain = false) {
+  async function loadCachedCoverForManga(manga: Manga, knownMissing = false, askAgain = false, visible = false) {
     const scope = coverCacheScope();
     const key = libraryCoverCacheKey(scope, manga);
     const coverKey = getCoverStateKey(manga);
-    if (coverCacheInflight.has(key)) return;
+    if (coverCacheInflight.has(key)) {
+      if (visible) promoteLibraryCover(scope, manga);
+      return;
+    }
     const known = askAgain ? null : getLibraryCoverProblem(scope, manga);
     if (known && known !== "offline") {
       handleCoverProblem(manga, coverKey, known);
@@ -566,7 +570,7 @@
     coverCacheInflight.add(key);
     try {
       const cached = (knownMissing ? null : await getCachedLibraryCoverUrl(scope, manga))
-        ?? await cacheLibraryCoverFromServer(scope, manga);
+        ?? await cacheLibraryCoverFromServer(scope, manga, visible);
       if (coverKey !== getCoverStateKey(manga)) return;
       if (cached) {
         const decoded = await decodeCoverUrl(cached);
@@ -684,12 +688,29 @@
     coverPrewarmHandle = setTimeout(run, 32);
   }
 
+  function mangaIdsOnScreen(): Set<number> {
+    const ids = new Set<number>();
+    if (!contentEl) return ids;
+    const view = contentEl.getBoundingClientRect();
+    for (const card of contentEl.querySelectorAll<HTMLElement>("[data-card-id]")) {
+      const { top, bottom } = card.getBoundingClientRect();
+      const manga = bottom > view.top && top < view.bottom ? mangaByCardId.get(card.dataset.cardId ?? "") : undefined;
+      if (manga) ids.add(manga.id);
+    }
+    return ids;
+  }
+
   function scheduleCoverPrewarm(mangasToPrewarm: Manga[]) {
     clearCoverPrewarmSchedule();
     coverPrewarmQueue = [];
     if (!mangasToPrewarm.length) return;
     const start = () => {
-      coverPrewarmQueue = mangasToPrewarm;
+      // The covers on screen that the server still has to bring go first, without waiting for idle time.
+      const isMissing = (manga: Manga) => coverLookupMissedKeys.has(getCoverStateKey(manga));
+      const onScreen = mangasToPrewarm.some(isMissing) ? mangaIdsOnScreen() : null;
+      const isNext = (manga: Manga) => onScreen !== null && onScreen.has(manga.id) && isMissing(manga);
+      for (const manga of mangasToPrewarm) if (isNext(manga)) void loadCachedCoverForManga(manga, true, false, true);
+      coverPrewarmQueue = mangasToPrewarm.filter((manga) => !isNext(manga));
       scheduleNextCoverPrewarmBatch();
     };
     // One native lookup answers for the whole window, once per cover; the covers it finds are then
@@ -942,6 +963,7 @@
     }
     lastCoverRecoveryVersions = new Map(coverRecoveryVersions);
     if (!changedIds.length) return;
+    const onScreen = mangaIdsOnScreen();
 
     const nextFailures = new Set(failedCoverKeys);
     const nextRetries = new Map(coverRetryCounts);
@@ -962,7 +984,7 @@
       const scope = coverCacheScope();
       // Asked for natively and maybe already on its way or here; the card's own request would be slower.
       if (getLibraryCoverProblem(scope, manga) || isCoverPending(manga) || getSessionLibraryCoverUrl(scope, manga)) {
-        void loadCachedCoverForManga(manga, false, true);
+        void loadCachedCoverForManga(manga, false, true, onScreen.has(mangaId));
         continue;
       }
       const attempts = nextRetries.get(coverKey) ?? 0;

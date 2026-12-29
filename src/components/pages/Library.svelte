@@ -143,7 +143,7 @@
     saveLibrarySnapshot,
     type PersistedLibrarySnapshot,
   } from "../../lib/library/snapshot";
-  import { ensureServerAwakeFor } from "../../lib/serverLifecycle";
+  import { ensureServerAwakeFor, probeServerHealth, SERVER_READY_EVENT } from "../../lib/serverLifecycle";
   import { BookAssetResolver } from "../../lib/books/assets";
   import { normalizeLocalProfileId } from "../../lib/localProfiles";
   import { listenSyncdComicLibraryChanged } from "../../lib/syncdDesktop";
@@ -156,7 +156,7 @@
   import { fadeOutView } from "../../lib/motion/motion";
   import LibraryRefreshModal from "../library/LibraryRefreshModal.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
-  import { warmAllLibraryCovers } from "../../lib/library/backgroundCoverWarm";
+  import { warmAllLibraryCovers, warmLibraryCovers } from "../../lib/library/backgroundCoverWarm";
   import LibraryKindSwitch from "../library/LibraryKindSwitch.svelte";
   import LibraryFeaturedHero from "../library/LibraryFeaturedHero.svelte";
   import { ArrowSquareOut, ArrowsLeftRight, BookOpenText, DownloadSimple, FolderOpen, ShareNetwork, Trash, X } from "phosphor-svelte";
@@ -331,6 +331,37 @@
         console.warn("Could not warm library covers:", warmError);
       });
     }, 30_000);
+  });
+  // The covers the Library opens with are fetched while the reader is still on Home, once per session.
+  const FIRST_COVERS = 48;
+  let firstCoversWarmed = false;
+  $effect(() => {
+    if (firstCoversWarmed || wallComicsManga.length === 0) return;
+    const serverUrl = store.runtimeServerUrl;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const warmSoon = () => {
+      if (stopped || timer !== null) return;
+      // Home's own covers go first.
+      timer = setTimeout(() => {
+        firstCoversWarmed = true;
+        if (store.activeChapter || store.openDetachedReaderCount > 0) return;
+        void warmLibraryCovers({
+          profileId: store.runtimeResolvedLocalProfileId,
+          serverUrl,
+          coverCacheGeneration: store.libraryCoverCacheGeneration,
+        }, wallComicsManga.slice(0, FIRST_COVERS)).catch((warmError) => {
+          console.warn("Could not warm the first library covers:", warmError);
+        });
+      }, 1000);
+    };
+    window.addEventListener(SERVER_READY_EVENT, warmSoon);
+    void probeServerHealth(serverUrl).then((ready) => { if (ready) warmSoon(); });
+    return () => {
+      stopped = true;
+      window.removeEventListener(SERVER_READY_EVENT, warmSoon);
+      if (timer !== null) clearTimeout(timer);
+    };
   });
   const visualLibrarySection = $derived(settledLibrarySection);
   // The section being left fades out over the next one, which is already in place underneath.

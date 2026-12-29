@@ -43,6 +43,7 @@ vi.mock("../../lib/library/coverCache", () => ({
   getCachedLibraryCoverUrl: vi.fn(async () => null),
   getLibraryCoverProblem: vi.fn(() => null),
   getSessionLibraryCoverUrl: vi.fn(() => null),
+  promoteLibraryCover: vi.fn(),
   libraryCoverCacheKey: vi.fn((_scope, manga: Manga) => `test-cover:${manga.id}`),
   setSessionLibraryCoverUrl: vi.fn(),
 }));
