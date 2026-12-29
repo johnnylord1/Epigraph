@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createProductionRestoreWorkflow, type MangaRestoreData } from "../../lib/backup/productionRestoreWorkflow";
+  import { fitVerticalMenu } from "../../lib/ui/fitVerticalMenu";
   import { restoreStageProgress, type RestoreInstallProgress } from "../../lib/backup/restoreStageProgress";
   import { loadKeepReachable, saveKeepReachable } from "../../lib/keepReachable";
   import { subpageBack } from "../../lib/shell/subpageBack.svelte";
@@ -4664,7 +4665,7 @@
                       <svg class="select-caret" class:open={selectOpen === "general-app-language"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "general-app-language"}
-                      <div class="select-menu select-menu--scroll">
+                      <div class="select-menu" {@attach fitVerticalMenu}>
                         {#each APP_LANGUAGE_OPTIONS as option}
                           <button
                             class="select-option"
@@ -4772,7 +4773,7 @@
                         <svg class="select-caret" class:open={selectOpen === "general-server-standby-idle"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                       </button>
                       {#if selectOpen === "general-server-standby-idle"}
-                        <div class="select-menu">
+                        <div class="select-menu" {@attach fitVerticalMenu}>
                           {#each [5, 10, 15, 30] as minutes}
                             <button
                               class="select-option"
@@ -4802,7 +4803,7 @@
                         <svg class="select-caret" class:open={selectOpen === "general-idle-timeout"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                       </button>
                       {#if selectOpen === "general-idle-timeout"}
-                        <div class="select-menu">
+                        <div class="select-menu" {@attach fitVerticalMenu}>
                           {#each [0, 1, 2, 5, 10, 15, 30] as value}
                             <button
                               class="select-option"
@@ -4973,7 +4974,7 @@
                         <svg class="select-caret" class:open={selectOpen === "general-profile"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                       </button>
                       {#if selectOpen === "general-profile"}
-                        <div class="select-menu">
+                        <div class="select-menu" {@attach fitVerticalMenu}>
                           {#each profileOptions as profile (profile.id)}
                             <button
                               class="select-option"
@@ -5123,7 +5124,7 @@
                         <svg class="select-caret" class:open={selectOpen === "source-language"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                       </button>
                       {#if selectOpen === "source-language"}
-                        <div class="select-menu">
+                        <div class="select-menu" {@attach fitVerticalMenu}>
                           {#each preferredLanguages as lang (lang.code)}
                             <button class="select-option" class:active={preferredLanguage === lang.code} type="button" onclick={() => { updateSettings({ preferredExtensionLang: lang.code }); selectOpen = null; }}>{lang.label}</button>
                           {/each}
@@ -5289,7 +5290,7 @@
                       <svg class="select-caret" class:open={selectOpen === "appearance-title-font"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "appearance-title-font"}
-                      <div class="select-menu">
+                      <div class="select-menu" {@attach fitVerticalMenu}>
                         {#each APPEARANCE_TITLE_FONTS as font (font.id)}
                           <button
                             class="select-option"
@@ -5534,7 +5535,7 @@
                       <svg class="select-caret" class:open={selectOpen === "library-update-interval"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "library-update-interval"}
-                      <div class="select-menu">
+                      <div class="select-menu" {@attach fitVerticalMenu}>
                         {#each [6, 12, 24, 48] as hours}
                           <button
                             class="select-option"
@@ -5563,7 +5564,7 @@
                       <svg class="select-caret" class:open={selectOpen === "library-update-intensity"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "library-update-intensity"}
-                      <div class="select-menu">
+                      <div class="select-menu" {@attach fitVerticalMenu}>
                         {#each ["eco", "balanced", "fast"] as intensity}
                           <button
                             class="select-option"
@@ -5645,7 +5646,7 @@
                       <svg class="select-caret" class:open={selectOpen === "books-type-filter"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "books-type-filter"}
-                      <div class="select-menu">
+                      <div class="select-menu" {@attach fitVerticalMenu}>
                         {#each BOOKS_TYPE_OPTIONS as option}
                           <button
                             class="select-option"
@@ -5673,7 +5674,7 @@
                       <svg class="select-caret" class:open={selectOpen === "books-status-filter"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "books-status-filter"}
-                      <div class="select-menu">
+                      <div class="select-menu" {@attach fitVerticalMenu}>
                         {#each BOOKS_FILTER_OPTIONS as option}
                           <button
                             class="select-option"
@@ -5828,7 +5829,7 @@
                       <svg class="select-caret" class:open={selectOpen === "perf-render-limit"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "perf-render-limit"}
-                      <div class="select-menu">
+                      <div class="select-menu" {@attach fitVerticalMenu}>
                         {#each [[48,"library_display_auto"],[12,"12"],[24,"24"],[96,"96"],[200,"200"]] as [v, l]}
                           <button class="select-option" class:active={(store.settings.renderLimit ?? 48) === v} type="button" onclick={() => { updateSettings({ renderLimit: Number(v) }); selectOpen = null; }}>{v === 48 ? $_("library_display_auto") : l}</button>
                         {/each}
@@ -6190,7 +6191,7 @@
                         <svg class="select-caret" class:open={selectOpen === "storage-dl-at-once"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                       </button>
                       {#if selectOpen === "storage-dl-at-once"}
-                        <div class="select-menu">
+                        <div class="select-menu" {@attach fitVerticalMenu}>
                           {#each downloadsAtOnceOptions as option (option)}
                             <button class="select-option" class:active={downloadsAtOnce === option} type="button" onclick={() => { saveDownloadsAtOnce(option); selectOpen = null; }}>{option}</button>
                           {/each}
@@ -6210,7 +6211,7 @@
                       <svg class="select-caret" class:open={selectOpen === "storage-dl-new"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "storage-dl-new"}
-                      <div class="select-menu">
+                      <div class="select-menu" {@attach fitVerticalMenu}>
                         {#each ["never", "always"] as const as option (option)}
                           <button class="select-option" class:active={downloadNewChapters === option} type="button" onclick={() => { saveServerSetting("downloadNewChapters", option); selectOpen = null; }}>{option === "always" ? $_("settings_storagePane_always") : $_("settings_storagePane_never")}</button>
                         {/each}
@@ -6229,7 +6230,7 @@
                       <svg class="select-caret" class:open={selectOpen === "storage-dl-reading"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "storage-dl-reading"}
-                      <div class="select-menu">
+                      <div class="select-menu" {@attach fitVerticalMenu}>
                         {#each ["off", "2", "3", "5", "10"] as const as option (option)}
                           <button class="select-option" class:active={downloadAhead === option} type="button" onclick={() => { updateSettings({ downloadWhileReading: option }); selectOpen = null; }}>{option === "off" ? $_("common_off") : $_("settings_storagePane_nextChapters", { count: option })}</button>
                         {/each}
@@ -6254,7 +6255,7 @@
                       <svg class="select-caret" class:open={selectOpen === "storage-delete-after"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "storage-delete-after"}
-                      <div class="select-menu">
+                      <div class="select-menu" {@attach fitVerticalMenu}>
                         {#each ["never", "immediately", "7d", "30d"] as const as option (option)}
                           <button class="select-option" class:active={deleteAfterReading === option} type="button" onclick={() => { updateSettings(buildDeleteAfterReadingPatch(store.settings, option)); selectOpen = null; }}>{$_(DELETE_AFTER_KEYS[option])}</button>
                         {/each}
@@ -6301,7 +6302,7 @@
                       <svg class="select-caret" class:open={selectOpen === "storage-auto-backup"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "storage-auto-backup"}
-                      <div class="select-menu">
+                      <div class="select-menu" {@attach fitVerticalMenu}>
                         {#each ["off", "daily", "weekly"] as const as option (option)}
                           <button class="select-option" class:active={backupDays === BACKUP_DAYS[option]} type="button" onclick={() => { saveServerSetting("autoBackupSchedule", option); selectOpen = null; }}>{backupDaysLabel(BACKUP_DAYS[option])}</button>
                         {/each}
@@ -6965,7 +6966,7 @@
                           <svg class="select-caret" class:open={selectOpen === "flare-timeout"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                         </button>
                         {#if selectOpen === "flare-timeout"}
-                          <div class="select-menu">
+                          <div class="select-menu" {@attach fitVerticalMenu}>
                             {#each flareTimeoutOptions as seconds (seconds)}
                               <button class="select-option" class:active={flareTimeout === seconds} type="button" onclick={() => changeFlareTimeout(seconds)}>{seconds} s</button>
                             {/each}
@@ -7723,10 +7724,9 @@
   .select-btn { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; font-size: 12px; font-weight: 600; color: var(--component-settings-text-primary); background: var(--component-settings-input-bg); border: 1px solid var(--component-settings-input-border); border-radius: var(--component-settings-select-button-radius); padding: 0 12px; cursor: pointer; min-width: 130px; transition: background 250ms ease, transform 450ms var(--ui-spring); }
   .select-btn:hover { background: var(--component-settings-surface-overlay); }
   .select-btn--wide { min-width: 190px; }
-  .select-menu--scroll { max-height: min(320px, calc(var(--visual-vh, 100vh) - 160px)); overflow-y: auto; overscroll-behavior: contain; }
   .select-caret { color: var(--text-faint); transition: transform var(--t-base); flex-shrink: 0; margin-left: auto; }
   .select-caret.open { transform: rotate(180deg); }
-  .select-menu { position: absolute; top: calc(100% + 4px); right: 0; min-width: 100%; background: var(--component-settings-select-menu-bg); border: 1px solid var(--component-settings-select-menu-border); border-radius: var(--radius-md); padding: var(--sp-1); z-index: var(--component-settings-select-menu-z-index); box-shadow: var(--component-settings-select-menu-shadow); animation: scaleIn 320ms var(--ui-spring) both; transform-origin: top right; }
+  .select-menu { position: absolute; top: calc(100% + 4px); right: 0; width: max-content; min-width: 100%; max-width: 280px; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; background: var(--component-settings-select-menu-bg); border: 1px solid var(--component-settings-select-menu-border); border-radius: var(--radius-md); padding: var(--sp-1); z-index: var(--component-settings-select-menu-z-index); box-shadow: var(--component-settings-select-menu-shadow); animation: scaleIn 320ms var(--ui-spring) both; transform-origin: top right; }
   .select-option { display: block; width: 100%; padding: 6px var(--sp-3); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--text-secondary); background: none; border: none; cursor: pointer; text-align: left; transition: background var(--t-fast), color var(--t-fast); }
   .select-option:hover { background: var(--bg-overlay); color: var(--text-primary); }
   .select-option.active { color: var(--accent-fg); background: var(--accent-muted); }
