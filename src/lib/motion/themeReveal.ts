@@ -101,13 +101,16 @@ export function rehearseThemeReveal(reveal: ThemeReveal, host: HTMLElement): voi
 }
 
 /**
- * Lets the page around the circle sink into the window's own dark. Without it the circle between two themes of
- * nearly the same background (Nocturne and Dark) opens unseen.
+ * Lets the page around the circle settle into a deeper shade of the theme it is leaving, so the circle reads as
+ * one theme's color giving way to the next. Without it the circle between two themes of nearly the same
+ * background (Nocturne and Dark) opens unseen.
  */
 function sinkSurround(): HTMLElement {
   const surround = document.createElement("div");
   surround.className = "theme-reveal-surround";
-  surround.style.backgroundColor = getComputedStyle(document.documentElement).backgroundColor;
+  // In a burst the page still wears the theme from before it: the last circle is what is on screen.
+  const leaving = circles.at(-1)?.circle.dataset.theme ?? document.documentElement.dataset.theme;
+  if (leaving) surround.dataset.theme = leaving;
   document.body.append(surround);
   return surround;
 }

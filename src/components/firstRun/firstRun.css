@@ -116,7 +116,13 @@ html[data-theme="light-contrast"],
   inset: 0;
   z-index: 1;
   pointer-events: none;
+  /* The color of the theme that is leaving (its own data-theme), a shade deeper. */
+  background: oklch(from var(--ep-bg-base) calc(l * var(--fr-leaving-depth, 0.7)) calc(c * var(--fr-leaving-chroma, 2)) h);
   animation: theme-reveal-sink 250ms ease both;
+}
+.theme-reveal-surround:is([data-theme="light"], [data-theme="mist"], [data-theme="sepia"], [data-theme="light-contrast"]) {
+  --fr-leaving-depth: 0.94;
+  --fr-leaving-chroma: 1.5;
 }
 @keyframes theme-reveal-sink { from { opacity: 0; } }
 /* The copy takes the rail's exact scroll position; snapping moved it by up to a card. */

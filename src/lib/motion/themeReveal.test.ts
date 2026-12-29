@@ -120,6 +120,18 @@ describe("revealThemeChange", () => {
     expect(surrounds()).toBe(0);
   });
 
+  it("gives the page around the circle the theme that is leaving, also within a burst", () => {
+    const leaving = () => [...document.querySelectorAll<HTMLElement>(".theme-reveal-surround")].map((element) => element.dataset.theme);
+    document.documentElement.dataset.theme = "nocturne";
+    choose("dark");
+    vi.advanceTimersByTime(50);
+    choose("light");
+    vi.advanceTimersByTime(50);
+    expect(leaving()).toEqual(["nocturne", "dark"]);
+    finishThemeReveal();
+    delete document.documentElement.dataset.theme;
+  });
+
   it("swaps at once without motion or without a pointer", () => {
     revealThemeChange(() => { theme = "light"; });
     expect(theme).toBe("light");

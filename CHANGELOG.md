@@ -29,7 +29,7 @@ All notable user-facing changes to Epigraph are documented here.
 - Covers that are still loading breathe softly, and one that cannot be loaded no longer shows the broken-image icon. The large cover on Home no longer stays on the previous work for a moment.
 - Opening an online book from Browse or search shows that it is opening, and says which source did not answer when it fails.
 - On Home and in the Library, the title beside the large cover starts level with the top of the cover instead of sitting at its foot.
-- Clicking quickly through the themes in the first run animates every one: each opens over the last instead of cutting it short and swapping at once. The page around the circle darkens while it opens, so the change also shows between Nocturne and Dark.
+- Clicking quickly through the themes in the first run animates every one: each opens over the last instead of cutting it short and swapping at once. The page around the circle takes a deeper shade of the theme you are leaving, so the change also shows between Nocturne and Dark.
 - Double-clicking the title bar maximizes the window again; it used to go back to its size at once. A press on the bar also asks Windows to move the window only once.
 - The Library now keeps its top breathing room above the scroll edge when you scroll down, so covers are no longer clipped right against the Comics / Books header.
 - Interactive controls across the Desktop app (cards, buttons, tabs, menus, switches, sliders and selectors) now show the pointer cursor on hover, while disabled items keep the default cursor.
