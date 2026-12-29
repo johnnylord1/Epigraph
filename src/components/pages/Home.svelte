@@ -40,6 +40,7 @@
     getLibraryCoverProblem,
     getSessionLibraryCoverUrl,
     libraryCoverCacheKey,
+    wasLibraryCoverMissingAtLaunch,
   } from "../../lib/library/coverCache";
   import { fetchSyncedComicHistory } from "../../lib/history/syncedComicHistory";
   import { summarizeReadingWeek } from "../../lib/history/week";
@@ -183,6 +184,8 @@
     coverCacheGeneration: store.libraryCoverCacheGeneration,
   });
   let homeCachedCovers = $state(new Map<string, string>());
+  /** Covers asked for while the server was still starting are asked for again once it answers. */
+  let homeCoverServerStarts = $state(0);
 
   function resolveHomeMangaCover(manga: Manga | undefined, fallbackThumb = ""): string {
     void store.libraryCoverRetry.version;
@@ -190,8 +193,7 @@
       const key = libraryCoverCacheKey(homeCoverScope, manga);
       const cached = homeCachedCovers.get(key) ?? getSessionLibraryCoverUrl(homeCoverScope, manga);
       if (cached) return cached;
-      const problem = getLibraryCoverProblem(homeCoverScope, manga);
-      if (problem === "refused" || problem === "slow") return "";
+      if (wasLibraryCoverMissingAtLaunch(homeCoverScope, manga)) return "";
       return resolveMangaCoverUrl(
         fallbackThumb
           ? { thumbnailUrl: fallbackThumb, thumbnailUrlLastFetched: manga.thumbnailUrlLastFetched }
@@ -214,6 +216,7 @@
 
   onMount(() => {
     const handleServerReady = () => {
+      homeCoverServerStarts += 1;
       if (isHomeForeground()) {
         pendingLibraryReload = false;
         pendingHomeMetaReload = false;
@@ -902,7 +905,7 @@
   });
 
   const homeDisplayedCoverSignature = $derived(
-    `${store.libraryCoverRetry.version}::${homeDisplayedMangas.map((manga) => libraryCoverCacheKey(homeCoverScope, manga)).join("|")}`,
+    `${store.libraryCoverRetry.version}::${homeCoverServerStarts}::${homeDisplayedMangas.map((manga) => libraryCoverCacheKey(homeCoverScope, manga)).join("|")}`,
   );
 
   // Read Home's few comic covers from the same on-disk cache as the Library so they appear even
@@ -931,12 +934,12 @@
         }
         if (changed) homeCachedCovers = next;
       }
-      for (const manga of missing) {
-        if (cancelled) return;
+      // All at once: a cover whose site is gone takes a while to say so, and must not hold back the others.
+      await Promise.all(missing.map(async (manga) => {
         const problem = getLibraryCoverProblem(scope, manga);
-        if (problem === "refused" || problem === "slow") continue;
+        if (problem === "refused" || problem === "slow") return;
         const cached = await cacheLibraryCoverFromServer(scope, manga, true);
-        if (cancelled || !cached) continue;
+        if (cancelled || !cached) return;
         const key = libraryCoverCacheKey(scope, manga);
         const current = untrack(() => homeCachedCovers);
         if (current.get(key) !== cached) {
@@ -944,7 +947,7 @@
           next.set(key, cached);
           homeCachedCovers = next;
         }
-      }
+      }));
     });
     return () => { cancelled = true; };
   });

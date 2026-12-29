@@ -29,7 +29,10 @@ type PersistedCoverProblem = { problem: "refused" | "slow"; expiresAt: number };
 const coverRequests = createCoverRequestQueue();
 const coverProblems = new Map<string, LibraryCoverProblem>();
 const syncedCoverRequests = new Map<string, Promise<string | null>>();
+/** The covers that were already missing when the app opened. */
+const missingAtLaunch = new Set<string>();
 let persistedCoverProblems: Map<string, PersistedCoverProblem> | null = null;
+let persistedCoverProblemsTimer: ReturnType<typeof setTimeout> | null = null;
 
 function readPersistedCoverProblems(): Map<string, PersistedCoverProblem> {
   if (persistedCoverProblems) return persistedCoverProblems;
@@ -49,6 +52,7 @@ function readPersistedCoverProblems(): Map<string, PersistedCoverProblem> {
       const expiresAt = Number(entry.expiresAt);
       if ((problem === "refused" || problem === "slow") && Number.isFinite(expiresAt) && expiresAt > now) {
         map.set(key, { problem, expiresAt });
+        missingAtLaunch.add(key);
       }
     }
   } catch {
@@ -57,7 +61,14 @@ function readPersistedCoverProblems(): Map<string, PersistedCoverProblem> {
   return map;
 }
 
+/** Many covers fail together, and each write holds all of them. */
 function writePersistedCoverProblems() {
+  persistedCoverProblemsTimer ??= setTimeout(flushPersistedCoverProblems, 500);
+}
+
+function flushPersistedCoverProblems() {
+  if (persistedCoverProblemsTimer !== null) clearTimeout(persistedCoverProblemsTimer);
+  persistedCoverProblemsTimer = null;
   if (!persistedCoverProblems) return;
   try {
     if (typeof localStorage === "undefined") return;
@@ -99,9 +110,9 @@ function rememberCoverProblem(scope: CoverCacheScope, manga: Manga, lookupKey: s
 function clearCoverProblem(scope: CoverCacheScope, manga: Manga, lookupKey: string) {
   coverProblems.delete(lookupKey);
   const persisted = readPersistedCoverProblems();
-  if (persisted.delete(persistedProblemKey(scope, manga))) {
-    writePersistedCoverProblems();
-  }
+  const key = persistedProblemKey(scope, manga);
+  missingAtLaunch.delete(key);
+  if (persisted.delete(key)) writePersistedCoverProblems();
 }
 
 function scopeProfileId(scope: CoverCacheScope) {
@@ -278,21 +289,27 @@ export async function cacheSyncedComicCover(
   return request;
 }
 
-/** What went wrong the last time this cover was asked for, or null when nothing did. */
+/** What went wrong the last time this cover was asked for since the app opened, or null when nothing did. */
 export function getLibraryCoverProblem(scope: CoverCacheScope, manga: Manga): LibraryCoverProblem | null {
-  const lookupKey = cacheLookupKey(scope, manga);
-  const inMemory = coverProblems.get(lookupKey);
-  if (inMemory) return inMemory;
-  const persisted = readPersistedCoverProblems();
-  const key = persistedProblemKey(scope, manga);
-  const entry = persisted.get(key);
-  if (!entry) return null;
-  if (entry.expiresAt <= Date.now()) {
-    persisted.delete(key);
-    writePersistedCoverProblems();
-    return null;
-  }
-  return entry.problem;
+  return coverProblems.get(cacheLookupKey(scope, manga)) ?? null;
+}
+
+/**
+ * Whether a card shows its icon at once instead of waiting: the cover did not come now, or the last time the
+ * app was open. An earlier failure only decides that. The cover is still asked for again, as every cover
+ * fails while the computer is without internet.
+ */
+export function isLibraryCoverMissing(scope: CoverCacheScope, manga: Manga): boolean {
+  const problem = getLibraryCoverProblem(scope, manga);
+  if (problem === "refused" || problem === "slow") return true;
+  const entry = readPersistedCoverProblems().get(persistedProblemKey(scope, manga));
+  return entry !== undefined && entry.expiresAt > Date.now();
+}
+
+/** The same, but only from before: a page that shows a cover by itself must not lose it to a failure now. */
+export function wasLibraryCoverMissingAtLaunch(scope: CoverCacheScope, manga: Manga): boolean {
+  readPersistedCoverProblems();
+  return missingAtLaunch.has(persistedProblemKey(scope, manga));
 }
 
 /** Forgets remembered cover problems so those works are asked of the server again next time they are shown. */
@@ -301,18 +318,18 @@ export function forgetLibraryCoverProblems(scope: CoverCacheScope, mangas: reado
   let changed = false;
   for (const manga of mangas) {
     coverProblems.delete(cacheLookupKey(scope, manga));
-    if (persisted.delete(persistedProblemKey(scope, manga))) changed = true;
+    const key = persistedProblemKey(scope, manga);
+    missingAtLaunch.delete(key);
+    if (persisted.delete(key)) changed = true;
   }
   if (changed) writePersistedCoverProblems();
 }
 
-/** Forgets a remembered cover problem so the work is asked of the server again next time it is shown. */
-export function forgetLibraryCoverProblem(scope: CoverCacheScope, manga: Manga): void {
-  forgetLibraryCoverProblems(scope, [manga]);
-}
-
-export function resetPersistedCoverProblemsForTests(): void {
+/** Leaves the module as it is when the app opens again. */
+export function reopenCoverProblemsForTests(): void {
+  flushPersistedCoverProblems();
   coverProblems.clear();
+  missingAtLaunch.clear();
   persistedCoverProblems = null;
 }
 

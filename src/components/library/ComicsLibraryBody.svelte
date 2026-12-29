@@ -19,6 +19,7 @@
     clearSessionLibraryCoverUrl,
     getCachedLibraryCoverUrl,
     getLibraryCoverProblem,
+    isLibraryCoverMissing,
     promoteLibraryCover,
     getSessionLibraryCoverUrl,
     libraryCoverCacheKey,
@@ -526,8 +527,7 @@
     const coverKey = getCoverStateKey(manga);
     if (cachedCoverUrls.has(coverKey)) return false;
     if (failedCoverKeys.has(coverKey) || hasLibraryCoverFailed(coverKey)) return true;
-    const problem = getLibraryCoverProblem(coverCacheScope(), manga);
-    return problem === "refused" || problem === "slow";
+    return isLibraryCoverMissing(coverCacheScope(), manga);
   }
 
   function getCoverSrc(manga: Manga): string {
@@ -959,7 +959,6 @@
       const coverKey = getCoverStateKey(manga);
       if (
         !manga.thumbnailUrl
-        || isCoverFailed(manga)
         || cachedCoverUrls.has(coverKey)
         || coverCacheCheckedKeys.has(coverKey)
         || (coverRetryCounts.get(coverKey) ?? 0) > 0

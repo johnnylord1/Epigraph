@@ -10,6 +10,7 @@ import {
   findUncachedLibraryCovers,
   getCachedLibraryCoverUrl,
   getLibraryCoverProblem,
+  isLibraryCoverMissing,
   getSessionLibraryCoverUrl,
   libraryCoverCacheKey,
   setSessionLibraryCoverUrl,
@@ -42,6 +43,7 @@ vi.mock("../../lib/library/coverCache", () => ({
   findUncachedLibraryCovers: vi.fn(async (): Promise<Manga[]> => []),
   getCachedLibraryCoverUrl: vi.fn(async () => null),
   getLibraryCoverProblem: vi.fn(() => null),
+  isLibraryCoverMissing: vi.fn(() => false),
   getSessionLibraryCoverUrl: vi.fn(() => null),
   promoteLibraryCover: vi.fn(),
   libraryCoverCacheKey: vi.fn((_scope, manga: Manga) => `test-cover:${manga.id}`),
@@ -113,6 +115,9 @@ describe("ComicsLibraryBody", () => {
     vi.mocked(getCachedLibraryCoverUrl).mockResolvedValue(null);
     vi.mocked(getLibraryCoverProblem).mockReset();
     vi.mocked(getLibraryCoverProblem).mockReturnValue(null);
+    vi.mocked(isLibraryCoverMissing).mockReset();
+    vi.mocked(isLibraryCoverMissing).mockImplementation((scope, work) =>
+      ["refused", "slow"].includes(getLibraryCoverProblem(scope, work) ?? ""));
     vi.mocked(getSessionLibraryCoverUrl).mockReset();
     vi.mocked(getSessionLibraryCoverUrl).mockReturnValue(null);
     vi.mocked(libraryCoverCacheKey).mockReset();
@@ -809,9 +814,11 @@ describe("ComicsLibraryBody", () => {
     await waitFor(() => expect(shown()).toBe(after));
   });
 
-  test("shows a previously refused cover as missing right away without re-requesting it until recovery", async () => {
+  test("shows a cover missing since the last run as its icon at once and still asks for it, in case it is back", async () => {
     const target = manga({ id: 74, title: "Remembered Dead Cover", thumbnailUrl: "/covers/dead.jpg", unreadCount: 0, chapterCount: 1 });
-    vi.mocked(getLibraryCoverProblem).mockReturnValue("refused");
+    vi.mocked(isLibraryCoverMissing).mockReturnValue(true);
+    let answer: (path: string | null) => void = () => {};
+    vi.mocked(cacheLibraryCoverFromServer).mockReset().mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
     const vm: ComicsSectionVM = {
       kind: "comics", sectionTabs: [], collections: [],
       toolbar: { searchValue: "", searchPlaceholder: "Search", sortMode: "az", sortDir: "asc", sortOptions: [], filterValue: "ALL", filterOptions: [] },
@@ -820,21 +827,16 @@ describe("ComicsLibraryBody", () => {
     };
     const props = {
       vm, mangas: [target], categories: [], categoryMangaMap: new Map<number, Manga[]>(), renderLimit: 48, viewKey: "library",
-      coverRecoveryVersions: new Map<number, number>(),
     };
-    const { container, rerender } = render(ComicsLibraryBody, { props });
+    const { container } = render(ComicsLibraryBody, { props });
 
+    await waitFor(() => expect(cacheLibraryCoverFromServer).toHaveBeenCalledTimes(1));
     expect(container.querySelector(".cover-fallback")).toBeTruthy();
     expect(container.querySelector(".cover-waiting")).toBeNull();
-    expect(cacheLibraryCoverFromServer).not.toHaveBeenCalled();
 
     const healed = `${window.location.origin}/__vitest__/favicon.svg?healed`;
-    vi.mocked(cacheLibraryCoverFromServer).mockImplementationOnce(async () => {
-      vi.mocked(getLibraryCoverProblem).mockReturnValue(null);
-      return healed;
-    });
-    await rerender({ ...props, coverRecoveryVersions: new Map([[74, 1]]) });
-    await waitFor(() => expect(cacheLibraryCoverFromServer).toHaveBeenCalledTimes(1));
+    vi.mocked(isLibraryCoverMissing).mockReturnValue(false);
+    answer(healed);
     await waitFor(() => expect(container.querySelector("img.cover")?.getAttribute("src")).toBe(healed));
   });
 

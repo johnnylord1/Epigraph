@@ -3,11 +3,13 @@ import type { Manga } from "../types";
 import {
   cacheLibraryCoverFromServer,
   findUncachedLibraryCovers,
-  forgetLibraryCoverProblem,
+  forgetLibraryCoverProblems,
   getCachedLibraryCoverUrl,
   getLibraryCoverProblem,
+  isLibraryCoverMissing,
   libraryCoverCacheKey,
-  resetPersistedCoverProblemsForTests,
+  reopenCoverProblemsForTests,
+  wasLibraryCoverMissingAtLaunch,
 } from "./coverCache";
 
 const { invokeMock } = vi.hoisted(() => ({
@@ -131,7 +133,7 @@ describe("library cover cache", () => {
     await expect(findUncachedLibraryCovers(scope, [manga])).resolves.toEqual([manga]);
   });
 
-  it("remembers refused and slow covers across restarts, never offline, and retries when a source is installed", async () => {
+  it("remembers across restarts which covers are missing, but still asks for them again", async () => {
     const storeMap = new Map<string, string>();
     const storage = {
       getItem: (key: string) => storeMap.get(key) ?? null,
@@ -140,7 +142,7 @@ describe("library cover cache", () => {
     };
     const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
     Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true, writable: true });
-    resetPersistedCoverProblemsForTests();
+    reopenCoverProblemsForTests();
     try {
       const scope = { profileId: "PERSIST", serverUrl: "http://127.0.0.1:4567", coverCacheGeneration: 0 };
       const orphan = { ...manga, id: 101, source: null } as Manga;
@@ -154,22 +156,38 @@ describe("library cover cache", () => {
       invokeMock.mockRejectedValueOnce("library_cover_offline");
       await cacheLibraryCoverFromServer(scope, offlineWork);
 
+      expect(wasLibraryCoverMissingAtLaunch(scope, orphan)).toBe(false);
+
       // Simulate a fresh restart by clearing in-memory state and reloading from storage.
-      resetPersistedCoverProblemsForTests();
-      expect(getLibraryCoverProblem(scope, orphan)).toBe("refused");
-      expect(getLibraryCoverProblem(scope, slowWork)).toBe("slow");
-      expect(getLibraryCoverProblem(scope, offlineWork)).toBeNull();
+      reopenCoverProblemsForTests();
+      expect(isLibraryCoverMissing(scope, orphan)).toBe(true);
+      expect(isLibraryCoverMissing(scope, slowWork)).toBe(true);
+      expect(isLibraryCoverMissing(scope, offlineWork)).toBe(false);
+      expect(wasLibraryCoverMissingAtLaunch(scope, slowWork)).toBe(true);
+      // Nothing asked yet since the app opened, so every page asks: the internet may be back.
+      expect(getLibraryCoverProblem(scope, orphan)).toBeNull();
+      expect(getLibraryCoverProblem(scope, slowWork)).toBeNull();
       const raw = storeMap.get("epigraph_library_cover_problems_v1") ?? "";
       expect(raw).not.toContain("offline");
 
       // Installing the missing extension changes the work's source, invalidating the remembered dead cover.
-      expect(getLibraryCoverProblem(scope, { ...orphan, source: { id: "source-9", name: "src", displayName: "Src" } })).toBeNull();
+      expect(isLibraryCoverMissing(scope, { ...orphan, source: { id: "source-9", name: "src", displayName: "Src" } })).toBe(false);
 
-      // Explicit forget clears the remembered failure.
-      forgetLibraryCoverProblem(scope, orphan);
-      expect(getLibraryCoverProblem(scope, orphan)).toBeNull();
+      // The server still starting says nothing about the cover, so its icon stays.
+      invokeMock.mockRejectedValueOnce("library_cover_offline");
+      await cacheLibraryCoverFromServer(scope, orphan);
+      expect(isLibraryCoverMissing(scope, orphan)).toBe(true);
+
+      invokeMock.mockResolvedValueOnce("C:/covers/slow.jpg");
+      expect(await cacheLibraryCoverFromServer(scope, slowWork)).toBeTruthy();
+      expect(isLibraryCoverMissing(scope, slowWork)).toBe(false);
+      expect(wasLibraryCoverMissingAtLaunch(scope, slowWork)).toBe(false);
+      forgetLibraryCoverProblems(scope, [orphan]);
+      reopenCoverProblemsForTests();
+      expect(isLibraryCoverMissing(scope, orphan)).toBe(false);
+      expect(isLibraryCoverMissing(scope, slowWork)).toBe(false);
     } finally {
-      resetPersistedCoverProblemsForTests();
+      reopenCoverProblemsForTests();
       if (previousDescriptor) Object.defineProperty(globalThis, "localStorage", previousDescriptor);
       else delete (globalThis as Record<string, unknown>).localStorage;
     }
