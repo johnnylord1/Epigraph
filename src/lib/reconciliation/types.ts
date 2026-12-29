@@ -111,6 +111,8 @@ export interface ReconciliationClusterResult {
   sampleManga: ParsedBackupManga[];
   selectedCandidate: ReconciliationCandidate | null;
   candidates: ReconciliationCandidate[];
+  /** No replacement was looked for, so having none says nothing. */
+  notSearched?: true;
 }
 
 export interface ReconciliationWarning {

@@ -15,10 +15,10 @@ const f = vi.hoisted(() => ({
   payloads: ["books", "novels", "app"],
   parityTitles: [] as { sourceId: string; url: string; hasCategories: boolean }[],
   parityCategoryIds: [0, 3], failCategoryAdd: false,
-  wakes: [] as string[], holds: 0, holdsDuringSend: [] as number[],
+  wakes: [] as string[], wakeAnswers: [] as boolean[], holds: 0, holdsDuringSend: [] as number[],
 }));
 vi.mock("../serverLifecycle", () => ({
-  ensureServerAwakeFor: async (reason: string) => { f.wakes.push(reason); return true; },
+  ensureServerAwakeFor: async (reason: string) => { f.wakes.push(reason); return f.wakeAnswers.shift() ?? true; },
   holdServerAwake: () => { f.holds += 1; let held = true; return () => { if (held) f.holds -= 1; held = false; }; },
 }));
 vi.mock("../../store/state.svelte", () => ({
@@ -74,7 +74,7 @@ import { createProductionRestoreWorkflow } from "./productionRestoreWorkflow";
 import { createProductionFirstRunBackupWorkflow } from "./firstRunBackupWorkflow";
 const backup = (content = "one", name = "backup.epigraphbk") => new File([new Uint8Array([0x50, 0x4b]), content], name, { lastModified: 1 });
 
-beforeEach(() => { f.calls = []; f.failNovel = false; f.backendOffline = false; f.novelReady = true; f.parseApp = null; f.mangaInspectFailures = 0; f.store.runtimeResolvedLocalProfileId = "production-test"; f.payloads = ["books", "novels", "app"]; f.parityTitles = []; f.parityCategoryIds = [0, 3]; f.failCategoryAdd = false; f.store.runtimeServerUrl = "http://localhost:4567"; f.store.settings.defaultLocalProfileId = "current"; f.wakes = []; f.holds = 0; f.holdsDuringSend = []; });
+beforeEach(() => { f.calls = []; f.failNovel = false; f.backendOffline = false; f.novelReady = true; f.parseApp = null; f.mangaInspectFailures = 0; f.store.runtimeResolvedLocalProfileId = "production-test"; f.payloads = ["books", "novels", "app"]; f.parityTitles = []; f.parityCategoryIds = [0, 3]; f.failCategoryAdd = false; f.store.runtimeServerUrl = "http://localhost:4567"; f.store.settings.defaultLocalProfileId = "current"; f.wakes = []; f.wakeAnswers = []; f.holds = 0; f.holdsDuringSend = []; });
 describe("active production restore contract", () => {
   it.each(["native", "epigraph"])("refuses an unavailable explicit Manga mapping during %s readiness", async format => {
     f.blockMangaChoice = true; f.payloads = ["manga"];
@@ -86,6 +86,13 @@ describe("active production restore contract", () => {
       expect(workflow.snapshot().units).toEqual({});
       expect(f.calls).toEqual([]);
     } finally { f.blockMangaChoice = false; }
+  });
+  it("waits for a server that is slow to start, and says so when it stays silent", async () => {
+    const source = () => new File(["source"], "source.tachibk");
+    f.wakeAnswers = [false, true];
+    expect((await createProductionRestoreWorkflow().inspectFiles([source()]))[0].status).toBe("ready");
+    f.wakeAnswers = [false, false]; f.backendOffline = true;
+    expect((await createProductionRestoreWorkflow().inspectFiles([source()]))[0]).toMatchObject({ status: "invalid", error: "RESTORE_SERVER_SILENT" });
   });
   it("keeps library categories that the backup does not bring, as Mihon does", async () => {
     f.parityTitles = [{ sourceId: "1", url: "/kept", hasCategories: false }];

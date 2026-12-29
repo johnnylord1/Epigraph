@@ -330,8 +330,8 @@ describe("final derived theme gate", () => {
       runtime: runtime.length,
       neutral: neutral.length,
     }).toEqual({
-      componentColors: 939,
-      editable: 839,
+      componentColors: 936,
+      editable: 836,
       absolute: 133,
       absoluteOnly: 0,
       mixedEditableAbsolute: 133,

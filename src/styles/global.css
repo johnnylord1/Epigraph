@@ -6,6 +6,8 @@
 @import "./nocturne-port.css";
 @import "./ui-motion.css";
 @import "./redesign.css";
+@import "./select.css";
+@import "./covers.css";
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 

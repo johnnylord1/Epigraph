@@ -210,5 +210,4 @@
   .rp-row.rp-row--stack .rp-seg { margin-left: 0; justify-content: flex-start; }
   .rp-row input:not([type="color"]) { min-width: 0; flex: 1; color: inherit; background: transparent; border: 0; }
   .rp-row input[type="color"] { width: 28px; height: 22px; border: 0; padding: 0; background: transparent; }
-  option { background: var(--color-reader-panel-source); color: var(--ep-ink-1); }
 </style>

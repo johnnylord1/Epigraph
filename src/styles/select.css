@@ -1,0 +1,109 @@
+/* Every <select> opens the app's own menu instead of the system list. The element stays native, so
+   keyboard, typeahead and screen readers work as before; only the list is drawn here. The reader's
+   invisible selects work too: the picker is in the top layer, outside their opacity. */
+option {
+  color: var(--ep-ink-1);
+  background: var(--ep-bg-overlay);
+}
+
+@supports (appearance: base-select) {
+  /* Components reset their closed select with appearance: none, which would also bring the system list back. */
+  select,
+  ::picker(select) {
+    appearance: base-select !important;
+  }
+
+  /* The closed value keeps one line and its own caret beside it. */
+  select {
+    align-items: center;
+    min-inline-size: 0;
+    min-block-size: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  select::picker-icon {
+    display: none;
+  }
+
+  ::picker(select) {
+    box-sizing: border-box;
+    min-width: max(anchor-size(self-inline), 132px);
+    max-width: min(360px, calc(100vw - 16px));
+    max-height: min(320px, calc(100vh - 16px));
+    margin: 6px 0;
+    padding: 6px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    border: 0;
+    border-radius: var(--ep-radius-layer);
+    color: var(--ep-ink-2);
+    background: var(--ep-win-hair), var(--ep-win-fill), var(--ep-bg-overlay);
+    box-shadow: var(--ep-win-shadow);
+    font: 400 13px/18px var(--ep-font-ui);
+    letter-spacing: normal;
+    text-align: left;
+    opacity: 1;
+    transition: opacity 140ms var(--ep-ease-out), translate 140ms var(--ep-ease-out);
+  }
+
+  /* The scrollbar rules of global.css do not reach the picker, which would show the system's bar and its arrows. */
+  ::picker(select)::-webkit-scrollbar { width: 4px; }
+  ::picker(select)::-webkit-scrollbar-track { margin-block: 6px; background: transparent; }
+  ::picker(select)::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--radius-full); }
+
+  @starting-style {
+    ::picker(select):popover-open {
+      opacity: 0;
+      translate: 0 -4px;
+    }
+  }
+
+  option {
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 30px;
+    padding: 6px 10px;
+    border-radius: var(--ep-radius-sm);
+    color: var(--ep-ink-2);
+    background: none;
+    cursor: pointer;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  option:is(:hover, :focus-visible):not(:disabled) {
+    outline: none;
+    color: var(--ep-ink-1);
+    background: var(--ep-hover);
+  }
+
+  option:checked {
+    color: var(--ep-accent);
+  }
+
+  option:disabled {
+    color: var(--ep-ink-3);
+    cursor: default;
+  }
+
+  option::checkmark {
+    order: 1;
+    flex: none;
+    width: 12px;
+    height: 12px;
+    content: "";
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 6.5 2.6 2.6L10 3.4'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+
+  html[data-epigraph-reduced-motion="true"] ::picker(select) {
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html:not([data-epigraph-reduced-motion="false"]) ::picker(select) {
+      transition: none;
+    }
+  }
+}

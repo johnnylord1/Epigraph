@@ -56,6 +56,20 @@ describe("FirstRunBackupStep", () => {
     expect(screen.getByRole("button", { name: translate("firstRun.backup.reviewImport") }).hasAttribute("disabled")).toBe(true);
   });
 
+  it("shows only a spinner on a backup until it is read", async () => {
+    let finish = (_: BackupInspection) => {};
+    const workflow = createBackupWorkflow({ inspect: () => new Promise((resolve) => { finish = resolve; }), restore: async () => {} });
+    render(FirstRunBackupStep, { props: { workflow, picker: async () => [new File(["slow"], "slow.tachibk")] } });
+    await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
+    const row = (await screen.findByText("slow.tachibk")).closest(".backup-row")!;
+    const spinner = row.querySelector('[role="status"]');
+    expect(spinner?.getAttribute("aria-label")).toBe("Reading…");
+    expect(row.textContent).not.toContain("Reading…");
+    finish(inspection);
+    await waitFor(() => expect(row.querySelector('[role="status"]')).toBeNull());
+    expect(row.textContent).toContain("Read");
+  });
+
   it("keeps each backup's source choices independent and attributes them to its content key", async () => {
     const setMangaChoices = vi.fn();
     const workflow = Object.assign(createBackupWorkflow({ inspect: async () => ({ ...inspection, libraryKinds: ["manga"] }), restore: async () => {} }), { setMangaChoices });
@@ -72,6 +86,38 @@ describe("FirstRunBackupStep", () => {
     expect(selects[0].value).toBe("skip");
     expect(selects[1].value).toBe("preserve");
   });
+  it("lists the dependencies while replacements are still being looked up, then offers them", async () => {
+    let found!: (plan: unknown) => void;
+    const plan = { repositories: [], requiredRepositories: [], extensions: [], warnings: [],
+      sources: [{ orphanSourceId: "old", sourceName: "Gone source", candidates: [], notSearched: true }] };
+    deps.manga = { inspect: async () => plan, suggest: () => new Promise(resolve => { found = resolve; }) };
+    const workflow = Object.assign(createBackupWorkflow({ inspect: async () => ({ ...inspection, libraryKinds: ["manga"] }), restore: async () => {} }), { setMangaChoices: vi.fn() });
+    render(FirstRunBackupStep, { props: { workflow, picker: async () => [new File(["a"], "a.tachibk")] } });
+    await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
+    await reviewWhenRead();
+    await screen.findByRole("status", { name: translate("restoreDeps.searchingReplacements") });
+    expect(screen.getByRole("button", { name: "Restore all" }).hasAttribute("disabled")).toBe(false);
+    found({ ...plan, sources: [{ orphanSourceId: "old", sourceName: "Gone source", candidates: [{ sourceId: "new", displayName: "New source" }] }] });
+    await screen.findByRole("combobox", { name: /Gone source/ });
+    expect(screen.queryByRole("status", { name: translate("restoreDeps.searchingReplacements") })).toBeNull();
+    deps.manga = null;
+  });
+  it("reads a backup again on request when the server stayed silent", async () => {
+    let attempt = 0;
+    let silent!: (error: Error) => void;
+    const workflow = createBackupWorkflow({ inspect: () => {
+      if (++attempt > 1) return Promise.resolve(inspection);
+      return new Promise((_, reject) => { silent = reject; });
+    }, restore: async () => {} });
+    render(FirstRunBackupStep, { props: { workflow, picker: async () => [new File(["a"], "a.tachibk")] } });
+    await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
+    await screen.findByText("a.tachibk");
+    silent(Error("RESTORE_SERVER_SILENT"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(translate("outcomes.serverStarting")));
+    await fireEvent.click(screen.getByRole("button", { name: translate("firstRun.sources.retry") }));
+    await screen.findByText(translate("firstRun.backup.read"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
   it("presents domain warnings before advancing after a successful restore", async () => {
     const onRestored = vi.fn();
     const workflow = Object.assign(createBackupWorkflow({ inspect: async () => ({ ...inspection, libraryKinds: ["novels"] }), restore: async () => {} }),
@@ -83,7 +129,7 @@ describe("FirstRunBackupStep", () => {
     await restoreAllWhenReady();
     await screen.findByText(translate("outcomes.statePreserved"));
     expect(onRestored).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Back" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(onRestored).toHaveBeenCalledOnce();
   });

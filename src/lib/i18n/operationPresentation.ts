@@ -42,6 +42,7 @@ register("outcomes.corruptState", ["JOURNAL_INVALID", "RESTORE_HISTORY_AMBIGUOUS
 register("outcomes.invalidBackup", ["RESTORE_NO_VALID_INPUT"]);
 register("outcomes.conflict", ["RESTORE_NOT_ADMITTED", "RESTORE_PLAN_CHANGED"]);
 register("outcomes.unsupported", ["RESTORE_FLAGS_UNSUPPORTED", "RESTORE_HISTORY_UNSUPPORTED"]);
+register("outcomes.serverStarting", ["RESTORE_SERVER_SILENT"]);
 register("outcomes.runtimeUnavailable", ["RESTORE_CONTEXT_UNAVAILABLE", "RESTORE_PROFILE_UNAVAILABLE", "RESTORE_DESKTOP_TARGET_UNVERIFIED"]);
 register("outcomes.targetChanged", ["RESTORE_CONNECTION_CHANGED"]);
 register("outcomes.failed", ["RESTORE_DOMAIN_FAILED"]);

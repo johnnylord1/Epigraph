@@ -155,7 +155,6 @@
 }
 .mg-field input::placeholder { color: var(--component-migration-muted-fg); }
 .mg-field select { cursor: pointer; }
-.mg-field select option { color: var(--component-migration-input-fg); background: var(--component-migration-menu-bg); }
 .mg-field--select { flex: none; width: 150px; }
 
 /* Rows: quiet until hovered, like the first-run lists. */
@@ -894,7 +893,6 @@ button.mgd-ent:focus-visible .mgd-ent-cover,
   padding: 4px 0 18px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 .mgd-list.is-clipped { mask-image: var(--component-migration-list-fade); }
 .mgd-card {
@@ -1051,7 +1049,7 @@ button.mgd-card:not(:disabled):is(:hover, :focus-visible) .mgd-radio > svg { vis
 .mgm-body,
 .mgm-step { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .mgm-lede { flex: none; margin: 8px 0 0; font-size: 14px; color: var(--ep-ink-2); }
-.mgm-pick { flex: 0 1 auto; min-height: 0; margin: 18px -18px 0; padding: 0 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.mgm-pick { flex: 0 1 auto; min-height: 0; margin: 18px -18px 0; padding: 0 8px; overflow-y: auto; overscroll-behavior: contain; }
 /* Rows reach 10px past the content edges so their mark and arrow line up with the title and the footer. */
 .mgm-pick > .mg-toolbar, .mgm-pick > .mg-field, .mgm-pick > .mg-empty { margin-inline: 10px; }
 .mgm-pick .mg-field { margin-bottom: 10px; color: var(--ep-ink-3); }
@@ -1074,7 +1072,6 @@ button.mgd-card:not(:disabled):is(:hover, :focus-visible) .mgd-radio > svg { vis
   padding: 0 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 /* Not while a row menu is open: the mask would cut the part of it that floats past the list. */
 .mgm-rows.is-clipped:not(:has(.mg-menu)) { mask-image: var(--component-migration-list-fade); }

@@ -146,7 +146,7 @@ describe("Home theme tokens", () => {
     expect(home).toContain("padding: 32px 48px 0;");
     expect(home).toMatch(/\.ep-head__title\s*\{[^}]*font-size:\s*34px;\s*line-height:\s*42px;/s);
     expect(home).toContain("column-gap: 32px;");
-    expect(home).toMatch(/\.ep-cont\s*\{[^}]*gap:\s*26px;\s*align-items:\s*flex-end;/s);
+    expect(home).toMatch(/\.ep-cont\s*\{[^}]*gap:\s*26px;\s*align-items:\s*flex-start;/s);
     expect(home).toContain("height: clamp(192px, 28vh, 320px);");
     expect(home).toMatch(/\.ep-cont__title\s*\{[^}]*font-size:\s*28px;\s*line-height:\s*32px;/s);
     expect(home).toMatch(/\.ep-num__val\s*\{[^}]*font-size:\s*24px;\s*line-height:\s*30px;/s);

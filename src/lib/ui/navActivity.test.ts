@@ -18,6 +18,7 @@ describe("navProgress", () => {
 
   it("says a task runs even without a percentage", () => {
     expect(navProgress([task(ANILIST_LOOKUP_TOAST_ID, undefined)], IDS)).toEqual({ percent: null });
+    expect(navProgress([task(ANILIST_LOOKUP_TOAST_ID, 0)], IDS)).toEqual({ percent: null });
   });
 });
 

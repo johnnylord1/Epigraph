@@ -1630,7 +1630,7 @@
     grid-column: 1 / 8;
     display: flex;
     gap: 26px;
-    align-items: flex-end;
+    align-items: flex-start;
     min-width: 0;
   }
 
@@ -2003,11 +2003,6 @@
     .ep-col__more {
       font-size: 11.5px;
       white-space: nowrap;
-    }
-
-    /* the cover keeps up with the text beside it, which no longer sits on its foot */
-    .ep-cont {
-      align-items: center;
     }
 
     .ep-cont__cover-btn :global(.ep-cont__cover) {

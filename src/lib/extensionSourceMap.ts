@@ -107,12 +107,27 @@ function parseRepoCatalog(parsed: unknown): RepoExtensionEntry[] {
 /** Mihon's OkHttp client gives up on a stalled connection or read after 30 seconds. */
 const REPO_REQUEST_TIMEOUT_MS = 30_000;
 
-export async function fetchRepoEntries(urls: string[], timeoutMs = REPO_REQUEST_TIMEOUT_MS): Promise<{ entries: RepoExtensionEntry[]; failedRepos: string[] }> {
+/** An import reads the same catalogs at every step; a caller that allows it gets the copy just read. */
+const RECENT_CATALOG_MS = 5 * 60_000;
+const recentCatalogs = new Map<string, RepoExtensionEntry[]>();
+
+function keepRecentCatalog(url: string, entries: RepoExtensionEntry[]) {
+  recentCatalogs.set(url, entries);
+  setTimeout(() => { if (recentCatalogs.get(url) === entries) recentCatalogs.delete(url); }, RECENT_CATALOG_MS);
+}
+
+export async function fetchRepoEntries(
+  urls: string[],
+  timeoutMs = REPO_REQUEST_TIMEOUT_MS,
+  { allowRecent = false }: { allowRecent?: boolean } = {},
+): Promise<{ entries: RepoExtensionEntry[]; failedRepos: string[] }> {
   const entries: RepoExtensionEntry[] = [];
   const failedRepos: string[] = [];
 
   // Every repo at once, as Mihon does, so the slowest repo sets the wait instead of their sum.
   const loadedByRepo = await Promise.all(urls.map(async (url) => {
+    const recent = allowRecent ? recentCatalogs.get(url) : undefined;
+    if (recent) return recent;
     for (const catalogUrl of repoCatalogCandidates(url)) {
       // A stalled repository must not hold the others' result forever.
       const controller = new AbortController();
@@ -121,7 +136,9 @@ export async function fetchRepoEntries(urls: string[], timeoutMs = REPO_REQUEST_
         const response = await fetch(catalogUrl, { signal: controller.signal });
         const text = await response.text();
         if (!response.ok) throw new Error(text.slice(0, 120));
-        return parseRepoCatalog(JSON.parse(text));
+        const catalog = parseRepoCatalog(JSON.parse(text));
+        keepRecentCatalog(url, catalog);
+        return catalog;
       } catch {
         // try the next catalog file
       } finally {

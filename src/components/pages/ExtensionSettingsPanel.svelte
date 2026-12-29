@@ -742,11 +742,6 @@
     text-overflow: ellipsis;
   }
 
-  option {
-    background: var(--ep-bg-overlay);
-    color: var(--ep-ink-1);
-  }
-
   .pick {
     display: inline-flex;
     align-items: center;

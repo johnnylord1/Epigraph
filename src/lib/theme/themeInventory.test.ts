@@ -10,7 +10,7 @@ const THEME_FILES = [
 const EXPECTED_FAMILY_COUNTS = {
   activity: 74,
   app: 17,
-  browse: 241,
+  browse: 240,
   button: 3,
   card: 3,
   chip: 2,
@@ -28,14 +28,14 @@ const EXPECTED_FAMILY_COUNTS = {
   nav: 15,
   novel: 1,
   overlay: 1,
-  popover: 11,
+  popover: 10,
   reader: 164,
   search: 17,
   segmented: 1,
   settings: 98,
   sidebar: 8,
   soft: 1,
-  sources: 44,
+  sources: 43,
   splash: 21,
   syncd: 65,
   taste: 2,
@@ -209,9 +209,9 @@ describe("exhaustive component theme inventory", () => {
   const scoped = inventory.entries;
 
   test("classifies every definition without inferring dead tokens", () => {
-    expect(inventory.entries).toHaveLength(1715);
-    expect(scoped).toHaveLength(1715);
-    expect(scoped.filter(({ status }) => status === "Active")).toHaveLength(1396);
+    expect(inventory.entries).toHaveLength(1712);
+    expect(scoped).toHaveLength(1712);
+    expect(scoped.filter(({ status }) => status === "Active")).toHaveLength(1393);
     expect(scoped.filter(({ status }) => status === "Legacy")).toHaveLength(319);
     expect(inventory.entries.every(({ status }) => ["Active", "Legacy"].includes(status))).toBe(true);
     expect(inventory.entries.some(({ status }) => (status as string) === "Dead")).toBe(false);
@@ -225,8 +225,8 @@ describe("exhaustive component theme inventory", () => {
     );
     expect(families).toEqual(EXPECTED_FAMILY_COUNTS);
     // Identical :root values live once in the fallback layer; Nocturne only defines differences.
-    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback+nocturne")).toHaveLength(1256);
-    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback")).toHaveLength(459);
+    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback+nocturne")).toHaveLength(1254);
+    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback")).toHaveLength(458);
     expect(scoped.filter(({ layers }) => layers.join("+") === "nocturne")).toHaveLength(0);
   });
 
@@ -237,7 +237,7 @@ describe("exhaustive component theme inventory", () => {
     const unconsumed = legacy.filter(({ consumption }) => consumption === "none");
     const dynamic = scoped.filter(({ consumption }) => consumption === "dynamic");
 
-    expect(active.filter(({ consumption }) => consumption === "static")).toHaveLength(1381);
+    expect(active.filter(({ consumption }) => consumption === "static")).toHaveLength(1378);
     expect(active.filter(({ consumption }) => consumption === "dynamic")).toHaveLength(1);
     expect(active.filter(({ consumption }) => consumption === "transitive")).toHaveLength(14);
     expect(legacyOnly).toHaveLength(0);

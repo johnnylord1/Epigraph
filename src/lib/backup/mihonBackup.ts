@@ -542,18 +542,31 @@ export async function fingerprintText(input: string): Promise<string> {
   return fingerprintBytes(new TextEncoder().encode(input));
 }
 
-export async function parseMihonBackup(
-  fileBytes: ArrayBuffer | Uint8Array,
-  inventory: SourceInventoryEntry[],
-): Promise<ParsedBackup> {
+type DecodedBackup = { bytes: Uint8Array; wasGzipped: boolean } & ReturnType<typeof parseTopLevelChunks>;
+
+// Unzipping and decoding is the slow part, and an import analyses the same bytes each time the
+// installed sources change. Kept only as long as the caller holds those bytes.
+const decodedBackups = new WeakMap<ArrayBuffer | Uint8Array, DecodedBackup>();
+
+function decodeBackup(fileBytes: ArrayBuffer | Uint8Array): DecodedBackup {
+  const known = decodedBackups.get(fileBytes);
+  if (known) return known;
   const originalBytes = toUint8Array(fileBytes);
   if (maybeJsonBackup(originalBytes)) {
     throw new Error("JSON backups are not supported by this restore flow");
   }
-
   const wasGzipped = originalBytes[0] === GZIP_MAGIC_1 && originalBytes[1] === GZIP_MAGIC_2;
-  const decodedBytes = wasGzipped ? pako.ungzip(originalBytes) : originalBytes;
-  const { mangaMessages, sourceMessages, extensionStoreMessages, preservedTopLevelChunks } = parseTopLevelChunks(decodedBytes);
+  const bytes = wasGzipped ? pako.ungzip(originalBytes) : originalBytes;
+  const decoded = { bytes, wasGzipped, ...parseTopLevelChunks(bytes) };
+  decodedBackups.set(fileBytes, decoded);
+  return decoded;
+}
+
+export async function parseMihonBackup(
+  fileBytes: ArrayBuffer | Uint8Array,
+  inventory: SourceInventoryEntry[],
+): Promise<ParsedBackup> {
+  const { bytes: decodedBytes, wasGzipped, mangaMessages, sourceMessages, extensionStoreMessages, preservedTopLevelChunks } = decodeBackup(fileBytes);
 
   const backupManga = mangaMessages
     .filter((message: any) => message.favorite !== false)

@@ -123,6 +123,8 @@ export interface EpigraphRestorePlannerRuntime {
     availableExtensions: AvailableExtensionEntry[];
     trackers: Tracker[];
     overlay: OverlayFile;
+    /** Sources to look for a replacement for; all of them when left out. */
+    suggestFor?: ReadonlySet<string>;
   };
   books?: {
     supported?: boolean;
@@ -347,6 +349,8 @@ async function defaultAnalyzeManga(input: {
     input.runtime.inventory,
     input.runtime.trackers,
     input.runtime.overlay,
+    undefined,
+    input.runtime.suggestFor,
   );
   const readiness = buildRestoreReadiness(
     parsed.analysis,

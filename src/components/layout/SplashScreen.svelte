@@ -91,7 +91,6 @@
     $_,
   ));
   const displayedServer = $derived(formatServerLabel(serverLabel?.trim() || store.runtimeServerUrl || store.settings.serverUrl || "Local server"));
-  const progressValue = $derived(ringFull ? 100 : statusText?.toLowerCase().includes("opening") ? 82 : 38);
   const politeAnnouncement = $derived.by(() => {
     if (retryAnnouncement) return $_("startup_retrying");
     if (failed || notConfigured) return "";
@@ -313,8 +312,8 @@
       <EpigraphMark size={96} className="brand-mark" />
       <div class="launch-wordmark">Epigraph</div>
       <div class="launch-status" aria-live="off">{loadingLabel}</div>
-      <div class="launch-progress" class:is-ready={visualState === "idle"} role="progressbar" aria-label={loadingLabel} aria-valuemin="0" aria-valuemax="100" aria-valuenow={progressValue}>
-        <span style:--progress={`${progressValue}%`}></span>
+      <div class="launch-progress" class:is-ready={visualState === "idle"} role="progressbar" aria-label={loadingLabel}>
+        <span></span>
       </div>
       {#if visualState === "idle"}<p class="launch-hint">{$_("ui_pressAnyKey")}</p>{/if}
     </section>
@@ -367,7 +366,7 @@
 {#if (interactive || locked) && !exiting && (mode === "loading" || onDismiss)}
   <!-- Keep native controls outside the dismiss button and its keyboard handlers. -->
   <!-- svelte-ignore a11y_no_static_element_interactions: native window drag region -->
-  <header class="launch-titlebar" data-theme="nocturne" data-tauri-drag-region bind:this={launchTitlebar}
+  <header class="launch-titlebar" data-theme="nocturne" bind:this={launchTitlebar}
     onmousedown={(event) => handleWindowDragMouseDown(event, "button, [data-no-window-drag]")}>
     <WindowControlsInline variant="titlebar" />
   </header>
@@ -468,7 +467,10 @@
   .launch-status { margin-top: 26px; color: var(--ep-ink-2); font-size: 13.5px; line-height: 20px; }
   .launch-progress { width: 168px; height: 2px; margin-top: 14px; overflow: hidden; background: var(--ep-track); }
   .launch-progress.is-ready { visibility: hidden; }
-  .launch-progress span { display: block; width: var(--progress); height: 100%; background: var(--ep-accent); transition: width 450ms var(--ep-ease-out); }
+  /* How long the server takes is unknown, so the bar moves instead of standing at a made-up number. */
+  .launch-progress span { display: block; width: 38%; height: 100%; background: var(--ep-accent); animation: launch-sweep 1400ms cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+  .launch-progress.is-ready span { animation: none; }
+  @keyframes launch-sweep { from { transform: translateX(-105%); } to { transform: translateX(270%); } }
   .launch-hint { margin: 6px 0 0; color: var(--ep-ink-3); font-size: 12px; }
 
   .launch-lock h1,

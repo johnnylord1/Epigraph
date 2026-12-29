@@ -317,7 +317,7 @@
 
     <form class="repo-entry" data-enter onsubmit={(event) => { event.preventDefault(); void addRepository(); }}>
       <span class="fr-select repo-type">
-        <select aria-label={$_("firstRun.sources.type")} bind:value={kind} disabled={loading}>
+        <select aria-label={$_("firstRun.sources.type")} bind:value={kind}>
           <option value="manga">{$_("firstRun.sources.comics")}</option>
           <option value="novels">{$_("common_books")}</option>
         </select>
@@ -325,7 +325,7 @@
       </span>
       <label class="fr-field repo-field" class:is-invalid={urlError} bind:this={repoField}>
         <Link size={15} />
-        <input bind:value={url} aria-label={$_("firstRun.sources.url")} placeholder={$_("firstRun.sources.urlPlaceholder")} disabled={working || loading} oninput={() => { urlMissing = false; urlInvalid = false; addError = null; }} />
+        <input bind:value={url} aria-label={$_("firstRun.sources.url")} placeholder={$_("firstRun.sources.urlPlaceholder")} disabled={working} oninput={() => { urlMissing = false; urlInvalid = false; addError = null; }} />
       </label>
       <button class="fr-btn fr-btn--small" type="submit" disabled={working || loading}>
         {#if working && url.trim()}<span class="fr-dots"><i></i><i></i><i></i></span>{/if}{$_("firstRun.sources.add")}
@@ -362,12 +362,13 @@
         {/each}
       </div>
     {:else if loading}
-      <!-- Keeps the room of the row that is coming, so the title and the form stay where they are. -->
-      <div class="repo-summary-block" aria-hidden="true">
+      <!-- Takes the room of the row that is coming, so the title and the form stay where they are. The first
+           start of the source server can take many seconds, so it says what it waits for. -->
+      <div class="repo-summary-block">
         <div class="fr-section-label">{$_("firstRun.sources.repositories")}</div>
         <div class="fr-row">
-          <span class="fr-repo-avatar is-loading"></span>
-          <span class="fr-row-copy"><strong>&nbsp;</strong><small>&nbsp;</small></span>
+          <span class="fr-repo-avatar is-loading" aria-hidden="true"><span class="fr-spinner"></span></span>
+          <span class="fr-row-copy" role="status"><strong>{$_("firstRun.sources.loading")}</strong><small>{$_("firstRun.sources.loadingHint")}</small></span>
         </div>
       </div>
     {/if}
@@ -389,7 +390,7 @@
         {#each catalogs as type (type)}
           <button type="button" aria-pressed={kind === type} disabled={loading} onclick={() => { kind = type; }}>
             {$_(type === "manga" ? "firstRun.sources.comics" : "common_books")}
-            <small aria-hidden="true">{numbers.format(catalogCounts[type])}</small>
+            {#if !loading}<small aria-hidden="true">{numbers.format(catalogCounts[type])}</small>{/if}
           </button>
         {/each}
       </div>
@@ -543,6 +544,7 @@
   }
   /* The catalog keeps its height, so the search field stays put while the results shrink. */
   .repository-list.is-loaded { flex-grow: 1; }
+  .repository-list .fr-skeleton { height: 40px; margin-top: 10px; }
   .extension-search + .repository-list { margin-top: 14px; }
   .no-match { display: grid; justify-items: start; gap: 8px; }
   .fr-repo-avatar,
@@ -583,7 +585,8 @@
     border-radius: 1px;
   }
   .extension.is-installing { background: color-mix(in oklch, var(--ep-accent) 6%, transparent); }
-  .extension.is-installing::before { animation: sources-load 1.4s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
+  /* The install says no percentage, so the line keeps moving until it ends. */
+  .extension.is-installing::before { width: 38%; background: linear-gradient(90deg, transparent, var(--ep-accent), transparent); animation: sources-load 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
   .extension.is-installed { animation: sources-flash 0.9s ease-out; }
   .ext-lang { font-variant: all-small-caps; font-synthesis: small-caps; letter-spacing: 0.03em; }
   .install-state { flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0; color: var(--ep-ink-3); font-size: 13px; line-height: 18px; }
@@ -600,7 +603,7 @@
   .show-more button:hover { color: var(--ep-ink-1); }
   .show-more button:focus-visible,
   .catalog-kinds button:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: 4px; }
-  @keyframes sources-load { to { width: 100%; } }
+  @keyframes sources-load { from { transform: translateX(-105%); } to { transform: translateX(270%); } }
   @keyframes sources-flash { from { background: color-mix(in oklch, var(--ep-ok) 12%, transparent); } }
   @keyframes sources-turn { to { transform: rotate(360deg); } }
   @keyframes sources-pop { from { transform: scale(0); } }
@@ -613,7 +616,18 @@
     .language-filter { margin: 14px 0 4px; }
   }
   @container (width < 1140px) {
-    .sources-split { flex: none; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 20px; padding: 8px 0 18px; }
+    /* One column scrolls whole and fades out above the footer, which has no background of its own. */
+    .sources-split {
+      grid-template-columns: minmax(0, 1fr);
+      align-content: start;
+      align-items: start;
+      gap: 20px;
+      margin-inline: -6px;
+      padding: 8px 6px 28px;
+      overflow-y: auto;
+      scrollbar-width: none;
+      mask-image: linear-gradient(black calc(100% - 28px), transparent);
+    }
     .repository-list { overflow: visible; padding-bottom: 0; mask-image: none; }
   }
 </style>

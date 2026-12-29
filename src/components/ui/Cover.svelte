@@ -22,14 +22,17 @@
   class:is-blank={!src || failed}
 >
   {#if src && !failed}
-    <img
-      {src}
-      {alt}
-      loading="lazy"
-      decoding="async"
-      draggable="false"
-      onerror={() => { failed = true; }}
-    />
+    <!-- A new image element per cover: one that only changes address keeps drawing the last work. -->
+    {#key src}
+      <img
+        {src}
+        {alt}
+        loading="lazy"
+        decoding="async"
+        draggable="false"
+        onerror={() => { failed = true; }}
+      />
+    {/key}
   {:else}
     <span class="ep-cover__fallback" aria-hidden="true">
       <BookOpen size={size === "hero" ? 28 : size === "sm" ? 13 : 18} weight="thin" />

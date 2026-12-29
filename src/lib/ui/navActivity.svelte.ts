@@ -46,5 +46,7 @@ export function navProgress(toasts: readonly Toast[], ids: readonly string[]): N
   );
   if (!known.length) return { percent: null };
   const average = known.reduce((sum, percent) => sum + percent, 0) / known.length;
+  // Before the first percent a still bar at 0% looks stuck; the moving one says it is working.
+  if (average < 1) return { percent: null };
   return { percent: Math.max(0, Math.min(100, Math.round(average))) };
 }

@@ -2336,6 +2336,8 @@
     background: var(--component-syncd-qr-bg);
     box-shadow: var(--component-syncd-qr-shadow);
   }
+  /* While the code is made there is no plate to show yet, only its place. */
+  .syncd-qr-surface:not(:has(.syncd-qr-image)) { background: var(--ep-hover); box-shadow: none; color: var(--ep-accent); }
 
   .syncd-qr-image {
     width: 100%;

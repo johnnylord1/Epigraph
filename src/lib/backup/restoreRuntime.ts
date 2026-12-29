@@ -23,8 +23,9 @@ export function createSuwayomiRestoreRuntime(options: RestoreObservationOptions)
   const sleep = options.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const deadlineMs = options.deadlineMs ?? 15 * 60_000;
   const requestTimeoutMs = options.requestTimeoutMs ?? 120_000;
-  const initialDelay = options.initialDelayMs ?? 1_000;
-  const maxDelay = options.maxDelayMs ?? 5_000;
+  // Someone is watching a bar: a restore takes seconds, and its end must not wait for the next look.
+  const initialDelay = options.initialDelayMs ?? 500;
+  const maxDelay = options.maxDelayMs ?? 1_000;
   for (const value of [deadlineMs, requestTimeoutMs, initialDelay, maxDelay]) {
     if (!Number.isFinite(value) || value <= 0) throw new Error("INVALID_RESTORE_DEADLINE");
   }

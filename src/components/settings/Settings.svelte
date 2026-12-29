@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createProductionRestoreWorkflow, type MangaRestoreData } from "../../lib/backup/productionRestoreWorkflow";
+  import { restoreStageProgress, type RestoreInstallProgress } from "../../lib/backup/restoreStageProgress";
   import { loadKeepReachable, saveKeepReachable } from "../../lib/keepReachable";
   import { subpageBack } from "../../lib/shell/subpageBack.svelte";
   import type { BackupWorkflowFile } from "../../lib/backup/backupWorkflow";
@@ -99,7 +100,7 @@
   import { repositoryLabel } from "../../lib/repositoryIdentity";
   import { GET_CATEGORIES_WITH_MANGA_IDS, CREATE_CATEGORY, UPDATE_CATEGORY, UPDATE_CATEGORY_UPDATE_RULE, DELETE_CATEGORY, UPDATE_CATEGORY_ORDER, GET_LIBRARY_TRACKING_SUMMARY, GET_SOURCES } from "../../lib/queries";
   import { GET_DOWNLOADS_PATH, SET_DOWNLOADS_PATH, SET_LOCAL_SOURCE_PATH, GET_TRACKERS, LOGIN_TRACKER_OAUTH, LOGIN_TRACKER_CREDENTIALS, LOGOUT_TRACKER, GET_TRACKER_RECORDS, GET_SERVER_SECURITY, SET_SERVER_AUTH, SET_SOCKS_PROXY, SET_FLARESOLVERR, CREATE_BACKUP, RESTORE_BACKUP, GET_RESTORE_STATUS } from "../../lib/queries";
-  import { buildRestoreReadiness } from "../../lib/reconciliation/readiness";
+  import { buildRestoreReadiness, withSuggestions } from "../../lib/reconciliation/readiness";
   import { normalizeTrackerOAuthInput, trackerOAuthParamName } from "../../lib/trackerOAuth";
   import {
     connectHardcover,
@@ -1933,11 +1934,6 @@
     caches.keys().then((names) => Promise.all(names.map((n) => caches.delete(n)))).catch(() => {})
       .finally(() => { clearing = false; cleared = true; setTimeout(() => cleared = false, 2500); fetchStorage(); });
   }
-  type BackupRestoreProgress = {
-    mangaProgress: number;
-    state: string;
-    totalManga: number;
-  };
   const restoreWorkflows = new Map<string, ReturnType<typeof createProductionRestoreWorkflow>>();
   let activeRestoreWorkflow = $state<ReturnType<typeof createProductionRestoreWorkflow> | null>(null);
   let restoreCancellationRequested = $state(false);
@@ -1954,8 +1950,10 @@
   let backupSelectedFile: File | null = $state(null);
   let backupParsed: ParsedBackup | null = $state(null);
   let backupAnalysis: ReconciliationAnalysis | null = $state(null);
+  // Replacements the dependency list found after the file was opened.
+  let backupSuggestions = $state.raw<ReconciliationClusterResult[]>([]);
   let backupRestoreId: string | null = $state(null);
-  let backupRestoreStatus: BackupRestoreProgress | null = $state(null);
+  let backupInstalls = $state.raw<RestoreInstallProgress | null>(null);
   let backupAvailableExtensions = $state<AvailableExtensionEntry[]>([]);
   let backupInventory = $state<SourceInventoryEntry[]>([]);
   let backupReviewSelections = $state<Record<string, NativeSourceRestoreChoice>>({});
@@ -1986,13 +1984,15 @@
   let backupDependenciesConfirmed = $state(false);
   // The file as First Run reads it: one inspection feeds the counts, the dependency list and the restore.
   let backupInspectedEntry = $state<BackupWorkflowFile | null>(null);
+  const backupRestoredFraction = $derived(backupInspectedEntry?.restoreProgress ?? 0);
+  const backupRestorePercent = $derived(Math.round(restoreStageProgress(backupInstalls, backupRestoredFraction) * 100));
   let backupDependencies = $state<ReturnType<typeof FirstRunDependencies>>();
   // What that list shows once checked against what is installed; null while it checks.
   let backupDependencyCounts = $state<{ repositories: number; extensions: number } | null>(null);
 
   const backupReadiness = $derived.by<RestoreReadinessSummary | null>(() =>
     backupAnalysis
-      ? buildRestoreReadiness(backupAnalysis, backupReviewSelections, backupInventory, backupAvailableExtensions)
+      ? buildRestoreReadiness(withSuggestions(backupAnalysis, backupSuggestions), backupReviewSelections, backupInventory, backupAvailableExtensions)
       : null,
   );
   const backupRestoreBlocked = $derived(
@@ -2140,7 +2140,7 @@
     backupInventory = [];
     backupReviewSelections = {};
     backupRestoreId = null;
-    backupRestoreStatus = null;
+    backupInstalls = null;
     backupAvailableExtensions = [];
     backupInspectedEntry = null;
     backupDependencyCounts = null;
@@ -2670,9 +2670,11 @@
   }
 
   async function inspectBackupEntry(file: File): Promise<BackupWorkflowFile> {
-    const [entry] = await createProductionRestoreWorkflow({ mangaChoices: backupReviewSelections }).inspectFiles([file]);
+    const [entry] = await createProductionRestoreWorkflow({ mangaChoices: backupReviewSelections })
+      .inspectFiles([file]);
     if (entry?.status !== "ready") throw entry?.cause ?? Error(entry?.error ?? "RESTORE_INPUT_INVALID");
     backupDependencyCounts = null;
+    backupSuggestions = [];
     backupInspectedEntry = entry;
     return entry;
   }
@@ -2710,11 +2712,12 @@
     ),
   );
 
+  // Empty while the file or what is installed is still being read.
   const backupSourcesStatus = $derived.by(() => {
-    if (backupValidating) return translate("settings_inline_inspecting");
+    if (backupValidating) return "";
     // Novels have no Manga readiness: the row agrees with the list it opens, which knows what is installed.
     if (!backupReadiness && backupInspectedEntry && !backupInspectedEntry.libraryKinds.includes("manga")) {
-      if (!backupDependencyCounts) return translate("settings_inline_inspecting");
+      if (!backupDependencyCounts) return "";
       if (backupDependencyCounts.repositories + backupDependencyCounts.extensions === 0) return translate("settings_backup_sourcesReady");
     }
     if (!backupReadiness) return translate("settings_backup_sourcesReview");
@@ -3014,7 +3017,8 @@
     if (backupRestoring || backupValidating) return;
     backupError = null;
     backupRestoreResults = null;
-    backupRestoreStatus = null;
+    backupInstalls = null;
+    if (backupInspectedEntry) backupInspectedEntry.restoreProgress = 0;
 
     if (backupResolvedExecutionBlockedReason) {
       backupError = operationFailure(null, backupUnifiedPlan?.executionBlockedReason ? "outcomes.dependencies" : "settings_inline_restoreExecutionProfileHint");
@@ -3056,14 +3060,9 @@
     restoreWorkflows.set(key, workflow);
     activeRestoreWorkflow = workflow;
     restoreCancellationRequested = workflow.snapshot().cancelled;
-    const unsubscribe = workflow.observe(snapshot => {
-      const states = Object.values(snapshot.units);
-      backupRestoreStatus = { state: "RESTORING", mangaProgress: states.filter(status => status === "succeeded").length, totalManga: states.length };
-    });
     try {
       await workflow.restoreFiles(entries);
     } finally {
-      unsubscribe();
       const warnings = workflow.warnings();
       backupRestoreResults = Object.entries(workflow.snapshot().units).map(([id, status]) => ({
         kind: id.slice(id.lastIndexOf(":") + 1),
@@ -7461,7 +7460,9 @@
                 choices={{ [backupInspectedEntry.key]: backupReviewSelections }}
                 disabled={backupRestoring || backupValidating}
                 onChoices={(_key, choices) => backupReviewSelections = choices}
-                onCounts={(counts) => backupDependencyCounts = counts} />
+                onCounts={(counts) => backupDependencyCounts = counts}
+                onSuggestions={(_key, sources) => backupSuggestions = sources}
+                onProgress={(progress) => backupInstalls = progress} />
             {/key}
           </div>
         {/if}
@@ -7485,26 +7486,31 @@
           </div>
         {:else if page === "main"}
           <div class="backup-file-row">
-            <span class="backup-file" class:is-empty={!backupSelectedFileLabel} title={backupSelectedFileLabel ?? undefined}>{backupSelectedFileLabel ?? $_("settings_backup_noFile")}</span>
+            <span class={["backup-file", !backupSelectedFileLabel && "is-empty", backupValidating && "is-reading"]} title={backupSelectedFileLabel ?? undefined}>{backupSelectedFileLabel ?? $_("settings_backup_noFile")}</span>
             <button type="button" class="ep-btn" onclick={triggerBackupImport} disabled={backupExporting || backupValidating || backupRestoring}>
               {backupSelectedFileLabel ? $_("settings_backup_change") : $_("settings_storage_chooseFile")}
             </button>
-            {#if !backupValidating && backupDependencyPreview?.titleCount != null}
+            {#if backupValidating}
+              <span class="backup-file-reading" role="status" aria-label={$_("settings_inline_inspecting")}><CircleNotch size={16} weight="bold" class="anim-spin" /></span>
+              <!-- Keeps the line of the counts, so the dialog does not grow when they arrive. -->
+              <small aria-hidden="true">&nbsp;</small>
+            {:else if backupDependencyPreview?.titleCount != null}
               <small>{backupDependencyPreview.titleCount} {$_("ui_titles")}{#if backupDependencyPreview.chapterCount}{" · "}{backupDependencyPreview.chapterCount} {$_("ui_chapters")}{/if}</small>
             {/if}
           </div>
-          {#if backupValidating || backupRestoring}
+          {#if backupRestoring}
             <div class="backup-progress" role="status" aria-live="polite">
               <div class="ep-line">
-                {#if backupRestoring && backupRestoreStatus?.totalManga}
-                  <span class="ep-line__fill" style:width={`${Math.min(100, Math.round((backupRestoreStatus.mangaProgress / backupRestoreStatus.totalManga) * 100))}%`}></span>
+                {#if backupRestorePercent > 0}
+                  <span class="ep-line__fill" style:width={`${backupRestorePercent}%`}></span>
                 {:else}
                   <span class="ep-line__fill is-waiting"></span>
                 {/if}
               </div>
               <p>
-                {backupValidating ? $_("settings_inline_inspecting") : $_("settings_inline_restoring")}
-                {#if backupRestoring && backupRestoreStatus?.totalManga}· {backupRestoreStatus.mangaProgress}/{backupRestoreStatus.totalManga}{/if}
+                {backupInstalls?.current && backupRestoredFraction === 0 ? $_("firstRun.backup.installingItem", { name: backupInstalls.current, current: Math.min(backupInstalls.done + 1, backupInstalls.total), total: backupInstalls.total })
+                  : $_("settings_inline_restoring")}
+                {#if backupRestorePercent > 0}· {backupRestorePercent}%{/if}
               </p>
             </div>
           {/if}
@@ -7539,7 +7545,7 @@
           {#if backupShowsSourcesRow}
             <button class="ep-dlg-check backup-nav-row" type="button" onclick={() => (backupRestorePage = "sources")} disabled={backupRestoring}>
               {$_("settings_backup_sourcesTitle")}
-              <span class="ep-dlg-check__n">{backupSourcesStatus}</span>
+              <span class="ep-dlg-check__n">{#if backupSourcesStatus}{backupSourcesStatus}{:else if !backupValidating}<CircleNotch size={14} weight="bold" class="anim-spin" />{/if}</span>
               <CaretRight size={14} weight="bold" aria-hidden="true" />
             </button>
           {/if}
@@ -7834,7 +7840,7 @@
   .settings-release__head .settings-mini-row__hint { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .settings-release__head:not(:disabled):hover .settings-mini-row__label { color: var(--ep-accent); }
   .settings-release__notes {
-    max-height: 260px; margin: 8px 0 6px; overflow-y: auto; scrollbar-width: thin;
+    max-height: 260px; margin: 8px 0 6px; overflow-y: auto;
     color: var(--ep-ink-2); font: 400 12px/18px var(--ep-font-ui); white-space: pre-wrap; overflow-wrap: anywhere;
   }
   .settings-about-value { color: var(--ep-ink-2); font: 400 13px/18px var(--ep-font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -7871,8 +7877,11 @@
   .backup-file-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 22px; margin-top: 20px; }
   .backup-file-row small { grid-column: 1 / -1; color: var(--ep-ink-3); font-size: 13px; line-height: 18px; }
   .backup-file-row .ep-btn { height: 36px; font-size: 14px; }
+  .backup-file, .backup-file-reading { grid-area: 1 / 1; }
   .backup-file { overflow: hidden; height: 36px; box-shadow: var(--ep-field-line); color: var(--ep-ink-1); font-size: 14px; line-height: 36px; text-overflow: ellipsis; white-space: nowrap; }
   .backup-file.is-empty { color: var(--ep-ink-3); }
+  .backup-file.is-reading { padding-right: 28px; }
+  .backup-file-reading { display: grid; align-self: center; justify-self: end; color: var(--ep-accent); }
   .backup-progress { margin-top: 16px; }
   .backup-progress p { margin: 8px 0 0; color: var(--ep-ink-3); font-size: 13px; line-height: 18px; }
   .backup-progress .is-waiting { width: 38%; animation: backupProgress 1.2s ease-in-out infinite; }

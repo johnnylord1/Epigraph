@@ -42,7 +42,11 @@ function buildRepoSourceLookup(entry: RepoExtensionEntry): RepoExtensionLookup[]
 
 // Suwayomi refreshes every store one after another inside this mutation, so one slow store can
 // outlast the request timeout. Mihon keeps the list it has when a repo fails; so does this.
-async function loadAvailableExtensions(): Promise<{ extensions: Extension[]; refreshFailed: boolean }> {
+async function loadAvailableExtensions(refresh: boolean): Promise<{ extensions: Extension[]; refreshFailed: boolean }> {
+  if (!refresh) {
+    const stored = await gql<{ extensions: { nodes: Extension[] } }>(GET_EXTENSIONS);
+    return { extensions: stored.extensions.nodes ?? [], refreshFailed: false };
+  }
   try {
     const data = await gql<{ fetchExtensions: { extensions: Extension[] } }>(FETCH_EXTENSIONS);
     return { extensions: data.fetchExtensions.extensions ?? [], refreshFailed: false };
@@ -52,7 +56,8 @@ async function loadAvailableExtensions(): Promise<{ extensions: Extension[]; ref
   }
 }
 
-export async function loadSourceInventory(): Promise<{
+/** `refresh: false` keeps the extension list the server has and the catalogs just read, for a caller that refreshed them a moment ago. */
+export async function loadSourceInventory({ refresh = true }: { refresh?: boolean } = {}): Promise<{
   inventory: SourceInventoryEntry[];
   availableExtensions: AvailableExtensionEntry[];
   warnings: ReconciliationWarning[];
@@ -62,11 +67,11 @@ export async function loadSourceInventory(): Promise<{
   const [sourcesData, stores, extensionsData] = await Promise.all([
     gql<{ sources: { nodes: Source[] } }>(GET_SOURCES_WITH_EXTENSIONS),
     runtime.listStores(),
-    loadAvailableExtensions(),
+    loadAvailableExtensions(refresh),
   ]);
 
   const repoUrls = stores.map((store) => store.indexUrl);
-  const repoFetch = await fetchRepoEntries(repoUrls);
+  const repoFetch = await fetchRepoEntries(repoUrls, undefined, { allowRecent: !refresh });
   const warnings: ReconciliationWarning[] = repoFetch.failedRepos.map((repo) => ({
     kind: "repo_lookup_failed",
     message: `Extension repo could not be checked: ${repo}`,

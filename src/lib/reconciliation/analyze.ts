@@ -5,6 +5,7 @@ import { buildOrphanSourceClusters, runExactReconciliation } from "./exact";
 import { inferClusters } from "./inference";
 import type {
   ClusterInferenceConfig,
+  OrphanSourceCluster,
   OverlayClusterRecord,
   OverlayEntry,
   OverlayFile,
@@ -70,8 +71,23 @@ function splitResults(
   };
 }
 
+function clusterWithoutSearch(cluster: OrphanSourceCluster): ReconciliationClusterResult {
+  return {
+    orphanSourceId: cluster.orphanSourceId,
+    sourceName: cluster.sourceName,
+    sourceLang: cluster.sourceLang,
+    status: "unresolved",
+    sampleManga: [],
+    selectedCandidate: null,
+    candidates: [],
+    notSearched: true,
+  };
+}
+
 export function overlayEntryFromAnalysis(analysis: ReconciliationAnalysis): OverlayEntry {
-  const allClusters = [...analysis.exactMatches, ...analysis.autoReconciled, ...analysis.needsReview, ...analysis.unresolved];
+  // A source nobody searched has no result to remember: the next analysis still has to look for it.
+  const allClusters = [...analysis.exactMatches, ...analysis.autoReconciled, ...analysis.needsReview, ...analysis.unresolved]
+    .filter((cluster) => !cluster.notSearched);
   return {
     backupFingerprint: analysis.backupFingerprint,
     sourceInventoryFingerprint: analysis.sourceInventoryFingerprint,
@@ -98,6 +114,12 @@ export async function analyzeBackupReconciliation(
   trackers: Tracker[],
   overlay: OverlayFile,
   config: ClusterInferenceConfig = DEFAULT_CLUSTER_INFERENCE_CONFIG,
+  /**
+   * The sources to look for a replacement for; all of them when left out. A replacement is only a
+   * suggestion the user may pick, and finding one searches every installed source online, so once
+   * the choices are made only the sources mapped to another one need it.
+   */
+  suggestFor?: ReadonlySet<string>,
 ): Promise<{ parsedBackup: ParsedBackup; analysis: ReconciliationAnalysis }> {
   const parsedBackup = await parseMihonBackup(fileBytes, inventory);
   const backupFingerprint = await fingerprintText([
@@ -129,7 +151,13 @@ export async function analyzeBackupReconciliation(
     .map((cluster) => overlayResults[cluster.orphanSourceId])
     .filter(Boolean);
 
-  const pendingInferenceClusters = unresolvedClusters.filter((cluster) => !overlayResults[cluster.orphanSourceId]);
+  const withoutResult = unresolvedClusters.filter((cluster) => !overlayResults[cluster.orphanSourceId]);
+  const pendingInferenceClusters = suggestFor
+    ? withoutResult.filter((cluster) => suggestFor.has(cluster.orphanSourceId))
+    : withoutResult;
+  const notSearched = suggestFor
+    ? withoutResult.filter((cluster) => !suggestFor.has(cluster.orphanSourceId)).map(clusterWithoutSearch)
+    : [];
   const inferred = await inferClusters(
     pendingInferenceClusters,
     inventory,
@@ -150,7 +178,7 @@ export async function analyzeBackupReconciliation(
 
   const analysis = splitResults(
     exact.exactMatches,
-    [...overlayBackedResults, ...inferred.results],
+    [...overlayBackedResults, ...inferred.results, ...notSearched],
     warnings,
     backupFingerprint,
     sourceInventoryFingerprint,

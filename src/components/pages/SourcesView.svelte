@@ -2516,8 +2516,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     max-height: min(42vh, 360px);
     overflow-y: auto;
     padding-right: 2px;
-    scrollbar-width: thin;
-    scrollbar-color: var(--component-sources-scrollbar-thumb) transparent;
   }
 
   .repoRow {
@@ -2824,7 +2822,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   }
   .languageFilter select:focus-visible,
   .adultHidden button:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
-  .languageFilter option { background: var(--ep-bg-overlay); color: var(--ep-ink-1); }
   .languageFilter > :global(svg) { position: absolute; right: 2px; pointer-events: none; }
   .adultHidden { margin-left: auto; font-variant-numeric: tabular-nums; }
   .adultHidden button { margin-left: 8px; border-radius: var(--ep-radius-sm); color: var(--ep-accent); font-weight: 500; }

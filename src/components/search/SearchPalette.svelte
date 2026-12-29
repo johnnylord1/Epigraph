@@ -28,6 +28,7 @@
   import { chapterLabel } from "../../lib/library/chapterLabel";
   import { isKeybindRecording } from "../../lib/keybinds";
   import { knownSources } from "../../lib/ui/navActivity.svelte";
+  import { openingFailureText, whileOpening } from "../../lib/ui/openingNotice";
   import { rankSearchResults } from "../../lib/search/ranking";
   import {
     createBrowseNovelResult,
@@ -935,15 +936,10 @@
             profileId: store.runtimeResolvedLocalProfileId,
             serverUrl: store.runtimeServerUrl,
           };
-          const detail = await readInstalledNovelDetails(
-            scope,
-            result.action.source.pluginId,
-            result.action.novel.path,
-            {
-              title: result.action.novel.title,
-              coverUrl: result.action.novel.coverUrl,
-            },
-          );
+          const { source, novel } = result.action;
+          const detail = await whileOpening(novel.title, () => readInstalledNovelDetails(
+            scope, source.pluginId, novel.path, { title: novel.title, coverUrl: novel.coverUrl },
+          ));
           const libraryState = peekNovelLibraryState(scope);
           setActiveNovelDetail({
             novel: detail,
@@ -956,7 +952,7 @@
           addToast({
             kind: "error",
             title: translate("novelSources_errors_openDetailTitle"),
-            body: cause instanceof Error ? cause.message : translate("ui_epigraphCouldnTOpenThisNovel"),
+            body: openingFailureText(cause, result.action.source.name),
           });
         }
         break;
@@ -2109,8 +2105,6 @@
     min-height: 0;
     overflow: auto;
     padding: 0 0 8px;
-    scrollbar-color: var(--ep-ink-3) transparent;
-    scrollbar-width: thin;
   }
 
   .search-palette__group-label {
@@ -2329,9 +2323,9 @@
   .search-palette__preview {
     min-width: 0;
     overflow: auto;
+    /* It scrolls, but a bar would flash each time the palette grows to a new result. */
+    scrollbar-width: none;
     padding: 14px 4px 16px 0;
-    scrollbar-color: var(--ep-ink-3) transparent;
-    scrollbar-width: thin;
   }
 
   .search-palette__preview-cover {

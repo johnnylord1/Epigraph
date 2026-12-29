@@ -5,8 +5,8 @@ function fixture() {
   let target = "profile-a";
   const plan = { repositories: [{ id: "repo", indexUrl: "https://repo.test" }], requiredRepositories: [] as string[],
     extensions: [{ packageName: "one", storeId: "repo", isInstalled: false }], sources: [], warnings: [] };
-  const inspect = vi.fn(async () => structuredClone(plan));
-  const install = vi.fn(async () => {}), add = vi.fn(async () => {}), release = vi.fn(async () => {});
+  const inspect = vi.fn(async (_options: { suggestReplacements: boolean }) => structuredClone(plan));
+  const install = vi.fn(async (_packageName: string) => {}), add = vi.fn(async () => {}), release = vi.fn(async () => {});
   const session = createMangaRestoreDependencySession({ target: () => target, inspect, install, add,
     admit: async () => release });
   return { plan, inspect, install, add, release, session, changeTarget: () => { target = "b"; } };
@@ -59,6 +59,22 @@ describe("Manga dependency approval", () => {
     expect(f.install).toHaveBeenCalledOnce();
     expect(f.install).toHaveBeenCalledWith("one");
     expect(f.inspect).toHaveBeenCalledTimes(2);
+  });
+  it("only the explicit look for suggestions searches for replacements, and each install reports itself", async () => {
+    const f = fixture(), heard: string[] = [];
+    await f.session.inspect();
+    await f.session.suggest();
+    await f.session.installMany([{ packageName: "one", storeId: "repo" }], (name, state) => heard.push(`${name}:${state}`));
+    expect(f.inspect.mock.calls).toEqual([false, true, false, false].map(suggestReplacements => [{ suggestReplacements }]));
+    expect(heard).toEqual(["one:working", "one:done"]);
+  });
+  it("installMany starts nothing else after a failure and still reports it", async () => {
+    const f = fixture(), names = ["one", "two", "three", "four", "five"];
+    f.plan.extensions = names.map(packageName => ({ packageName, storeId: "repo", isInstalled: false }));
+    f.install.mockImplementationOnce(async () => { throw new Error("broken"); });
+    await expect(f.session.installMany(names.map(packageName => ({ packageName, storeId: "repo" })))).rejects.toThrow("broken");
+    expect(f.install.mock.calls.length).toBeLessThan(names.length);
+    expect(f.release).toHaveBeenCalledOnce();
   });
   it("addRepositories keeps going when one add rejects and returns that URL in failed", async () => {
     const f = fixture();
