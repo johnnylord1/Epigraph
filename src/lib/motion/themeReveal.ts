@@ -18,7 +18,7 @@ export type ThemeReveal = {
 };
 
 /** On screen, oldest first: each choice opens over the ones before it. */
-const circles: { circle: HTMLElement; growth: Animation }[] = [];
+const circles: { circle: HTMLElement; growth: Animation; surround: HTMLElement }[] = [];
 let finishReveal: (() => void) | null = null;
 /** Lets go of the running reveal without its theme: the next one takes its place. */
 let supersedeReveal: (() => void) | null = null;
@@ -101,6 +101,25 @@ export function rehearseThemeReveal(reveal: ThemeReveal, host: HTMLElement): voi
 }
 
 /**
+ * Lets the page around the circle sink into the window's own dark. Without it the circle between two themes of
+ * nearly the same background (Nocturne and Dark) opens unseen.
+ */
+function sinkSurround(): HTMLElement {
+  const surround = document.createElement("div");
+  surround.className = "theme-reveal-surround";
+  surround.style.backgroundColor = getComputedStyle(document.documentElement).backgroundColor;
+  document.body.append(surround);
+  return surround;
+}
+
+function removeCircles(gone: typeof circles): void {
+  for (const { circle, surround } of gone) {
+    circle.remove();
+    surround.remove();
+  }
+}
+
+/**
  * Applies a theme change as a circle that grows from the pointer; falls back to an instant swap.
  *
  * The circle is a copy of the page already in the new theme. The page
@@ -138,7 +157,7 @@ export function revealThemeChange(apply: () => void | Promise<void>, reveal?: Th
     if (finishReveal !== finish) return;
     release();
     applyOnce();
-    for (const { circle } of circles.splice(0)) circle.remove();
+    removeCircles(circles.splice(0));
   };
   const onInput = (event: Event) => {
     if (event.type === "pointerdown" && reveal.choices && event.target instanceof Element && event.target.closest(reveal.choices)) return;
@@ -149,11 +168,13 @@ export function revealThemeChange(apply: () => void | Promise<void>, reveal?: Th
   for (const type of inputs) addEventListener(type, onInput, { capture: true, passive: true });
 
   const start = () => {
-    const grown = growCircle(reveal, document.body);
+    const surround = sinkSurround();
+    const grown = { ...growCircle(reveal, document.body), surround };
     circles.push(grown);
     grown.growth.onfinish = () => {
       // It covers the window: nothing under it can be seen.
-      for (const { circle } of circles.splice(0, Math.max(0, circles.indexOf(grown)))) circle.remove();
+      removeCircles(circles.splice(0, Math.max(0, circles.indexOf(grown))));
+      surround.remove();
       if (finishReveal !== finish) return;
       applyOnce();
       timer = setTimeout(() => {

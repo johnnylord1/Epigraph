@@ -111,6 +111,14 @@ html[data-theme="light-contrast"],
   pointer-events: none;
   will-change: clip-path;
 }
+.theme-reveal-surround {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  animation: theme-reveal-sink 250ms ease both;
+}
+@keyframes theme-reveal-sink { from { opacity: 0; } }
 /* The copy takes the rail's exact scroll position; snapping moved it by up to a card. */
 .theme-reveal .first-run-shell .theme-row { scroll-snap-type: none; scroll-behavior: auto; }
 .first-run-shell .first-run-titlebar {

@@ -106,6 +106,20 @@ describe("revealThemeChange", () => {
     expect(theme).toBe("nocturne");
   });
 
+  it("sinks the page around the circle until the circle covers it", () => {
+    const surrounds = () => document.querySelectorAll(".theme-reveal-surround").length;
+    choose("dark");
+    vi.advanceTimersByTime(50);
+    expect(circles()[0].previousElementSibling?.className).toBe("theme-reveal-surround");
+    growths[0].onfinish!();
+    expect(surrounds()).toBe(0);
+    choose("light");
+    vi.advanceTimersByTime(50);
+    expect(surrounds()).toBe(1);
+    finishThemeReveal();
+    expect(surrounds()).toBe(0);
+  });
+
   it("swaps at once without motion or without a pointer", () => {
     revealThemeChange(() => { theme = "light"; });
     expect(theme).toBe("light");
