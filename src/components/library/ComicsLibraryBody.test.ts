@@ -781,6 +781,63 @@ describe("ComicsLibraryBody", () => {
     await waitFor(() => expect(container.querySelector("img.cover")?.getAttribute("src")).toBe(cached));
   });
 
+  test("keeps showing a work's cover until its new one is here", async () => {
+    const before = `${window.location.origin}/__vitest__/favicon.svg?before`;
+    const after = `${window.location.origin}/__vitest__/favicon.svg?after`;
+    const target = manga({ id: 73, title: "New Cover", thumbnailUrl: "/covers/new.jpg", unreadCount: 0, chapterCount: 1 });
+    vi.mocked(libraryCoverCacheKey).mockImplementation((_scope, work: Manga) => `test-cover:${work.id}:${work.thumbnailUrlLastFetched ?? 0}`);
+    let answer: (path: string | null) => void = () => {};
+    vi.mocked(cacheLibraryCoverFromServer).mockReset()
+      .mockResolvedValueOnce(before)
+      .mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const vm: ComicsSectionVM = {
+      kind: "comics", sectionTabs: [], collections: [],
+      toolbar: { searchValue: "", searchPlaceholder: "Search", sortMode: "az", sortDir: "asc", sortOptions: [], filterValue: "ALL", filterOptions: [] },
+      loading: false, error: null, emptyMessage: "Empty", cards: [],
+      selectionEnabled: true, selectedIds: new Set(), showBulkBar: false,
+    };
+    const props = { vm, mangas: [target], categories: [], categoryMangaMap: new Map<number, Manga[]>(), renderLimit: 48, viewKey: "library" };
+    const { container, rerender } = render(ComicsLibraryBody, { props });
+    const shown = () => container.querySelector("img.cover")?.getAttribute("src");
+    await waitFor(() => expect(shown()).toBe(before));
+
+    await rerender({ ...props, mangas: [{ ...target, thumbnailUrlLastFetched: "1798000000" }] });
+    await waitFor(() => expect(cacheLibraryCoverFromServer).toHaveBeenCalledTimes(2));
+    expect(shown()).toBe(before);
+    expect(container.querySelector(".cover-waiting")).toBeNull();
+    answer(after);
+    await waitFor(() => expect(shown()).toBe(after));
+  });
+
+  test("shows a previously refused cover as missing right away without re-requesting it until recovery", async () => {
+    const target = manga({ id: 74, title: "Remembered Dead Cover", thumbnailUrl: "/covers/dead.jpg", unreadCount: 0, chapterCount: 1 });
+    vi.mocked(getLibraryCoverProblem).mockReturnValue("refused");
+    const vm: ComicsSectionVM = {
+      kind: "comics", sectionTabs: [], collections: [],
+      toolbar: { searchValue: "", searchPlaceholder: "Search", sortMode: "az", sortDir: "asc", sortOptions: [], filterValue: "ALL", filterOptions: [] },
+      loading: false, error: null, emptyMessage: "Empty", cards: [],
+      selectionEnabled: true, selectedIds: new Set(), showBulkBar: false,
+    };
+    const props = {
+      vm, mangas: [target], categories: [], categoryMangaMap: new Map<number, Manga[]>(), renderLimit: 48, viewKey: "library",
+      coverRecoveryVersions: new Map<number, number>(),
+    };
+    const { container, rerender } = render(ComicsLibraryBody, { props });
+
+    expect(container.querySelector(".cover-fallback")).toBeTruthy();
+    expect(container.querySelector(".cover-waiting")).toBeNull();
+    expect(cacheLibraryCoverFromServer).not.toHaveBeenCalled();
+
+    const healed = `${window.location.origin}/__vitest__/favicon.svg?healed`;
+    vi.mocked(cacheLibraryCoverFromServer).mockImplementationOnce(async () => {
+      vi.mocked(getLibraryCoverProblem).mockReturnValue(null);
+      return healed;
+    });
+    await rerender({ ...props, coverRecoveryVersions: new Map([[74, 1]]) });
+    await waitFor(() => expect(cacheLibraryCoverFromServer).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(container.querySelector("img.cover")?.getAttribute("src")).toBe(healed));
+  });
+
   test("ignores stale cached cover responses after the cover cache generation changes", async () => {
     let resolveOldCover: (value: string | null) => void = () => {};
     vi.mocked(getCachedLibraryCoverUrl).mockImplementationOnce(

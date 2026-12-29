@@ -2885,7 +2885,6 @@ class Store {
   clearProgressToast(id: string)               { this.toasts = this.toasts.filter(x => x.id !== id); }
   isProgressToastActive(id: string)            { return Boolean(this.toasts.find(x => x.id === id)?.progress?.active); }
   setLibraryUpdateInFlight(next: boolean)      { this.libraryUpdateInFlight = next; }
-  bumpLibraryCoverCacheGeneration()            { this.libraryCoverCacheGeneration += 1; }
   setCategories(cats: Category[])              {
     if (!sameSnapshotData(this.categories, cats)) this.categories = cats;
     cache.set(CACHE_KEYS.CATEGORIES, cats, CACHE_GROUPS.LIBRARY);
@@ -3552,7 +3551,6 @@ export function finishProgressToast(id: string, toast: FinishedToastInput) { ret
 export function clearProgressToast(id: string)                           { store.clearProgressToast(id); }
 export function isProgressToastActive(id: string)                        { return store.isProgressToastActive(id); }
 export function setLibraryUpdateInFlight(next: boolean) { store.setLibraryUpdateInFlight(next); }
-export function bumpLibraryCoverCacheGeneration() { store.bumpLibraryCoverCacheGeneration(); }
 export function setCategories(cats: Category[])                           { store.setCategories(cats); }
 export function setLibraryMangaSnapshot(next: Manga[])                    { store.setLibraryMangaSnapshot(next); }
 export function setSearchNovelLibrarySnapshot(

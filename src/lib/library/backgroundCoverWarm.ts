@@ -1,4 +1,4 @@
-import { cacheLibraryCoverFromServer, findUncachedLibraryCovers } from "./coverCache";
+import { cacheLibraryCoverFromServer, findUncachedLibraryCovers, getLibraryCoverProblem } from "./coverCache";
 import type { Manga } from "../types";
 
 type CoverCacheScope = Parameters<typeof findUncachedLibraryCovers>[0];
@@ -25,7 +25,10 @@ export async function warmLibraryCovers(
   mangas: readonly Manga[],
   { workers = 16, pauseMs = 0 }: { workers?: number; pauseMs?: number } = {},
 ): Promise<number> {
-  const missing = await findUncachedLibraryCovers(scope, mangas);
+  const missing = (await findUncachedLibraryCovers(scope, mangas)).filter((manga) => {
+    const problem = getLibraryCoverProblem(scope, manga);
+    return problem !== "refused" && problem !== "slow";
+  });
   // Without its source installed a cover often has nowhere to come from, and waiting for it is slow.
   const queue = [...missing.filter((manga) => manga.source), ...missing.filter((manga) => !manga.source)];
   let next = 0;

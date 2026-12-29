@@ -2004,8 +2004,8 @@ fn trim_library_cover_cache_to_limit(max_bytes: u64) -> Result<(), String> {
     Ok(())
 }
 
-// Async so the lookup runs on the async runtime, not the main thread: a library-wide cover warm
-// calls it once per title back to back, and each call on the main thread delays window input.
+// Async so the lookup runs off the main thread and off Tokio's async workers: a library-wide cover
+// warm calls it back to back, and blocking I/O on either thread delays window input or IPC.
 #[tauri::command]
 async fn get_cached_library_cover(
     profile_id: String,
@@ -2013,8 +2013,12 @@ async fn get_cached_library_cover(
     manga_id: i64,
     thumbnail_url: String,
 ) -> Result<Option<String>, String> {
-    let key = library_cover_cache_key(&profile_id, &server_url, manga_id, &thumbnail_url);
-    Ok(find_cached_library_cover_path(&key).map(|path| path.to_string_lossy().into_owned()))
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = library_cover_cache_key(&profile_id, &server_url, manga_id, &thumbnail_url);
+        find_cached_library_cover_path(&key).map(|path| path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 #[derive(serde::Deserialize)]
@@ -2131,9 +2135,16 @@ async fn cache_library_cover(
         }
 
         let target = root.join(format!("{key}.{ext}"));
-        let tmp = root.join(format!("{key}.{ext}.tmp"));
-        fs::write(&tmp, &cache_bytes).map_err(|err| err.to_string())?;
-        fs::rename(&tmp, &target).map_err(|err| err.to_string())?;
+        let nonce = LIBRARY_COVER_TMP_NONCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = root.join(format!("{key}.{ext}.{nonce}.tmp"));
+        if let Err(err) = fs::write(&tmp, &cache_bytes) {
+            let _ = fs::remove_file(&tmp);
+            return Err(err.to_string());
+        }
+        if let Err(err) = fs::rename(&tmp, &target) {
+            let _ = fs::remove_file(&tmp);
+            return Err(err.to_string());
+        }
         trim_library_cover_cache_when_due();
 
         Ok(Some(target.to_string_lossy().into_owned()))
@@ -2192,9 +2203,16 @@ async fn cache_synced_comic_cover(
             let _ = fs::remove_file(candidate);
         }
         let target = root.join(format!("{key}.jpg"));
-        let tmp = root.join(format!("{key}.jpg.tmp"));
-        fs::write(&tmp, cache_bytes).map_err(|err| err.to_string())?;
-        fs::rename(&tmp, &target).map_err(|err| err.to_string())?;
+        let nonce = LIBRARY_COVER_TMP_NONCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = root.join(format!("{key}.jpg.{nonce}.tmp"));
+        if let Err(err) = fs::write(&tmp, cache_bytes) {
+            let _ = fs::remove_file(&tmp);
+            return Err(err.to_string());
+        }
+        if let Err(err) = fs::rename(&tmp, &target) {
+            let _ = fs::remove_file(&tmp);
+            return Err(err.to_string());
+        }
         trim_library_cover_cache_when_due();
         Ok(Some(target.to_string_lossy().into_owned()))
     })
@@ -2240,6 +2258,8 @@ fn library_cover_http_client() -> Result<&'static reqwest::Client, String> {
 /// cache can exceed its limit by the covers written in that minute.
 const LIBRARY_COVER_TRIM_INTERVAL_SECS: u64 = 60;
 static LIBRARY_COVER_LAST_TRIM_SECS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+static LIBRARY_COVER_TMP_NONCE: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 
 fn library_cover_trim_due(last_trim_secs: u64, now_secs: u64) -> bool {

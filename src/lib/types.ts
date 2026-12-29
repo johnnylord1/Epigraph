@@ -17,6 +17,8 @@ export interface Manga {
   initialized?: boolean;
   title: string;
   thumbnailUrl: string;
+  /** When Suwayomi last took a cover from the source; the address above stays the same when the picture changes. */
+  thumbnailUrlLastFetched?: string | null;
   inLibrary: boolean;
   downloadCount?: number;
   unreadCount?: number;

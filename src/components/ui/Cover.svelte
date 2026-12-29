@@ -10,19 +10,22 @@
 
   let { src = "", alt = "", size = "md", className = "" }: Props = $props();
   let failed = $state(false);
+  let askedAgain = "";
 
   $effect(() => {
     void src;
     failed = false;
+    askedAgain = "";
   });
 
   // The server refuses a good cover while something else asks for the same one, so a missing cover is asked
   // for once more behind its icon.
   $effect(() => {
     const asked = src;
-    if (!failed || !asked) return;
+    if (!failed || !asked || askedAgain === asked) return;
     let again: HTMLImageElement | null = null;
     const timer = setTimeout(() => {
+      askedAgain = asked;
       again = new Image();
       again.onload = () => { failed = false; };
       again.src = asked;

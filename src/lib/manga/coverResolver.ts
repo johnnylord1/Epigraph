@@ -1,4 +1,5 @@
 import { thumbUrl } from "../client";
+import { libraryCoverVersion } from "../library/coverFailure";
 
 export type MangaCoverPersistence = "persistent" | "memory" | "none";
 
@@ -21,6 +22,7 @@ export type MangaCoverInput =
   | undefined
   | {
       thumbnailUrl?: string | null;
+      thumbnailUrlLastFetched?: string | null;
     };
 
 export interface MangaCoverOptions {
@@ -41,11 +43,13 @@ export function mangaCoverPath(input: MangaCoverInput): string {
   return typeof path === "string" ? path.trim() : "";
 }
 
-function appendCoverParams(url: string, options: MangaCoverOptions): string {
+function appendCoverParams(url: string, options: MangaCoverOptions, version: string): string {
   const generation = `${options.cacheGeneration ?? ""}`.trim();
   // Inline covers carry their bytes in the URL, so a query string would corrupt them.
-  if (!generation || /^(data|blob):/i.test(url)) return url;
-  const params = [`epigraph_cover_generation=${encodeURIComponent(generation)}`];
+  if ((!generation && !version) || /^(data|blob):/i.test(url)) return url;
+  const params: string[] = [];
+  if (generation) params.push(`epigraph_cover_generation=${encodeURIComponent(generation)}`);
+  if (version) params.push(`epigraph_cover_version=${encodeURIComponent(version)}`);
   return `${url}${url.includes("?") ? "&" : "?"}${params.join("&")}`;
 }
 
@@ -55,7 +59,8 @@ export function resolveMangaCover(input: MangaCoverInput, options: MangaCoverOpt
 
   const context = options.context ?? "library";
   const persistence = options.persistence ?? (context === "browse" || context === "discover" || context === "source" ? "memory" : "persistent");
-  const url = appendCoverParams(thumbUrl(path), options);
+  const version = typeof input === "object" && input ? libraryCoverVersion(input) : "";
+  const url = appendCoverParams(thumbUrl(path), options, version);
 
   return {
     path,

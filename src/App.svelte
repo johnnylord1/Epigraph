@@ -68,7 +68,6 @@
     setLibraryMangaSnapshot,
     setLibraryTrackingSummarySnapshot,
     setLibraryUpdateInFlight,
-    bumpLibraryCoverCacheGeneration,
     recordComicsUpdateNotifications,
     recordNovelUpdateNotifications,
     recordLibraryUpdateIssues,
@@ -1317,7 +1316,6 @@
       updateSettings({ lastLibraryUpdateAt: updatedAt });
       cache.clearGroup(CACHE_GROUPS.LIBRARY);
       await preloadLibrarySnapshot(true);
-      bumpLibraryCoverCacheGeneration();
       if (updateRun.cancelled) {
         updateRuntime.finishLibraryUpdateToast({
           kind: "info",

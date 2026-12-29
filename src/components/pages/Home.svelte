@@ -485,11 +485,14 @@
         id: `m:${manga.id}`,
         title: manga.title,
         author: manga.author || manga.artist || "",
-        coverUrl: resolveMangaCoverUrl(entry.thumbnailUrl || manga.thumbnailUrl, {
-          context: "home",
-          persistence: "persistent",
-          cacheGeneration: store.libraryCoverCacheGeneration,
-        }),
+        coverUrl: resolveMangaCoverUrl(
+          { thumbnailUrl: entry.thumbnailUrl || manga.thumbnailUrl, thumbnailUrlLastFetched: manga.thumbnailUrlLastFetched },
+          {
+            context: "home",
+            persistence: "persistent",
+            cacheGeneration: store.libraryCoverCacheGeneration,
+          },
+        ),
         eyebrow: total > 0
           ? $_("home_whereYouStoppedProgress", { values: { read, total } })
           : $_("home_whereYouStopped"),
@@ -564,7 +567,7 @@
         id: `m:${firstManga.id}`,
         title: firstManga.title,
         author: firstManga.author || firstManga.artist || "",
-        coverUrl: resolveMangaCoverUrl(firstManga.thumbnailUrl, {
+        coverUrl: resolveMangaCoverUrl(firstManga, {
           context: "home",
           persistence: "persistent",
           cacheGeneration: store.libraryCoverCacheGeneration,
@@ -739,11 +742,14 @@
         subtitle: `${chapterLabel(notif.chapterTitles?.[0]) || notif.sourceName || $_("library_refresh_updated")} · ${formatRelativeTime(notif.createdAt)}`,
         delta: Math.max(1, notif.chapterDelta),
         arrived: true,
-        coverUrl: resolveMangaCoverUrl(notif.thumbnailUrl || manga?.thumbnailUrl || "", {
-          context: "home",
-          persistence: "persistent",
-          cacheGeneration: store.libraryCoverCacheGeneration,
-        }),
+        coverUrl: resolveMangaCoverUrl(
+          { thumbnailUrl: notif.thumbnailUrl || manga?.thumbnailUrl || "", thumbnailUrlLastFetched: manga?.thumbnailUrlLastFetched },
+          {
+            context: "home",
+            persistence: "persistent",
+            cacheGeneration: store.libraryCoverCacheGeneration,
+          },
+        ),
         manga,
         mangaId: notif.mangaId,
       });
@@ -764,7 +770,7 @@
           : manga.unreadCount === 1 ? $_("commandPalette.unreadOne") : $_("commandPalette.unreadMany", { count: manga.unreadCount }),
         delta: manga.unreadCount ?? 0,
         arrived: false,
-        coverUrl: resolveMangaCoverUrl(manga.thumbnailUrl, {
+        coverUrl: resolveMangaCoverUrl(manga, {
           context: "home",
           persistence: "persistent",
           cacheGeneration: store.libraryCoverCacheGeneration,
@@ -812,11 +818,14 @@
         subtitle: chapterLabel(continueName(continueScope, entry) ?? entry.chapterName) || $_("home_inProgress"),
         remaining: String(unread),
         remainingUnit: $_(unread === 1 ? "home_leftUnitOne" : "home_leftUnit"),
-        coverUrl: resolveMangaCoverUrl(entry.thumbnailUrl || manga.thumbnailUrl, {
-          context: "home",
-          persistence: "persistent",
-          cacheGeneration: store.libraryCoverCacheGeneration,
-        }),
+        coverUrl: resolveMangaCoverUrl(
+          { thumbnailUrl: entry.thumbnailUrl || manga.thumbnailUrl, thumbnailUrlLastFetched: manga.thumbnailUrlLastFetched },
+          {
+            context: "home",
+            persistence: "persistent",
+            cacheGeneration: store.libraryCoverCacheGeneration,
+          },
+        ),
         manga,
         historyEntry: entry,
       });
@@ -859,7 +868,7 @@
           subtitle: $_("detail.chapterNumber", { value: total - unread + 1 }),
           remaining: String(unread),
           remainingUnit: $_(unread === 1 ? "home_leftUnitOne" : "home_leftUnit"),
-          coverUrl: resolveMangaCoverUrl(manga.thumbnailUrl, {
+          coverUrl: resolveMangaCoverUrl(manga, {
             context: "home",
             persistence: "persistent",
             cacheGeneration: store.libraryCoverCacheGeneration,

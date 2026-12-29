@@ -164,6 +164,8 @@
   const coverRetryTimers = new Map<number, ReturnType<typeof setTimeout>>();
   const coverRecoveryTimers = new Map<number, ReturnType<typeof setTimeout>>();
   const coverCacheInflight = new Set<string>();
+  /** The saved cover each work showed last. */
+  const shownCoverUrls = new Map<number, string>();
   const pendingCachedCoverUrls = new Map<string, string>();
   const pendingCheckedCoverKeys = new Set<string>();
   const SLOW_COVER_RETRY_MS = 30_000;
@@ -215,8 +217,10 @@
   });
 
   function getComicsCardVm(manga: Manga) {
-    const coverPending = isCoverPending(manga);
-    const coverSrc = !coverPending && hasUsableCover(manga) ? getCoverSrc(manga) : null;
+    const waiting = isCoverPending(manga);
+    // A work whose cover changed keeps the one it shows until the new one is here, or for good if it never comes.
+    const coverSrc = !waiting && hasUsableCover(manga) ? getCoverSrc(manga) : shownCoverUrls.get(manga.id) ?? null;
+    const coverPending = waiting && !coverSrc;
     return comicsCardVmCache.get(manga, {
       cropCovers: store.settings.libraryCropCovers,
       selectedIds,
@@ -400,7 +404,11 @@
     const manga = mangaByCardId.get(cardId);
     if (!manga) return;
     const coverKey = getCoverStateKey(manga);
-    if (isCoverFailed(manga)) return;
+    const wasShown = shownCoverUrls.delete(manga.id);
+    if (isCoverFailed(manga)) {
+      if (wasShown) showCoverFailed(coverKey);
+      return;
+    }
 
     if (cachedCoverUrls.has(coverKey)) {
       const nextCached = new Map(cachedCoverUrls);
@@ -515,7 +523,10 @@
 
   function isCoverFailed(manga: Manga): boolean {
     const coverKey = getCoverStateKey(manga);
-    return failedCoverKeys.has(coverKey) || hasLibraryCoverFailed(coverKey);
+    if (cachedCoverUrls.has(coverKey)) return false;
+    if (failedCoverKeys.has(coverKey) || hasLibraryCoverFailed(coverKey)) return true;
+    const problem = getLibraryCoverProblem(coverCacheScope(), manga);
+    return problem === "refused" || problem === "slow";
   }
 
   function getCoverSrc(manga: Manga): string {
@@ -577,6 +588,7 @@
         if (coverKey !== getCoverStateKey(manga)) return;
         if (decoded) {
           pendingCachedCoverUrls.set(coverKey, cached);
+          shownCoverUrls.set(manga.id, cached);
           setSessionLibraryCoverUrl(scope, manga, cached);
           clearCoverFailed(coverKey);
         }
@@ -884,6 +896,7 @@
     if (lastCoverCacheScopeKey && lastCoverCacheScopeKey !== scopeKey) {
       comicsCardVmCache.clear();
       cachedCoverUrls = new Map();
+      shownCoverUrls.clear();
       syncedCoverUrls = new Map();
       coverCacheCheckedKeys = new Set();
       failedCoverKeys = new Set();
@@ -945,6 +958,7 @@
       const coverKey = getCoverStateKey(manga);
       if (
         !manga.thumbnailUrl
+        || isCoverFailed(manga)
         || cachedCoverUrls.has(coverKey)
         || coverCacheCheckedKeys.has(coverKey)
         || (coverRetryCounts.get(coverKey) ?? 0) > 0
@@ -984,7 +998,7 @@
       const scope = coverCacheScope();
       // Asked for natively and maybe already on its way or here; the card's own request would be slower.
       if (getLibraryCoverProblem(scope, manga) || isCoverPending(manga) || getSessionLibraryCoverUrl(scope, manga)) {
-        void loadCachedCoverForManga(manga, false, true, onScreen.has(mangaId));
+        void loadCachedCoverForManga(manga, coverLookupMissedKeys.has(coverKey), true, onScreen.has(mangaId));
         continue;
       }
       const attempts = nextRetries.get(coverKey) ?? 0;

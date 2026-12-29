@@ -3,6 +3,7 @@ import { invoke } from "../tauri/invoke";
 import { getServerAuthHeader, getServerUrl } from "../client";
 import { resolveMangaCoverUrl } from "../manga/coverResolver";
 import type { Manga } from "../types";
+import { libraryCoverVersion } from "./coverFailure";
 import { createCoverRequestQueue } from "./coverRequestQueue";
 
 type CoverCacheScope = {
@@ -14,15 +15,94 @@ type CoverCacheScope = {
 const LIBRARY_COVER_CACHE_VARIANT = "thumb-v2-edge420";
 const COVER_LOOKUP_BATCH = 200;
 const REFUSED_COVER_RETRY_MS = 400;
+const COVER_PROBLEMS_STORAGE_KEY = "epigraph_library_cover_problems_v1";
+const COVER_PROBLEMS_MAX_ENTRIES = 2000;
+const REFUSED_PROBLEM_TTL_MS = 24 * 60 * 60 * 1000;
+const SLOW_PROBLEM_TTL_MS = 6 * 60 * 60 * 1000;
 
 const stableCoverUrls = new Map<string, string>();
 const sessionCoverUrls = new Map<string, string>();
 
 /** Why a cover did not come: the server has none to give, took too long, or does not answer yet. */
 export type LibraryCoverProblem = "refused" | "slow" | "offline";
+type PersistedCoverProblem = { problem: "refused" | "slow"; expiresAt: number };
 const coverRequests = createCoverRequestQueue();
 const coverProblems = new Map<string, LibraryCoverProblem>();
 const syncedCoverRequests = new Map<string, Promise<string | null>>();
+let persistedCoverProblems: Map<string, PersistedCoverProblem> | null = null;
+
+function readPersistedCoverProblems(): Map<string, PersistedCoverProblem> {
+  if (persistedCoverProblems) return persistedCoverProblems;
+  const map = new Map<string, PersistedCoverProblem>();
+  persistedCoverProblems = map;
+  try {
+    if (typeof localStorage === "undefined") return map;
+    const raw = localStorage.getItem(COVER_PROBLEMS_STORAGE_KEY);
+    if (!raw) return map;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return map;
+    const now = Date.now();
+    for (const [key, value] of Object.entries(parsed)) {
+      if (!value || typeof value !== "object") continue;
+      const entry = value as Record<string, unknown>;
+      const problem = entry.problem;
+      const expiresAt = Number(entry.expiresAt);
+      if ((problem === "refused" || problem === "slow") && Number.isFinite(expiresAt) && expiresAt > now) {
+        map.set(key, { problem, expiresAt });
+      }
+    }
+  } catch {
+    // Unreadable negative cache only means dead covers will be checked again.
+  }
+  return map;
+}
+
+function writePersistedCoverProblems() {
+  if (!persistedCoverProblems) return;
+  try {
+    if (typeof localStorage === "undefined") return;
+    const now = Date.now();
+    for (const [key, entry] of persistedCoverProblems) {
+      if (entry.expiresAt <= now) persistedCoverProblems.delete(key);
+    }
+    if (persistedCoverProblems.size > COVER_PROBLEMS_MAX_ENTRIES) {
+      const oldest = [...persistedCoverProblems.entries()]
+        .sort((left, right) => left[1].expiresAt - right[1].expiresAt)
+        .slice(0, persistedCoverProblems.size - COVER_PROBLEMS_MAX_ENTRIES);
+      for (const [key] of oldest) persistedCoverProblems.delete(key);
+    }
+    if (persistedCoverProblems.size === 0) {
+      localStorage.removeItem(COVER_PROBLEMS_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(COVER_PROBLEMS_STORAGE_KEY, JSON.stringify(Object.fromEntries(persistedCoverProblems)));
+  } catch {
+    // Storage quota errors must never break cover loading.
+  }
+}
+
+/** Includes whether the work's source is installed so installing an extension retries its dead cover at once. */
+function persistedProblemKey(scope: CoverCacheScope, manga: Manga) {
+  const sourceId = typeof manga.source?.id === "string" ? manga.source.id : "";
+  return `${cacheLookupKey(scope, manga)}::src=${sourceId}`;
+}
+
+function rememberCoverProblem(scope: CoverCacheScope, manga: Manga, lookupKey: string, problem: LibraryCoverProblem) {
+  coverProblems.set(lookupKey, problem);
+  if (problem === "offline") return;
+  const persisted = readPersistedCoverProblems();
+  const ttl = problem === "refused" ? REFUSED_PROBLEM_TTL_MS : SLOW_PROBLEM_TTL_MS;
+  persisted.set(persistedProblemKey(scope, manga), { problem, expiresAt: Date.now() + ttl });
+  writePersistedCoverProblems();
+}
+
+function clearCoverProblem(scope: CoverCacheScope, manga: Manga, lookupKey: string) {
+  coverProblems.delete(lookupKey);
+  const persisted = readPersistedCoverProblems();
+  if (persisted.delete(persistedProblemKey(scope, manga))) {
+    writePersistedCoverProblems();
+  }
+}
 
 function scopeProfileId(scope: CoverCacheScope) {
   return scope.profileId?.trim() || "default";
@@ -39,7 +119,8 @@ function cacheThumbnailUrl(scope: CoverCacheScope, manga: Manga) {
   const marker = generation
     ? `epigraph_cover_generation=${encodeURIComponent(generation)}&epigraph_cover_variant=${LIBRARY_COVER_CACHE_VARIANT}`
     : `epigraph_cover_variant=${LIBRARY_COVER_CACHE_VARIANT}`;
-  return `${thumbnailUrl}${separator}${marker}`;
+  const version = libraryCoverVersion(manga);
+  return `${thumbnailUrl}${separator}${marker}${version ? `&epigraph_cover_version=${encodeURIComponent(version)}` : ""}`;
 }
 
 function cacheLookupKey(scope: CoverCacheScope, manga: Manga) {
@@ -77,6 +158,7 @@ export async function getCachedLibraryCoverUrl(
   if (!path) return null;
   const url = coverPathAsUrl(path);
   sessionCoverUrls.set(lookupKey, url);
+  clearCoverProblem(scope, manga, lookupKey);
   return url;
 }
 
@@ -98,8 +180,11 @@ export async function findUncachedLibraryCovers(
     }).catch(() => null);
     batch.forEach((manga, index) => {
       const path = paths?.[index];
-      if (path) sessionCoverUrls.set(cacheLookupKey(scope, manga), coverPathAsUrl(path));
-      else uncached.push(manga);
+      if (path) {
+        const lookupKey = cacheLookupKey(scope, manga);
+        sessionCoverUrls.set(lookupKey, coverPathAsUrl(path));
+        clearCoverProblem(scope, manga, lookupKey);
+      } else uncached.push(manga);
     });
   }
   return uncached;
@@ -114,11 +199,19 @@ export async function cacheLibraryCoverFromServer(
   if (!manga.thumbnailUrl) return null;
   const lookupKey = cacheLookupKey(scope, manga);
   return coverRequests.ask(lookupKey, visible, async () => {
-    const url = await fetchLibraryCover(scope, manga, lookupKey);
-    if (url || coverProblems.get(lookupKey) !== "refused") return url;
-    // The server also refuses a good cover while another page (Home, a phone) is asking for the same one.
-    await new Promise((resolve) => setTimeout(resolve, REFUSED_COVER_RETRY_MS));
-    return fetchLibraryCover(scope, manga, lookupKey);
+    let url = await fetchLibraryCover(scope, manga, lookupKey);
+    if (!url && coverProblems.get(lookupKey) === "refused") {
+      // The server also refuses a good cover while another page (Home, a phone) is asking for the same one.
+      await new Promise((resolve) => setTimeout(resolve, REFUSED_COVER_RETRY_MS));
+      url = await fetchLibraryCover(scope, manga, lookupKey);
+    }
+    if (url) {
+      clearCoverProblem(scope, manga, lookupKey);
+    } else {
+      const problem = coverProblems.get(lookupKey);
+      if (problem) rememberCoverProblem(scope, manga, lookupKey, problem);
+    }
+    return url;
   });
 }
 
@@ -149,6 +242,7 @@ async function fetchLibraryCover(scope: CoverCacheScope, manga: Manga, lookupKey
   if (!path) return null;
   const url = coverPathAsUrl(path);
   sessionCoverUrls.set(lookupKey, url);
+  clearCoverProblem(scope, manga, lookupKey);
   return url;
 }
 
@@ -186,7 +280,29 @@ export async function cacheSyncedComicCover(
 
 /** What went wrong the last time this cover was asked for, or null when nothing did. */
 export function getLibraryCoverProblem(scope: CoverCacheScope, manga: Manga): LibraryCoverProblem | null {
-  return coverProblems.get(cacheLookupKey(scope, manga)) ?? null;
+  const lookupKey = cacheLookupKey(scope, manga);
+  const inMemory = coverProblems.get(lookupKey);
+  if (inMemory) return inMemory;
+  const persisted = readPersistedCoverProblems();
+  const key = persistedProblemKey(scope, manga);
+  const entry = persisted.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    persisted.delete(key);
+    writePersistedCoverProblems();
+    return null;
+  }
+  return entry.problem;
+}
+
+/** Forgets a remembered cover problem so the work is asked of the server again next time it is shown. */
+export function forgetLibraryCoverProblem(scope: CoverCacheScope, manga: Manga): void {
+  clearCoverProblem(scope, manga, cacheLookupKey(scope, manga));
+}
+
+export function resetPersistedCoverProblemsForTests(): void {
+  coverProblems.clear();
+  persistedCoverProblems = null;
 }
 
 export function libraryCoverCacheKey(scope: CoverCacheScope, manga: Manga) {

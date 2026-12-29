@@ -33,6 +33,7 @@ export const GET_LIBRARY_SEARCH_SNAPSHOT = `
         title
         author
         thumbnailUrl
+        thumbnailUrlLastFetched
         realUrl
         inLibrary
         downloadCount
@@ -70,6 +71,7 @@ export const GET_ALL_MANGA = `
         title
         author
         thumbnailUrl
+        thumbnailUrlLastFetched
         inLibrary
         downloadCount
         source {
@@ -90,6 +92,7 @@ export const GET_MANGA = `
       title
       description
       thumbnailUrl
+      thumbnailUrlLastFetched
       status
       author
       artist
@@ -575,6 +578,7 @@ export const FETCH_MANGA = `
         title
         description
         thumbnailUrl
+        thumbnailUrlLastFetched
         status
         author
         artist
