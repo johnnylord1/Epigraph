@@ -112,6 +112,7 @@
     setSearchNovelLibrarySnapshot,
     setSearchQuery,
     setLibraryUpdateInFlight,
+    requestLibraryCoverRetry,
     recordComicsUpdateNotifications,
     recordNovelUpdateNotifications,
     recordLibraryUpdateIssues,
@@ -155,7 +156,7 @@
   import { fadeOutView } from "../../lib/motion/motion";
   import LibraryRefreshModal from "../library/LibraryRefreshModal.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
-  import { forgetLibraryCoverProblem, getLibraryCoverProblem } from "../../lib/library/coverCache";
+  import { forgetLibraryCoverProblems, getLibraryCoverProblem } from "../../lib/library/coverCache";
   import { warmAllLibraryCovers, warmLibraryCovers } from "../../lib/library/backgroundCoverWarm";
   import LibraryKindSwitch from "../library/LibraryKindSwitch.svelte";
   import LibraryFeaturedHero from "../library/LibraryFeaturedHero.svelte";
@@ -2573,21 +2574,18 @@
     coverRecoveryVersions = next;
   }
 
-  // A library update asks once more for the covers that did not come; the others are already on this computer.
+  // A library update asks once more for covers whose source is installed; works without an extension
+  // have nowhere to come from until it is installed, and off-screen works retry when scrolled to.
   function retryMissingCovers() {
     const scope = {
       profileId: store.runtimeResolvedLocalProfileId,
       serverUrl: store.runtimeServerUrl,
       coverCacheGeneration: store.libraryCoverCacheGeneration,
     };
-    const activeIds = new Set(wallComicsManga.map((manga) => manga.id));
-    const retryIds: number[] = [];
-    for (const manga of allManga) {
-      if (!getLibraryCoverProblem(scope, manga)) continue;
-      if (activeIds.has(manga.id)) retryIds.push(manga.id);
-      else forgetLibraryCoverProblem(scope, manga);
-    }
-    if (retryIds.length) bumpCoverRecoveryVersions(retryIds);
+    const retriable = allManga.filter((manga) => manga.source && getLibraryCoverProblem(scope, manga));
+    if (!retriable.length) return;
+    forgetLibraryCoverProblems(scope, retriable);
+    requestLibraryCoverRetry(retriable.map((manga) => manga.id));
   }
 
   function ensureServerAwakeForCovers() {

@@ -295,9 +295,20 @@ export function getLibraryCoverProblem(scope: CoverCacheScope, manga: Manga): Li
   return entry.problem;
 }
 
+/** Forgets remembered cover problems so those works are asked of the server again next time they are shown. */
+export function forgetLibraryCoverProblems(scope: CoverCacheScope, mangas: readonly Manga[]): void {
+  const persisted = readPersistedCoverProblems();
+  let changed = false;
+  for (const manga of mangas) {
+    coverProblems.delete(cacheLookupKey(scope, manga));
+    if (persisted.delete(persistedProblemKey(scope, manga))) changed = true;
+  }
+  if (changed) writePersistedCoverProblems();
+}
+
 /** Forgets a remembered cover problem so the work is asked of the server again next time it is shown. */
 export function forgetLibraryCoverProblem(scope: CoverCacheScope, manga: Manga): void {
-  clearCoverProblem(scope, manga, cacheLookupKey(scope, manga));
+  forgetLibraryCoverProblems(scope, [manga]);
 }
 
 export function resetPersistedCoverProblemsForTests(): void {

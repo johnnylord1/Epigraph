@@ -68,6 +68,7 @@
     setLibraryMangaSnapshot,
     setLibraryTrackingSummarySnapshot,
     setLibraryUpdateInFlight,
+    requestLibraryCoverRetry,
     recordComicsUpdateNotifications,
     recordNovelUpdateNotifications,
     recordLibraryUpdateIssues,
@@ -1290,6 +1291,20 @@
     return true;
   }
 
+  async function retryFailedLibraryCovers() {
+    const scope = {
+      profileId: store.runtimeResolvedLocalProfileId,
+      serverUrl: store.runtimeServerUrl,
+      coverCacheGeneration: store.libraryCoverCacheGeneration,
+    };
+    const { forgetLibraryCoverProblems, getLibraryCoverProblem } = await import("./lib/library/coverCache");
+    // Works whose source is not installed have nowhere to come from until the extension is installed.
+    const retriable = store.libraryMangaSnapshot.filter((manga) => manga.source && getLibraryCoverProblem(scope, manga));
+    if (!retriable.length) return;
+    forgetLibraryCoverProblems(scope, retriable);
+    requestLibraryCoverRetry(retriable.map((manga) => manga.id));
+  }
+
   async function runAutomaticLibraryUpdate(reason: "startup" | "focus" | "interval" | "manual", sourceIds?: string[]) {
     if (automaticLibraryUpdateInFlight) return automaticLibraryUpdateInFlight;
     const updateRuntime = await loadLibraryUpdateRuntime();
@@ -1316,6 +1331,7 @@
       updateSettings({ lastLibraryUpdateAt: updatedAt });
       cache.clearGroup(CACHE_GROUPS.LIBRARY);
       await preloadLibrarySnapshot(true);
+      await retryFailedLibraryCovers();
       if (updateRun.cancelled) {
         updateRuntime.finishLibraryUpdateToast({
           kind: "info",

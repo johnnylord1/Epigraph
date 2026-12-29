@@ -838,6 +838,34 @@ describe("ComicsLibraryBody", () => {
     await waitFor(() => expect(container.querySelector("img.cover")?.getAttribute("src")).toBe(healed));
   });
 
+  test("library update retry only fetches visible covers immediately and lets off-screen ones retry when shown", async () => {
+    const work = manga({ id: 75, title: "Hidden Failed Cover", thumbnailUrl: "/covers/hidden.jpg", unreadCount: 0, chapterCount: 1 });
+    vi.mocked(getLibraryCoverProblem).mockReturnValue("refused");
+    const vm: ComicsSectionVM = {
+      kind: "comics", sectionTabs: [], collections: [],
+      toolbar: { searchValue: "", searchPlaceholder: "Search", sortMode: "az", sortDir: "asc", sortOptions: [], filterValue: "ALL", filterOptions: [] },
+      loading: false, error: null, emptyMessage: "Empty", cards: [],
+      selectionEnabled: true, selectedIds: new Set(), showBulkBar: false,
+    };
+    const props = {
+      vm, active: false, mangas: [work], categories: [], categoryMangaMap: new Map<number, Manga[]>(), renderLimit: 48, viewKey: "library",
+    };
+    const { container, rerender } = render(ComicsLibraryBody, { props });
+    expect(cacheLibraryCoverFromServer).not.toHaveBeenCalled();
+
+    // Update ran while Library was inactive (e.g. from Home): failure is forgotten without immediate network traffic.
+    vi.mocked(getLibraryCoverProblem).mockReturnValue(null);
+    store.requestLibraryCoverRetry([75]);
+    await Promise.resolve();
+    expect(cacheLibraryCoverFromServer).not.toHaveBeenCalled();
+
+    // Once the user opens Library, the forgotten cover is fetched fresh.
+    const recovered = `${window.location.origin}/__vitest__/favicon.svg?recovered`;
+    vi.mocked(cacheLibraryCoverFromServer).mockResolvedValueOnce(recovered);
+    await rerender({ ...props, active: true });
+    await waitFor(() => expect(container.querySelector("img.cover")?.getAttribute("src")).toBe(recovered));
+  });
+
   test("ignores stale cached cover responses after the cover cache generation changes", async () => {
     let resolveOldCover: (value: string | null) => void = () => {};
     vi.mocked(getCachedLibraryCoverUrl).mockImplementationOnce(

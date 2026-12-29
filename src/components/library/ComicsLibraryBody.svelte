@@ -9,7 +9,7 @@
 
 <script lang="ts">
   import { translate } from "../../lib/i18n/runtime";
-  import { onMount, type ComponentProps } from "svelte";
+  import { onMount, untrack, type ComponentProps } from "svelte";
   import { Books, CheckSquare, Folder, FolderSimplePlus, ShareNetwork, Trash, X } from "phosphor-svelte";
   import { createComicLibraryCardId } from "../../lib/library/cardIdentity";
   import {
@@ -176,6 +176,7 @@
   let coverPrewarmHandle: ReturnType<typeof setTimeout> | number | null = null;
   let coverPrewarmUsesIdleCallback = false;
   let lastCoverRecoveryVersions = new Map<number, number>();
+  let lastLibraryCoverRetryVersion = store.libraryCoverRetry.version;
   let lastCoverCacheScopeKey = "";
   let scrollPersistTimer: ReturnType<typeof setTimeout> | null = null;
   let scrollIdleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1010,6 +1011,54 @@
     }
     failedCoverKeys = nextFailures;
     coverRetryCounts = nextRetries;
+  });
+
+  $effect(() => {
+    const request = store.libraryCoverRetry;
+    if (request.version === lastLibraryCoverRetryVersion) return;
+    lastLibraryCoverRetryVersion = request.version;
+    if (!request.mangaIds.length) return;
+
+    untrack(() => {
+      const onScreen = active ? mangaIdsOnScreen() : new Set<number>();
+      let nextFailures: Set<string> | null = null;
+      let nextChecked: Set<string> | null = null;
+      let nextWake: Set<string> | null = null;
+
+      for (const mangaId of request.mangaIds) {
+        const retryTimer = coverRetryTimers.get(mangaId);
+        if (retryTimer) {
+          clearTimeout(retryTimer);
+          coverRetryTimers.delete(mangaId);
+        }
+        const manga = mangas.find((entry) => entry.id === mangaId);
+        if (!manga) continue;
+        const coverKey = getCoverStateKey(manga);
+        if (onScreen.has(mangaId)) {
+          // Visible cards keep their icon steady while retrying; off-screen ones retry lazily when scrolled to.
+          void loadCachedCoverForManga(manga, true, true, true);
+          continue;
+        }
+        clearLibraryCoverFailed(coverKey);
+        coverLookupMissedKeys.delete(coverKey);
+        if (failedCoverKeys.has(coverKey)) {
+          nextFailures ??= new Set(failedCoverKeys);
+          nextFailures.delete(coverKey);
+        }
+        if (coverCacheCheckedKeys.has(coverKey)) {
+          nextChecked ??= new Set(coverCacheCheckedKeys);
+          nextChecked.delete(coverKey);
+        }
+        if (coverWakeAttemptedKeys.has(coverKey)) {
+          nextWake ??= new Set(coverWakeAttemptedKeys);
+          nextWake.delete(coverKey);
+        }
+      }
+
+      if (nextFailures) failedCoverKeys = nextFailures;
+      if (nextChecked) coverCacheCheckedKeys = nextChecked;
+      if (nextWake) coverWakeAttemptedKeys = nextWake;
+    });
   });
 
   $effect(() => {

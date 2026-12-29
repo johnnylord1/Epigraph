@@ -34,6 +34,13 @@
   import { presentBook } from "../../lib/books/presentation";
   import { isBookFinished, isBookInProgress } from "../../lib/books/progress";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
+  import {
+    cacheLibraryCoverFromServer,
+    findUncachedLibraryCovers,
+    getLibraryCoverProblem,
+    getSessionLibraryCoverUrl,
+    libraryCoverCacheKey,
+  } from "../../lib/library/coverCache";
   import { fetchSyncedComicHistory } from "../../lib/history/syncedComicHistory";
   import { summarizeReadingWeek } from "../../lib/history/week";
   import { summarizeArchive } from "../../lib/history/archive";
@@ -170,6 +177,40 @@
   const mangaById = $derived(new Map(libraryManga.map((m) => [m.id, m] as const)));
   const libraryBooks = $derived(store.books);
   const bookProgressById = $derived(new Map(store.bookProgress.map((p) => [p.bookId, p] as const)));
+  const homeCoverScope = $derived({
+    profileId: store.runtimeResolvedLocalProfileId,
+    serverUrl: store.runtimeServerUrl,
+    coverCacheGeneration: store.libraryCoverCacheGeneration,
+  });
+  let homeCachedCovers = $state(new Map<string, string>());
+
+  function resolveHomeMangaCover(manga: Manga | undefined, fallbackThumb = ""): string {
+    void store.libraryCoverRetry.version;
+    if (manga) {
+      const key = libraryCoverCacheKey(homeCoverScope, manga);
+      const cached = homeCachedCovers.get(key) ?? getSessionLibraryCoverUrl(homeCoverScope, manga);
+      if (cached) return cached;
+      const problem = getLibraryCoverProblem(homeCoverScope, manga);
+      if (problem === "refused" || problem === "slow") return "";
+      return resolveMangaCoverUrl(
+        fallbackThumb
+          ? { thumbnailUrl: fallbackThumb, thumbnailUrlLastFetched: manga.thumbnailUrlLastFetched }
+          : manga,
+        {
+          context: "home",
+          persistence: "persistent",
+          cacheGeneration: store.libraryCoverCacheGeneration,
+        },
+      );
+    }
+    return fallbackThumb
+      ? resolveMangaCoverUrl(fallbackThumb, {
+          context: "home",
+          persistence: "persistent",
+          cacheGeneration: store.libraryCoverCacheGeneration,
+        })
+      : "";
+  }
 
   onMount(() => {
     const handleServerReady = () => {
@@ -485,14 +526,7 @@
         id: `m:${manga.id}`,
         title: manga.title,
         author: manga.author || manga.artist || "",
-        coverUrl: resolveMangaCoverUrl(
-          { thumbnailUrl: entry.thumbnailUrl || manga.thumbnailUrl, thumbnailUrlLastFetched: manga.thumbnailUrlLastFetched },
-          {
-            context: "home",
-            persistence: "persistent",
-            cacheGeneration: store.libraryCoverCacheGeneration,
-          },
-        ),
+        coverUrl: resolveHomeMangaCover(manga, entry.thumbnailUrl || manga.thumbnailUrl),
         eyebrow: total > 0
           ? $_("home_whereYouStoppedProgress", { values: { read, total } })
           : $_("home_whereYouStopped"),
@@ -567,11 +601,7 @@
         id: `m:${firstManga.id}`,
         title: firstManga.title,
         author: firstManga.author || firstManga.artist || "",
-        coverUrl: resolveMangaCoverUrl(firstManga, {
-          context: "home",
-          persistence: "persistent",
-          cacheGeneration: store.libraryCoverCacheGeneration,
-        }),
+        coverUrl: resolveHomeMangaCover(firstManga),
         eyebrow: total > 0
           ? $_("home_inLibraryProgress", { values: { read, total } })
           : $_("home_inYourLibrary"),
@@ -742,14 +772,7 @@
         subtitle: `${chapterLabel(notif.chapterTitles?.[0]) || notif.sourceName || $_("library_refresh_updated")} · ${formatRelativeTime(notif.createdAt)}`,
         delta: Math.max(1, notif.chapterDelta),
         arrived: true,
-        coverUrl: resolveMangaCoverUrl(
-          { thumbnailUrl: notif.thumbnailUrl || manga?.thumbnailUrl || "", thumbnailUrlLastFetched: manga?.thumbnailUrlLastFetched },
-          {
-            context: "home",
-            persistence: "persistent",
-            cacheGeneration: store.libraryCoverCacheGeneration,
-          },
-        ),
+        coverUrl: resolveHomeMangaCover(manga, notif.thumbnailUrl || manga?.thumbnailUrl || ""),
         manga,
         mangaId: notif.mangaId,
       });
@@ -770,11 +793,7 @@
           : manga.unreadCount === 1 ? $_("commandPalette.unreadOne") : $_("commandPalette.unreadMany", { count: manga.unreadCount }),
         delta: manga.unreadCount ?? 0,
         arrived: false,
-        coverUrl: resolveMangaCoverUrl(manga, {
-          context: "home",
-          persistence: "persistent",
-          cacheGeneration: store.libraryCoverCacheGeneration,
-        }),
+        coverUrl: resolveHomeMangaCover(manga),
         manga,
         mangaId: manga.id,
       });
@@ -818,14 +837,7 @@
         subtitle: chapterLabel(continueName(continueScope, entry) ?? entry.chapterName) || $_("home_inProgress"),
         remaining: String(unread),
         remainingUnit: $_(unread === 1 ? "home_leftUnitOne" : "home_leftUnit"),
-        coverUrl: resolveMangaCoverUrl(
-          { thumbnailUrl: entry.thumbnailUrl || manga.thumbnailUrl, thumbnailUrlLastFetched: manga.thumbnailUrlLastFetched },
-          {
-            context: "home",
-            persistence: "persistent",
-            cacheGeneration: store.libraryCoverCacheGeneration,
-          },
-        ),
+        coverUrl: resolveHomeMangaCover(manga, entry.thumbnailUrl || manga.thumbnailUrl),
         manga,
         historyEntry: entry,
       });
@@ -868,11 +880,7 @@
           subtitle: $_("detail.chapterNumber", { value: total - unread + 1 }),
           remaining: String(unread),
           remainingUnit: $_(unread === 1 ? "home_leftUnitOne" : "home_leftUnit"),
-          coverUrl: resolveMangaCoverUrl(manga, {
-            context: "home",
-            persistence: "persistent",
-            cacheGeneration: store.libraryCoverCacheGeneration,
-          }),
+          coverUrl: resolveHomeMangaCover(manga),
           manga,
         });
         if (rows.length >= 4) break;
@@ -880,6 +888,65 @@
     }
 
     return rows;
+  });
+
+  const homeDisplayedMangas = $derived.by(() => {
+    const unique = new Map<number, Manga>();
+    const add = (manga: Manga | undefined) => {
+      if (manga?.thumbnailUrl && !unique.has(manga.id)) unique.set(manga.id, manga);
+    };
+    add(featuredWork?.manga);
+    for (const row of freshRows) add(row.manga);
+    for (const row of inProgressRows) add(row.manga);
+    return [...unique.values()];
+  });
+
+  const homeDisplayedCoverSignature = $derived(
+    `${store.libraryCoverRetry.version}::${homeDisplayedMangas.map((manga) => libraryCoverCacheKey(homeCoverScope, manga)).join("|")}`,
+  );
+
+  // Read Home's few comic covers from the same on-disk cache as the Library so they appear even
+  // while the local server is still starting up, and save any missing ones for next launch.
+  $effect(() => {
+    const signature = homeDisplayedCoverSignature;
+    if (!signature) return;
+    const scope = untrack(() => homeCoverScope);
+    const works = untrack(() => homeDisplayedMangas);
+    let cancelled = false;
+    void findUncachedLibraryCovers(scope, works).then(async (missing) => {
+      if (cancelled) return;
+      const found = new Map<string, string>();
+      for (const manga of works) {
+        const url = getSessionLibraryCoverUrl(scope, manga);
+        if (url) found.set(libraryCoverCacheKey(scope, manga), url);
+      }
+      if (found.size) {
+        const next = new Map(untrack(() => homeCachedCovers));
+        let changed = false;
+        for (const [key, url] of found) {
+          if (next.get(key) !== url) {
+            next.set(key, url);
+            changed = true;
+          }
+        }
+        if (changed) homeCachedCovers = next;
+      }
+      for (const manga of missing) {
+        if (cancelled) return;
+        const problem = getLibraryCoverProblem(scope, manga);
+        if (problem === "refused" || problem === "slow") continue;
+        const cached = await cacheLibraryCoverFromServer(scope, manga, true);
+        if (cancelled || !cached) continue;
+        const key = libraryCoverCacheKey(scope, manga);
+        const current = untrack(() => homeCachedCovers);
+        if (current.get(key) !== cached) {
+          const next = new Map(current);
+          next.set(key, cached);
+          homeCachedCovers = next;
+        }
+      }
+    });
+    return () => { cancelled = true; };
   });
 
   const downloadRows = $derived(
