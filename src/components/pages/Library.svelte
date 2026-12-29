@@ -53,6 +53,7 @@
     clearStaleLibraryUpdateInFlight,
     endLibraryUpdateSession,
     finishLibraryUpdateToast,
+    finishLibraryUpdateWithIssues,
     libraryUpdateProgressNumbers,
     runSharedLibraryUpdate,
     showLibraryUpdateProgress as showSharedLibraryUpdateProgress,
@@ -125,7 +126,6 @@
     setSettingsOpen,
     bumpContentSetupVersion,
     LIBRARY_UPDATE_TOAST_ID,
-    openActivityPanel,
     store,
     updateSettings,
     type BooksLibraryStatusFilter,
@@ -244,6 +244,7 @@
   let coverWakeInFlight: Promise<void> | null = null;
   let coverRecoveryVersions = $state(new Map<number, number>());
   const pendingCoverRecoveryIds = new Set<number>();
+  const coversAwaitingServer = new Set<number>();
   const coverMetadataRefreshedIds = new Set<number>();
   let libraryLoadRetryTimer: ReturnType<typeof setTimeout> | null = null;
   let libraryLoadRetryCount = 0;
@@ -1823,7 +1824,6 @@
 
   const refreshToast = $derived(store.toasts.find((toast) => toast.id === LIBRARY_UPDATE_TOAST_ID));
   const libraryChecking = $derived(manualRefreshInFlight || store.libraryUpdateInFlight);
-  const updateIssueCount = $derived(store.libraryUpdateIssues.filter((issue) => store.matchesRuntimeProfile(issue)).length);
   const refreshProgressLabel = $derived.by(() => {
     const progress = refreshToast?.progress;
     return libraryChecking && progress?.total
@@ -2323,7 +2323,7 @@
         body: translate("ui_epigraphKeptTheTitlesThatSuwayomiAlreadyRefreshed"),
         progress: libraryUpdateProgressNumbers(updateRun.jobsInfo),
       });
-      return updateRun;
+      return { ...updateRun, issueCount: 0 };
     }
     if (updateRun.changedMangaIds.length > 0) {
       showSharedLibraryUpdateProgress(translate("libraryUpdate.reconciling"));
@@ -2373,10 +2373,17 @@
     };
     // The update's toast carries the result; when books follow, the comics result is its own note.
     // A stop during the reconcile step ends the update here, before the books.
-    if (finalStep || stopSignal?.aborted) finishLibraryUpdateToast({ ...summary, progress: libraryUpdateProgressNumbers(updateRun.jobsInfo) });
-    else addToast(summary);
+    // Comics that did not update are counted in the notice at the very end, together with the books.
+    const progress = libraryUpdateProgressNumbers(updateRun.jobsInfo);
+    const newChaptersBody = entries.length > 0
+      ? translate("libraryUpdate.newChaptersBody", { chapters: entries.reduce((sum, entry) => sum + entry.chapterDelta, 0), titles: entries.length })
+      : undefined;
+    if (finalStep && !stopSignal?.aborted && issues.length > 0) finishLibraryUpdateWithIssues(issues.length, { progress, body: newChaptersBody });
+    else if (finalStep || stopSignal?.aborted) finishLibraryUpdateToast({ ...summary, progress });
+    else if (issues.length === 0) addToast(summary);
+    else if (newChaptersBody) addToast({ kind: "success", title: translate("ui_newChaptersFound"), body: newChaptersBody });
     if (finalStep && !stopSignal?.aborted) void notifyInBackground("library", summary.title, summary.body);
-    return updateRun;
+    return { ...updateRun, issueCount: issues.length };
   }
 
   function manualUpdateNovelIds() {
@@ -2393,7 +2400,7 @@
     ));
   }
 
-  async function refreshBooksLibrary(options: { categoryNovelIds?: readonly string[] | null; stopSignal?: AbortSignal } = {}) {
+  async function refreshBooksLibrary(options: { categoryNovelIds?: readonly string[] | null; stopSignal?: AbortSignal; comicIssues?: number } = {}) {
     showSharedLibraryUpdateProgress(translate("libraryUpdate.refreshingBooks"));
     const updatedAt = Date.now();
     updateSettings({ lastLibraryUpdateAt: updatedAt });
@@ -2458,12 +2465,10 @@
       });
       return;
     }
-    finishLibraryUpdateToast({
-      kind: result.failed > 0 ? "info" : "success",
-      title,
-      body,
-      progress: result.total > 0 ? { current: result.checked, total: result.total, percent: 100 } : undefined,
-    });
+    const progress = result.total > 0 ? { current: result.checked, total: result.total, percent: 100 } : undefined;
+    const issueCount = novelIssues.length + (options.comicIssues ?? 0);
+    if (issueCount > 0) finishLibraryUpdateWithIssues(issueCount, { progress });
+    else finishLibraryUpdateToast({ kind: result.failed > 0 ? "info" : "success", title, body, progress });
     void notifyInBackground("library", title, body);
   }
 
@@ -2494,7 +2499,7 @@
       if (selection.comics && selection.books) {
         const comicsRun = await refreshComicsLibrary({ finalStep: false, stopSignal });
         if (comicsRun.cancelled || stopSignal.aborted) return;
-        await refreshBooksLibrary({ stopSignal });
+        await refreshBooksLibrary({ stopSignal, comicIssues: comicsRun.issueCount });
       } else if (selection.comics) {
         await refreshComicsLibrary({ stopSignal });
       } else {
@@ -2538,24 +2543,47 @@
     coverRecoveryVersions = next;
   }
 
-  function wakeServerForLibraryCovers(mangaId: number) {
+  function ensureServerAwakeForCovers() {
+    return ensureServerAwakeFor("library-covers", {
+      serverUrl: store.runtimeServerUrl,
+      binary: store.settings.serverBinary,
+      updateIntensity: store.settings.libraryUpdateIntensity,
+      profileId: store.runtimeResolvedLocalProfileId,
+      profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? store.runtimeServerLabel,
+    });
+  }
+
+  // Covers asked for while the server was starting: all of them again, together, once it answers.
+  function retryCoversWhenServerAnswers(mangaId: number) {
+    const waiting = coversAwaitingServer.size > 0;
+    coversAwaitingServer.add(mangaId);
+    if (waiting) return;
+    void ensureServerAwakeForCovers()
+      .catch((wakeError) => {
+        console.warn("Could not wake Suwayomi for library covers:", wakeError);
+        return false;
+      })
+      .then((awake) => {
+        const mangaIds = [...coversAwaitingServer];
+        coversAwaitingServer.clear();
+        if (awake) bumpCoverRecoveryVersions(mangaIds);
+      });
+  }
+
+  function wakeServerForLibraryCovers(mangaId: number, serverOnly = false) {
     if (store.librarySection !== "comics") return;
+    if (serverOnly) {
+      retryCoversWhenServerAnswers(mangaId);
+      return;
+    }
     pendingCoverRecoveryIds.add(mangaId);
     if (coverWakeInFlight) return;
     coverWakeInFlight = (async () => {
-      const awake = await ensureServerAwakeFor("library-covers", {
-        serverUrl: store.runtimeServerUrl,
-        binary: store.settings.serverBinary,
-        updateIntensity: store.settings.libraryUpdateIntensity,
-      profileId: store.runtimeResolvedLocalProfileId,
-      profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? store.runtimeServerLabel,
-      });
-      if (!awake) return;
+      if (!await ensureServerAwakeForCovers()) return;
       while (pendingCoverRecoveryIds.size) {
         const mangaIds = [...pendingCoverRecoveryIds];
         pendingCoverRecoveryIds.clear();
         await refreshCoverMetadata(mangaIds);
-        bumpCoverRecoveryVersions(mangaIds);
       }
     })()
       .catch((coverError) => {
@@ -2567,16 +2595,27 @@
   }
 
   // Restored backups keep thumbnail URLs on hosts the source has since abandoned, so a failed
-  // cover refreshes the title's metadata once before retrying.
+  // cover refreshes the title's metadata once before retrying. A few at a time, each cover retried as
+  // soon as its own title answered: one source that is down must not hold back the others.
   async function refreshCoverMetadata(mangaIds: number[]) {
-    for (const mangaId of mangaIds) {
-      if (coverMetadataRefreshedIds.has(mangaId)) continue;
-      coverMetadataRefreshedIds.add(mangaId);
-      const manga = allManga.find((entry) => entry.id === mangaId);
-      await fetchSourceMangaDetails({ id: mangaId, sourceId: manga?.source?.id }).catch((refreshError) => {
-        console.warn("Could not refresh metadata for library cover:", refreshError);
-      });
-    }
+    const queue = [...mangaIds];
+    const worker = async () => {
+      for (let mangaId = queue.shift(); mangaId !== undefined; mangaId = queue.shift()) {
+        const id = mangaId;
+        if (!coverMetadataRefreshedIds.has(id)) {
+          coverMetadataRefreshedIds.add(id);
+          const manga = allManga.find((entry) => entry.id === id);
+          // Without its source installed there is nobody to ask.
+          if (manga?.source !== null) {
+            await fetchSourceMangaDetails({ id, sourceId: manga?.source?.id }).catch((refreshError) => {
+              console.warn("Could not refresh metadata for library cover:", refreshError);
+            });
+          }
+        }
+        bumpCoverRecoveryVersions([id]);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
   }
 
   async function addToLibrary(manga: Manga) {
@@ -2949,8 +2988,6 @@
               ? () => void booksLibraryBody?.pickBooksToImport()
               : undefined}
             importLabel={$_("library.addFiles")}
-            {updateIssueCount}
-            onReviewIssues={() => openActivityPanel("library")}
             refreshPending={libraryChecking}
             refreshLabel={libraryChecking ? refreshProgressLabel : refreshResultLabel || $_("library_toolbar_refresh")}
             refreshPhase={libraryChecking ? "checking" : refreshResultLabel ? "result" : "idle"}

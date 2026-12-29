@@ -4,6 +4,7 @@ import {
   cacheLibraryCoverFromServer,
   findUncachedLibraryCovers,
   getCachedLibraryCoverUrl,
+  getLibraryCoverProblem,
   libraryCoverCacheKey,
 } from "./coverCache";
 
@@ -55,6 +56,20 @@ describe("library cover cache", () => {
       thumbnailUrl: "/api/v1/manga/42/thumbnail?epigraph_cover_generation=3&epigraph_cover_variant=thumb-v2-edge420",
       coverUrl: "http://127.0.0.1:4567/thumb//api/v1/manga/42/thumbnail?epigraph_cover_generation=3",
     }));
+  });
+
+  it("tells a refused cover from a slow one and forgets it once the cover comes", async () => {
+    const scope = { profileId: "main", serverUrl: "http://127.0.0.1:4567", coverCacheGeneration: 91 };
+    expect(getLibraryCoverProblem(scope, manga)).toBeNull();
+    invokeMock.mockRejectedValueOnce("library_cover_refused");
+    expect(await cacheLibraryCoverFromServer(scope, manga)).toBeNull();
+    expect(getLibraryCoverProblem(scope, manga)).toBe("refused");
+    invokeMock.mockRejectedValueOnce("library_cover_slow");
+    await cacheLibraryCoverFromServer(scope, manga);
+    expect(getLibraryCoverProblem(scope, manga)).toBe("slow");
+    invokeMock.mockResolvedValueOnce("C:/covers/late.jpg");
+    expect(await cacheLibraryCoverFromServer(scope, manga)).toBe("cover://C:/covers/late.jpg");
+    expect(getLibraryCoverProblem(scope, manga)).toBeNull();
   });
 
   it("reuses session cover urls without invoking the native cache lookup again", async () => {

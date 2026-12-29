@@ -252,6 +252,8 @@
             onerror={onCoverError ? (() => onCoverError(vm.id)) : undefined}
           />
         {/if}
+      {:else if vm.coverPending}
+        <div class="cover-waiting" aria-hidden="true"></div>
       {:else}
         <div class="cover-fallback" aria-hidden="true">
           {#if vm.selectable}
@@ -648,6 +650,11 @@
     transition: filter var(--t-base);
     display: block;
     background: var(--bg-raised);
+  }
+
+  .cover-waiting {
+    width: 100%;
+    height: 100%;
   }
 
   .cover-fallback {

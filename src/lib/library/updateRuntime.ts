@@ -5,9 +5,9 @@ import { fetchSourceMangaChapters } from "../manga/runtime";
 import type { LibraryUpdateMangaPatch } from "../suwayomiUpdaterSubscription";
 import type { RefreshNovelLibraryProgress } from "../novels/libraryRefresh";
 import { ensureServerAwakeFor, type ServerWakeReason } from "../serverLifecycle";
-import { finishProgressToast, isProgressToastActive, LIBRARY_UPDATE_TOAST_ID, setLibraryMangaSnapshot, showProgressToast, store } from "../../store/state.svelte";
+import { finishProgressToast, isProgressToastActive, LIBRARY_UPDATE_TOAST_ID, openActivityPanel, setLibraryMangaSnapshot, showProgressToast, store } from "../../store/state.svelte";
 import type { Category, Chapter, Manga } from "../types";
-import type { LibraryUpdateIssueErrorType, LibraryUpdateIssueKind } from "../../store/state.svelte";
+import type { LibraryUpdateIssueErrorType, LibraryUpdateIssueKind, ToastAction } from "../../store/state.svelte";
 import { classifySourceAccessError, isConfirmedAntibotChallengeMessage, sourceAccessErrorMessage, type SourceAccessClassification } from "../sourceAccess";
 import { comicSourceName } from "./comicFilters";
 import { mergeMangaCountsFromChapters } from "./chapterCounts";
@@ -27,9 +27,10 @@ export interface LibraryUpdateResultToast {
   kind: LibraryUpdateOutcome;
   /** The update's own title when left out. */
   title?: string;
-  body: string;
+  body?: string;
   progress?: LibraryUpdateProgressNumbers;
   duration?: number;
+  actions?: ToastAction[];
 }
 
 export interface SharedLibraryUpdateRunOptions {
@@ -567,6 +568,23 @@ export function showLibraryUpdateProgress(
 /** Ends the library update's toast with the run's outcome, in place of a separate result toast. */
 export function finishLibraryUpdateToast({ title, ...result }: LibraryUpdateResultToast) {
   finishProgressToast(LIBRARY_UPDATE_TOAST_ID, { ...result, title: title ?? translate("libraryUpdate.title") });
+}
+
+/**
+ * Ends the update with works that did not update: a failure in the title bar that stays docked until it is
+ * reviewed or closed. `body` is what the run did bring.
+ */
+export function finishLibraryUpdateWithIssues(
+  count: number,
+  result: { body?: string; progress?: LibraryUpdateProgressNumbers } = {},
+) {
+  finishLibraryUpdateToast({
+    ...result,
+    kind: "error",
+    title: translate("home_didNotUpdate", { count }),
+    duration: 0,
+    actions: [{ label: translate("home_review"), run: () => openActivityPanel(store.navPage) }],
+  });
 }
 
 /** Reports a novel library refresh on the library update's toast. */

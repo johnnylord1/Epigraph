@@ -2071,13 +2071,18 @@ async fn cache_library_cover(
         return Ok(Some(path.to_string_lossy().into_owned()));
     }
 
-    static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
-    let _permit = DOWNLOADS.acquire().await.map_err(|err| err.to_string())?;
+    // A restored backup brings covers whose site is gone, and the server holds each of those for many
+    // seconds. They only wait, so many may wait at once: with a few places they kept every good cover
+    // behind them in the queue. The work that costs, decoding, has its own small limit below.
+    static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(32);
+    let permit = DOWNLOADS.acquire().await.map_err(|err| err.to_string())?;
     if let Some(path) = find_cached_library_cover_path(&key) {
         return Ok(Some(path.to_string_lossy().into_owned()));
     }
 
-    let mut request = library_cover_http_client()?.get(parsed_url);
+    let mut request = library_cover_http_client()?
+        .get(parsed_url)
+        .timeout(LIBRARY_COVER_DOWNLOAD_TIMEOUT);
     if let Some(header) = auth_header
         .as_deref()
         .map(str::trim)
@@ -2086,9 +2091,9 @@ async fn cache_library_cover(
         request = request.header(reqwest::header::AUTHORIZATION, header);
     }
 
-    let response = request.send().await.map_err(|err| err.to_string())?;
+    let response = request.send().await.map_err(library_cover_problem)?;
     if !response.status().is_success() {
-        return Ok(None);
+        return Err(LIBRARY_COVER_REFUSED.to_string());
     }
 
     let content_type = response
@@ -2096,10 +2101,17 @@ async fn cache_library_cover(
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .map(|value| value.to_string());
-    let bytes = response.bytes().await.map_err(|err| err.to_string())?;
-    if bytes.is_empty() || bytes.len() as u64 > LIBRARY_COVER_MAX_DOWNLOAD_BYTES {
+    let bytes = response.bytes().await.map_err(library_cover_problem)?;
+    if bytes.is_empty() {
+        return Err(LIBRARY_COVER_REFUSED.to_string());
+    }
+    if bytes.len() as u64 > LIBRARY_COVER_MAX_DOWNLOAD_BYTES {
         return Ok(None);
     }
+    drop(permit);
+
+    static DECODES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    let _decode = DECODES.acquire().await.map_err(|err| err.to_string())?;
 
     // Decoding, resizing and writing take tens of milliseconds per cover; on a blocking thread
     // they no longer hold an async worker that other commands are waiting for.
@@ -2188,6 +2200,22 @@ async fn cache_synced_comic_cover(
     })
     .await
     .map_err(|err| err.to_string())?
+}
+
+const LIBRARY_COVER_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15);
+// What the interface tells apart when a cover does not come (coverCache.ts).
+const LIBRARY_COVER_REFUSED: &str = "library_cover_refused";
+const LIBRARY_COVER_SLOW: &str = "library_cover_slow";
+const LIBRARY_COVER_OFFLINE: &str = "library_cover_offline";
+
+fn library_cover_problem(error: reqwest::Error) -> String {
+    if error.is_connect() {
+        LIBRARY_COVER_OFFLINE.to_string()
+    } else if error.is_timeout() {
+        LIBRARY_COVER_SLOW.to_string()
+    } else {
+        error.to_string()
+    }
 }
 
 /// One client for every cover fetch, so a library-wide warm reuses its connections to the server

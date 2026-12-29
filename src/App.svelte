@@ -1415,12 +1415,13 @@
       } else if (totalUpdatedTitles > 0) {
         const title = $_("ui_newChaptersFound");
         const body = $_("feedback.newChaptersBody", { chapters: totalNewChapters, titles: totalUpdatedTitles });
-        updateRuntime.finishLibraryUpdateToast({ kind: "success", title, body, progress });
+        if (updateIssues.length > 0) updateRuntime.finishLibraryUpdateWithIssues(updateIssues.length, { body, progress });
+        else updateRuntime.finishLibraryUpdateToast({ kind: "success", title, body, progress });
         void notifyInBackground("library", title, body);
       } else if (updateIssues.length > 0) {
         const title = $_("feedback.libraryUpdatedIssues");
         const body = $_("feedback.libraryUpdatedIssuesBody", { count: updateIssues.length });
-        updateRuntime.finishLibraryUpdateToast({ kind: "info", title, body, progress });
+        updateRuntime.finishLibraryUpdateWithIssues(updateIssues.length, { progress });
         void notifyInBackground("library", title, body);
       } else {
         updateRuntime.finishLibraryUpdateToast({

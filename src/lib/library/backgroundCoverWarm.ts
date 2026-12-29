@@ -3,8 +3,8 @@ import type { Manga } from "../types";
 
 type CoverCacheScope = Parameters<typeof findUncachedLibraryCovers>[0];
 
-const WORKERS = 2;
-const PAUSE_MS = 150;
+const WORKERS = 4;
+const PAUSE_MS = 100;
 const warmedScopes = new Set<string>();
 
 /**
@@ -16,7 +16,9 @@ export async function warmAllLibraryCovers(scope: CoverCacheScope, mangas: reado
   const scopeKey = `${scope.profileId ?? ""}::${scope.serverUrl ?? ""}::${scope.coverCacheGeneration ?? ""}`;
   if (warmedScopes.has(scopeKey)) return 0;
   warmedScopes.add(scopeKey);
-  const queue = await findUncachedLibraryCovers(scope, mangas);
+  const missing = await findUncachedLibraryCovers(scope, mangas);
+  // Without its source installed a cover often has nowhere to come from, and waiting for it is slow.
+  const queue = [...missing.filter((manga) => manga.source), ...missing.filter((manga) => !manga.source)];
   let next = 0;
   let fetched = 0;
   const worker = async () => {

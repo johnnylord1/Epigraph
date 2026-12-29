@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  finishLibraryUpdateWithIssues,
   applyLibraryUpdateMangaPatches,
   beginLibraryUpdateSession,
   clearStaleLibraryUpdateInFlight,
@@ -158,6 +159,18 @@ describe("library update runtime helpers", () => {
   it("offers no Stop when no update of Epigraph's own is running", () => {
     showLibraryUpdateProgress("Suwayomi is checking your library.");
     expect(libraryToast()?.actions).toBeUndefined();
+  });
+
+  it("reports works that did not update as a failure that stays in the title bar with Review", () => {
+    showProgressToast(LIBRARY_UPDATE_TOAST_ID, { title: "Updating", progress: { current: 1, total: 20 } });
+
+    finishLibraryUpdateWithIssues(16);
+
+    const toast = store.toasts.find((entry) => entry.id === LIBRARY_UPDATE_TOAST_ID);
+    expect(toast).toMatchObject({ kind: "error", title: "16 didn't update", duration: 0 });
+    expect(toast?.actions?.map((action) => action.label)).toEqual(["Review"]);
+    toast?.actions?.[0].run();
+    expect(store.activityPanelOpen).toBe(true);
   });
 
   it("does not erase a valid cover when a live update patch has an empty thumbnail", () => {

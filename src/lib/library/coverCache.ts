@@ -15,6 +15,10 @@ const COVER_LOOKUP_BATCH = 200;
 
 const stableCoverUrls = new Map<string, string>();
 const sessionCoverUrls = new Map<string, string>();
+
+/** Why a cover did not come: the server has none to give, took too long, or does not answer yet. */
+export type LibraryCoverProblem = "refused" | "slow" | "offline";
+const coverProblems = new Map<string, LibraryCoverProblem>();
 const syncedCoverRequests = new Map<string, Promise<string | null>>();
 
 function scopeProfileId(scope: CoverCacheScope) {
@@ -115,8 +119,13 @@ export async function cacheLibraryCoverFromServer(
       cacheGeneration: scope.coverCacheGeneration,
     }),
     authHeader: getServerAuthHeader(),
-  }).catch(() => null);
+  }).catch((error: unknown) => {
+    const problem = /library_cover_(refused|slow|offline)/.exec(String(error))?.[1] as LibraryCoverProblem | undefined;
+    if (problem) coverProblems.set(lookupKey, problem);
+    return undefined;
+  });
 
+  if (path !== undefined) coverProblems.delete(lookupKey);
   if (!path) return null;
   const url = coverPathAsUrl(path);
   sessionCoverUrls.set(lookupKey, url);
@@ -153,6 +162,11 @@ export async function cacheSyncedComicCover(
   }).catch(() => null).finally(() => syncedCoverRequests.delete(requestKey));
   syncedCoverRequests.set(requestKey, request);
   return request;
+}
+
+/** What went wrong the last time this cover was asked for, or null when nothing did. */
+export function getLibraryCoverProblem(scope: CoverCacheScope, manga: Manga): LibraryCoverProblem | null {
+  return coverProblems.get(cacheLookupKey(scope, manga)) ?? null;
 }
 
 export function libraryCoverCacheKey(scope: CoverCacheScope, manga: Manga) {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { ArrowsClockwise, Check, Warning, X } from "phosphor-svelte";
+  import { ArrowsClockwise, Check, X } from "phosphor-svelte";
   import { _, appliedAppLanguage, translate } from "../../lib/i18n/runtime";
   import { formatRelativeTime } from "../../lib/i18n/format";
   import { dateFormatter, numberFormatter } from "../../lib/i18n/intlCache";
@@ -58,7 +58,6 @@
   import {
     store,
     mergeSyncedHistory,
-    openActivityPanel,
     openBookReader,
     openMangaDetail,
     openReader,
@@ -402,9 +401,6 @@
     libraryManga.filter((manga) => (manga.unreadCount ?? 0) > 0).length,
   );
 
-  const updateIssues = $derived(
-    (store.libraryUpdateIssues ?? []).filter((entry) => store.matchesRuntimeProfile(entry)),
-  );
   const updateNotifications = $derived(
     (store.libraryUpdateNotifications ?? []).filter((entry) => store.matchesRuntimeProfile(entry)),
   );
@@ -1153,13 +1149,7 @@
               </span>
             </span>
           {:else}
-            {#if updateIssues.length > 0}
-              <button type="button" class="ep-link ep-link--danger" onclick={() => openActivityPanel("home")}>
-                <Warning size={15} weight="regular" aria-hidden="true" />
-                <span>{$_("home_didNotUpdate", { values: { count: updateIssues.length } })}</span>
-                <span class="ep-head__review">{$_("home_review")}</span>
-              </button>
-            {:else if justChecked}
+            {#if justChecked}
               <button type="button" class="ep-link ep-head__done" onclick={handleCheckUpdates}>
                 <Check size={15} weight="regular" aria-hidden="true" />
                 <span aria-live="polite">{$_("home_checkedJustNow")}</span>
@@ -1599,11 +1589,6 @@
   @keyframes ep-home-sweep {
     from { transform: translateX(-110%); }
     to { transform: translateX(260%); }
-  }
-
-  .ep-head__review {
-    color: var(--ep-ink-2);
-    margin-left: 4px;
   }
 
   :global(.ep-spin) {
