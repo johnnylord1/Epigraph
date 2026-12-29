@@ -1,8 +1,11 @@
 import { prefersReducedMotion } from "./motion";
 
 const REVEAL_MS = 900;
-/** The longest color transition of the page under the copy, which must be over before the copy leaves. */
-const SETTLE_MS = 450;
+/** Time for the page under the copy to be drawn in its new theme before the copy leaves. */
+const SETTLE_MS = 150;
+/** On the page while it takes the theme under the copy: no transitions (firstRun.css). Nobody sees them there,
+ * and each of their frames styled the whole page again. */
+const LANDING_CLASS = "theme-landing";
 const FADE_MS = 160;
 const MAX_CIRCLES = 3;
 const EASING = "cubic-bezier(.16,1,.3,1)";
@@ -31,6 +34,7 @@ export function finishThemeReveal(): void {
 /** A still copy of the page: same scroll positions, same moment of every running animation. */
 function copyPage(page: HTMLElement, host: HTMLElement): void {
   const copy = page.cloneNode(true) as HTMLElement;
+  copy.classList.remove(LANDING_CLASS);
   const originals = [page, ...page.querySelectorAll<HTMLElement>("*")];
   const copies = [copy, ...copy.querySelectorAll<HTMLElement>("*")];
   const copyOf = new Map<Element, Element>(originals.map((element, index) => [element, copies[index]]));
@@ -154,6 +158,7 @@ export function revealThemeChange(apply: () => void | Promise<void>, reveal?: Th
     supersedeReveal = null;
     cancelAnimationFrame(frame);
     clearTimeout(timer);
+    reveal.page.classList.remove(LANDING_CLASS);
     for (const type of inputs) removeEventListener(type, onInput, true);
   };
   const finish = () => {
@@ -179,8 +184,10 @@ export function revealThemeChange(apply: () => void | Promise<void>, reveal?: Th
       removeCircles(circles.splice(0, Math.max(0, circles.indexOf(grown))));
       surround.remove();
       if (finishReveal !== finish) return;
+      reveal.page.classList.add(LANDING_CLASS);
       applyOnce();
       timer = setTimeout(() => {
+        reveal.page.classList.remove(LANDING_CLASS);
         grown.circle.animate({ opacity: 0 }, { duration: FADE_MS, fill: "forwards" }).onfinish = finish;
       }, SETTLE_MS);
     };

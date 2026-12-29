@@ -132,6 +132,22 @@ describe("revealThemeChange", () => {
     delete document.documentElement.dataset.theme;
   });
 
+  it("holds the page's transitions only while it takes the theme under the copy", () => {
+    const landing = () => page.classList.contains("theme-landing");
+    choose("light");
+    vi.advanceTimersByTime(50);
+    expect(landing()).toBe(false);
+    growths[0].onfinish!();
+    expect(landing()).toBe(true);
+    choose("dark");
+    expect(landing()).toBe(false);
+    vi.advanceTimersByTime(50);
+    growths[1].onfinish!();
+    expect(landing()).toBe(true);
+    vi.advanceTimersByTime(500);
+    expect(landing()).toBe(false);
+  });
+
   it("swaps at once without motion or without a pointer", () => {
     revealThemeChange(() => { theme = "light"; });
     expect(theme).toBe("light");
