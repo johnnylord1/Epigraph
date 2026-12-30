@@ -98,7 +98,7 @@
     UPDATE_MANGA_CATEGORIES,
     UPDATE_CATEGORY_ORDER,
   } from "../../lib/queries";
-  import type { Category, Chapter, Manga, Source } from "../../lib/types";
+  import type { Category, Chapter, DownloadStatus, Manga, Source } from "../../lib/types";
   import {
     addToast,
     checkAndMarkCompleted as storeCheckAndMarkCompleted,
@@ -179,6 +179,7 @@
     type LibraryTimeline,
   } from "../../lib/library/recents";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
+  import { reportDownloadQueue } from "../../lib/downloads/queueReports";
   import { lastReadManga, mangaLibraryTimes } from "../../lib/library/sortTimes";
   import { affectedWorkCount, libraryUpdateFailureText } from "../../lib/library/updateIssuePresentation";
   import { fetchSyncedComicHistory } from "../../lib/history/syncedComicHistory";
@@ -2060,7 +2061,9 @@
         return;
       }
       await gql(ENQUEUE_CHAPTERS_DOWNLOAD, { chapterIds });
-      await gql(START_DOWNLOADER);
+      const askedAt = Date.now();
+      const started = await gql<{ startDownloader: { downloadStatus: DownloadStatus } }>(START_DOWNLOADER);
+      reportDownloadQueue(started.startDownloader.downloadStatus.queue, askedAt);
       addToast({ kind: "download", title: translate("ui_downloadStarted"), body: translate("detail_chapterCount", { count: chapterIds.length }) });
     } catch (downloadError) {
       console.error("Could not download the next chapters from the Library:", downloadError);

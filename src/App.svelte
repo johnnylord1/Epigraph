@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { finishedDownloads } from "./lib/downloads/completions";
+  import { createDownloadWatcher } from "./lib/downloads/completions";
+  import { onDownloadQueueReport } from "./lib/downloads/queueReports";
   import { ANILIST_LOOKUP_TOAST_ID, NOVEL_LOOKUP_TOAST_ID } from "./lib/ui/navActivity.svelte";
   import { onMount, tick, untrack } from "svelte";
   import { playRouteArrival } from "./lib/motion/motion";
@@ -731,7 +732,6 @@
     }
   });
 
-  let prevQueue: DownloadQueueItem[] = [];
   let discordRpcStarted = false;
   let discordDownloadsActive = false;
   let lastDiscordPrivacySignature = "";
@@ -2114,13 +2114,20 @@
     }
   }
 
-  async function announceCompletions(prev: DownloadQueueItem[], next: DownloadQueueItem[]) {
-    for (const item of await finishedDownloads(prev, next, gql)) {
-      const manga = item.chapter.manga;
-      addToast({ kind: "success", title: $_("feedback.chapterDownloaded"),
-        body: manga ? `${manga.title} — ${chapterLabel(item.chapter.name)}` : chapterLabel(item.chapter.name),
-        duration: 4000 });
+  const watchDownloads = createDownloadWatcher(gql, announceDownloads);
+
+  function announceDownloads(finished: DownloadQueueItem[]) {
+    if (finished.length > 1) {
+      const titles = new Set(finished.map((item) => item.chapter.manga?.title));
+      const count = $_("detail.chapterCount", { count: finished.length });
+      const title = titles.size === 1 ? [...titles][0] : null;
+      addToast({ kind: "success", title: $_("settings.storage.downloadedChapters"), body: title ? `${title} — ${count}` : count, duration: 4000 });
+      return;
     }
+    const { manga, name } = finished[0].chapter;
+    addToast({ kind: "success", title: $_("feedback.chapterDownloaded"),
+      body: manga ? `${manga.title} — ${chapterLabel(name)}` : chapterLabel(name),
+      duration: 4000 });
   }
 
   function mergePausedDownloads(next: ActiveDownload[]): ActiveDownload[] {
@@ -2156,9 +2163,8 @@
     setActiveDownloads(next);
   }
 
-  function applyQueue(next: DownloadQueueItem[]) {
-      void announceCompletions(prevQueue, next);
-      prevQueue = next;
+  function applyQueue(next: DownloadQueueItem[], askedAt: number) {
+      if (!watchDownloads(next, askedAt)) return;
       commitActiveDownloads(mergePausedDownloads(next.map(item => ({
         chapterId: item.chapter.id, mangaId: item.chapter.mangaId, progress: item.progress, state: item.state,
       }))));
@@ -2239,14 +2245,21 @@
     applyZoom();
   });
 
+  $effect(() => onDownloadQueueReport(applyQueue));
+
+  // Only poll when downloads are actually queued/running (not paused or errored entries).
+  // Derived, so that progress alone does not restart the poll below.
+  const activeDownloadCount = $derived(store.activeDownloads.filter(
+    (item) => item.state === "QUEUED" || item.state === "DOWNLOADING" || !item.state,
+  ).length);
+
   $effect(() => {
     if (!shellReady) return;
-    const poll = () => gql<{ downloadStatus: DownloadStatus }>(GET_DOWNLOAD_STATUS)
-      .then(d => applyQueue(d.downloadStatus.queue)).catch(console.error);
-    // Only poll when downloads are actually queued/running (not paused or errored entries).
-    const activeDownloadCount = store.activeDownloads.filter(
-      (item) => item.state === "QUEUED" || item.state === "DOWNLOADING" || !item.state,
-    ).length;
+    const poll = () => {
+      const askedAt = Date.now();
+      return gql<{ downloadStatus: DownloadStatus }>(GET_DOWNLOAD_STATUS)
+        .then(d => applyQueue(d.downloadStatus.queue, askedAt)).catch(console.error);
+    };
     const readingActive = store.openDetachedReaderCount > 0 || Boolean(store.activeChapter);
     const intervalMs = downloadStatusPollIntervalMs({
       onDownloadsPage: store.navPage === "downloads",

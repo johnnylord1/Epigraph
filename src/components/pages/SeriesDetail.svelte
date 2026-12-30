@@ -14,6 +14,7 @@
   import { buildReaderChapterList, effectiveScanlator, listScanlators, normalizeMangaReaderPreference, resolveReaderChapterTarget } from "../../lib/reader/scanlator";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { hasSettledSeriesDownload } from "../../lib/manga/downloadQueue";
+  import { reportDownloadQueue } from "../../lib/downloads/queueReports";
   import { nextChaptersInReadingOrder } from "../../lib/library/nextChapters";
   import { store, addToast, updateSettings, openReader, setActiveManga, setCategories, setSettingsOpen, openSearchBrowseFeatured, linkManga, unlinkManga, removeBookmark, checkAndMarkCompleted as storeCheckAndMarkCompleted, syncLibraryMangaFromDetail } from "../../store/state.svelte";
   import type { Manga, Chapter, Category, DownloadStatus, Tracker, TrackRecord } from "../../lib/types";
@@ -303,7 +304,8 @@
 
   // A chapter of this series that stops downloading has finished or was dropped, so the list reloads to show
   // what is on disk; the enqueue only waits a few seconds, and a longer download would otherwise stay stale.
-  function applyDownloadQueue(queue: DownloadStatus["queue"]) {
+  function applyDownloadQueue(queue: DownloadStatus["queue"], askedAt: number) {
+    reportDownloadQueue(queue, askedAt);
     const settled = hasSettledSeriesDownload(downloadQueueItems, queue, currentChapterIds);
     downloadQueueItems = queue;
     if (settled && store.activeManga) void reloadChapters(store.activeManga.id).catch(() => {});
@@ -312,9 +314,10 @@
   async function refreshDownloadQueue(options: { reschedule?: boolean } = {}) {
     if (downloadStatusRefreshInFlight) return;
     downloadStatusRefreshInFlight = true;
+    const askedAt = Date.now();
     try {
       const status = await gql<{ downloadStatus: DownloadStatus }>(GET_DOWNLOAD_STATUS).catch(() => null);
-      if (status) applyDownloadQueue(status.downloadStatus.queue ?? []);
+      if (status) applyDownloadQueue(status.downloadStatus.queue ?? [], askedAt);
     } finally {
       downloadStatusRefreshInFlight = false;
       if (options.reschedule) scheduleDownloadQueueRefresh();
@@ -325,9 +328,10 @@
     const watched = new Set(chapterIds);
     for (let attempt = 0; attempt < DOWNLOAD_POLL_ATTEMPTS; attempt += 1) {
       await sleep(DOWNLOAD_POLL_MS);
+      const askedAt = Date.now();
       const status = await gql<{ downloadStatus: DownloadStatus }>(GET_DOWNLOAD_STATUS).catch(() => null);
       const queue = status?.downloadStatus.queue ?? [];
-      applyDownloadQueue(queue);
+      if (status) applyDownloadQueue(queue, askedAt);
       const watchedItems = queue.filter(item => watched.has(item.chapter.id));
       if (watchedItems.some(item => item.state === "ERROR")) return true;
       if (watchedItems.length === 0) return false;
@@ -344,7 +348,9 @@
       if (ids.length === 1) await gql(ENQUEUE_DOWNLOAD, { chapterId: ids[0] });
       else await gql(ENQUEUE_CHAPTERS_DOWNLOAD, { chapterIds: ids });
 
-      await gql(START_DOWNLOADER);
+      const askedAt = Date.now();
+      const started = await gql<{ startDownloader: { downloadStatus: DownloadStatus } }>(START_DOWNLOADER);
+      reportDownloadQueue(started.startDownloader.downloadStatus.queue, askedAt);
       void refreshDownloadQueue();
       scheduleDownloadQueueRefresh(800);
       addToast({ kind: "download", title: translate("ui_downloadStarted"), body: queuedLabel(ids.length, label) });
