@@ -620,6 +620,12 @@ async fn ensure_main_instance_under_lease() -> Result<HeadlessSuwayomiOutcome, S
     }
 
     ensure_port_available(main_server_port())?;
+    // Before the copy below, so a damaged configuration never becomes the newest copy.
+    match crate::suwayomi_conf::heal(&root) {
+        Ok(crate::suwayomi_conf::ConfHealth::Healthy) => {}
+        Ok(outcome) => tracing::warn!(?outcome, "Suwayomi configuration was damaged"),
+        Err(error) => tracing::warn!(error = %error, "Suwayomi configuration repair failed"),
+    }
     // Release builds start the main profile here rather than through the desktop spawn, so the copy taken
     // before Suwayomi opens (and may upgrade) its database has to be made here as well.
     match crate::suwayomi_runtime::backup_local_server_files(&root) {

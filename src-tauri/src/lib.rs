@@ -14,6 +14,7 @@ mod renderer_recovery;
 mod restore_commands;
 mod session_control;
 mod session_control_protocol;
+mod suwayomi_conf;
 mod suwayomi_lan;
 mod suwayomi_maintenance;
 mod suwayomi_recovery;
@@ -7131,6 +7132,9 @@ fn seed_server_conf(
     update_intensity: LocalServerUpdateIntensity,
 ) {
     let conf_path = data_dir.join("server.conf");
+    if let Err(e) = suwayomi_conf::heal(data_dir) {
+        eprintln!("Could not repair server.conf: {e}");
+    }
     let exposure_mode = suwayomi_lan::load_and_sanitize(data_dir, profile_key)
         .unwrap_or(suwayomi_lan::LanExposureMode::LoopbackOnly);
     let server_ip = format!("\"{}\"", suwayomi_lan::bind_host_for_mode(&exposure_mode));
@@ -7146,7 +7150,7 @@ fn seed_server_conf(
             port,
             update_intensity,
         );
-        if let Err(e) = std::fs::write(&conf_path, initial) {
+        if let Err(e) = suwayomi_conf::write(&conf_path, initial.as_bytes()) {
             eprintln!("Could not write server.conf: {e}");
         }
         return;
@@ -7158,7 +7162,7 @@ fn seed_server_conf(
 
     let patched = patch_suwayomi_runtime_conf(contents, &server_ip, port, update_intensity);
 
-    let _ = std::fs::write(&conf_path, patched);
+    let _ = suwayomi_conf::write(&conf_path, patched.as_bytes());
 }
 
 fn patch_suwayomi_runtime_conf(
@@ -8138,6 +8142,18 @@ fn spawn_server_unlocked(
         return Err(SpawnError::SpawnFailed(
             "Local server process is alive but not responding.".to_string(),
         ));
+    }
+
+    match suwayomi_conf::heal(&data_dir) {
+        Ok(suwayomi_conf::ConfHealth::Healthy) => {}
+        Ok(outcome) => do_log(
+            &mut log,
+            &format!("[spawn_server] server.conf was damaged: {outcome:?}"),
+        ),
+        Err(err) => do_log(
+            &mut log,
+            &format!("[spawn_server] server.conf repair failed: {err}"),
+        ),
     }
 
     match suwayomi_runtime::backup_local_server_files(&data_dir) {

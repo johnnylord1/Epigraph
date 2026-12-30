@@ -36,6 +36,7 @@ All notable user-facing changes to Epigraph are documented here.
 - The notices of a download that started or finished name the chapter in your language, as the rest of Epigraph does.
 - A download started on a work's page or in the Library says when it finishes; before, that only worked after opening Downloads. Several chapters get one notice at the end instead of one each.
 - A paired device with a long name no longer runs over its own status on the Sync page.
+- Comics open again after the computer lost power or crashed while Epigraph was open. The server's settings file could come back damaged, and from then on no comic opened; now it is put back from the last automatic copy, with your repositories.
 - An error left in the title bar pulses for a few seconds and then rests; before, it pulsed until you opened it and kept the processor busy.
 - Starting a download on a work's page no longer pushes what is under the buttons down.
 - The first run waits for Continue when a repository or extension of the backup could not be installed. The reason used to vanish after a second.
