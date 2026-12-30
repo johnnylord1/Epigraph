@@ -9,7 +9,7 @@ import { finishProgressToast, isProgressToastActive, LIBRARY_UPDATE_TOAST_ID, op
 import type { Category, Chapter, Manga } from "../types";
 import type { LibraryUpdateIssueErrorType, LibraryUpdateIssueKind, ToastAction } from "../../store/state.svelte";
 import { classifySourceAccessError, isConfirmedAntibotChallengeMessage, sourceAccessErrorMessage, type SourceAccessClassification } from "../sourceAccess";
-import { comicSourceName } from "./comicFilters";
+import { comicSourceLabel } from "./comicFilters";
 import { mergeMangaCountsFromChapters } from "./chapterCounts";
 import { hasUnrecordedChapters, loadComicsChapterSnapshot } from "./comicsChapterSnapshot";
 import { translate } from "../i18n/runtime";
@@ -221,7 +221,7 @@ function sourceKeyForManga(manga: Manga) {
 }
 
 function sourceNameForManga(manga: Manga) {
-  return comicSourceName(manga.source) || sourceKeyForManga(manga);
+  return comicSourceLabel(manga);
 }
 
 function actionUrlForMangas(mangas: Manga[]) {
@@ -439,7 +439,12 @@ async function runComicsSourceQueueUpdate(
               extensionName: group.sourceName,
               message: isChallenge
                 ? translate("libraryUpdate.challengeIssue", { count: affectedTitles, message })
-                : translate("libraryUpdate.unavailableIssue", { count: affectedTitles, message }),
+                : manga.source
+                  ? translate("libraryUpdate.unavailableIssue", { count: affectedTitles, message })
+                  : translate(affectedTitles === 1 ? "libraryUpdate.sourceNotInstalledOne" : "libraryUpdate.sourceNotInstalledMany", {
+                    title: manga.title,
+                    more: affectedTitles - 1,
+                  }),
               errorType: classification.errorType,
               actionUrl: actionUrlForMangas(group.mangas.slice(index)),
               retrySourceId: group.sourceId,

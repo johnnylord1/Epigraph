@@ -88,7 +88,7 @@
   import type { AniListLibraryLookupProgress } from "./lib/recommendations/anilistLibraryLookup";
   import { cache, CACHE_GROUPS, CACHE_KEYS, DEFAULT_TTL_MS } from "./lib/cache";
   import { normalizeCategories } from "./lib/library/categories";
-  import { comicSourceName } from "./lib/library/comicFilters";
+  import { comicSourceLabel } from "./lib/library/comicFilters";
   import { createShareImportCompletion } from "./lib/library/shareImportCompletion";
   import type { PersistedLibrarySnapshot } from "./lib/library/snapshot";
   import { hasLibrarySnapshot } from "./lib/library/snapshotPresence";
@@ -1375,7 +1375,7 @@
       );
       const comicsReconcileIssues = comicsReconcile.failedIds.map((mangaId) => {
         const manga = store.libraryMangaSnapshot.find((entry) => entry.id === mangaId) ?? beforeUpdate.find((entry) => entry.id === mangaId);
-        const sourceName = comicSourceName(manga?.source) || manga?.sourceId || translate("libraryUpdate.unknownSource");
+        const sourceName = comicSourceLabel(manga);
         return {
           runId: `comics-reconcile:${updatedAt}`,
           contentKind: "manga" as const,

@@ -10,7 +10,7 @@
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { presentBook } from "../../lib/books/presentation";
   import { chapterLabel } from "../../lib/library/chapterLabel";
-  import { presentLibraryUpdateIssueMessage } from "../../lib/library/updateIssuePresentation";
+  import { libraryUpdateIssueSourceName, presentLibraryUpdateIssueMessage } from "../../lib/library/updateIssuePresentation";
   import {
     buildNovelDetailRecordFromLibrary,
     getNovelLibraryChapters,
@@ -127,7 +127,7 @@
         map.set(key, {
           id: key,
           contentKind: issue.contentKind,
-          sourceName: issue.sourceName || issue.extensionName || "Source",
+          sourceName: libraryUpdateIssueSourceName(issue, $_),
           extensionName: issue.extensionName,
           sourceId: issue.retrySourceId || issue.sourceId,
           count: affected,
@@ -390,7 +390,7 @@
       if (issue.contentKind === "manga") {
         await invoke("open_reader_webview", {
           url: toSuwayomiWebViewUrl(getServerUrl(), issue.actionUrl),
-          title: translate("activity.challengeWindowTitle", { source: issue.sourceName }),
+          title: translate("activity.challengeWindowTitle", { source: libraryUpdateIssueSourceName(issue) }),
         });
       } else {
         await openExternal(issue.actionUrl);
