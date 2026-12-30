@@ -35,6 +35,7 @@ All notable user-facing changes to Epigraph are documented here.
 - A novel's page no longer writes the chapter number twice when its source puts it in the title, as in "Chapter 1 · 1: Quicksave".
 - The notices of a download that started or finished name the chapter in your language, as the rest of Epigraph does.
 - A download started on a work's page or in the Library says when it finishes; before, that only worked after opening Downloads. Several chapters get one notice at the end instead of one each.
+- An error left in the title bar pulses for a few seconds and then rests; before, it pulsed until you opened it and kept the processor busy.
 - Starting a download on a work's page no longer pushes what is under the buttons down.
 - The first run waits for Continue when a repository or extension of the backup could not be installed. The reason used to vanish after a second.
 - When a library update cannot reach works whose source is not installed, Activity says so and names a work, instead of showing the source's number. The Library's source filter does the same.
