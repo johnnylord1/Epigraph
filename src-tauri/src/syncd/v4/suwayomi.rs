@@ -2107,6 +2107,11 @@ async fn project_comic_changes(
     Ok(())
 }
 
+const RESTORE_SHOW_AFTER: Duration = Duration::from_millis(700);
+const RESTORE_SHOW_INTERVAL: Duration = Duration::from_secs(2);
+/// From this many chapters on, writing them takes long enough that the works go in first.
+const RESTORE_WORKS_FIRST_CHAPTERS: usize = 5_000;
+
 fn record_landed_projection(profile_id: &str, catalog: bool, touched: &[i64]) {
     APPLIED_PROJECTIONS.fetch_add(1, Ordering::Relaxed);
     if catalog {
@@ -2721,19 +2726,75 @@ pub(super) struct ComicRestore {
     pub categories: Vec<ImportCategory>,
 }
 
-/// Restores the portable baseline through the Suwayomi API, with one offline backup job.
+/// Suwayomi commits a restore work by work. A whole library takes seconds, so the desktop window is
+/// told to read it again while it fills up instead of staying empty until the end.
+async fn show_library_while<T>(profile_id: &str, restore: impl std::future::Future<Output = T>) -> T {
+    let mut restore = std::pin::pin!(restore);
+    let first = tokio::time::Instant::now() + RESTORE_SHOW_AFTER;
+    let mut refresh = tokio::time::interval_at(first, RESTORE_SHOW_INTERVAL);
+    refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            biased;
+            result = &mut restore => return result,
+            _ = refresh.tick() => landed_works::record_projection(profile_id, "UpdateManga", &json!({})),
+        }
+    }
+}
+
+/// Restores the portable baseline through the Suwayomi API, with one offline backup job, or two for
+/// a large library: nearly all the time goes into chapters, so its works are put on the shelf first.
 pub(super) async fn restore_comic_snapshot(
     state: &SharedAppState,
     session: &AuthenticatedSession,
     records: &[V4WireRecord],
 ) -> anyhow::Result<()> {
     let plan = prepare_restore(records)?;
+    let chapters: usize = plan.works.iter().map(|work| work.chapters.len()).sum();
+    if chapters >= RESTORE_WORKS_FIRST_CHAPTERS {
+        restore_visibly(state, session, &shelf_only(&plan.works), &plan.categories).await?;
+        landed_works::record_projection(&session.profile_id, "UpdateManga", &json!({}));
+    }
     if !plan.works.is_empty() || !plan.categories.is_empty() {
-        restore_backup_confirmed(state, session, &plan.works, &plan.categories, true)
-            .await
-            .map_err(|_| anyhow::anyhow!("Suwayomi failed to restore the V4 comic baseline"))?;
+        restore_visibly(state, session, &plan.works, &plan.categories).await?;
     }
     Ok(())
+}
+
+async fn restore_visibly(
+    state: &SharedAppState,
+    session: &AuthenticatedSession,
+    works: &[ImportWork],
+    categories: &[ImportCategory],
+) -> anyhow::Result<()> {
+    let restore = restore_backup_confirmed(state, session, works, categories, true);
+    show_library_while(&session.profile_id, restore)
+        .await
+        .map_err(|_| anyhow::anyhow!("Suwayomi failed to restore the V4 comic baseline"))
+}
+
+/// The works with what the library shows of them. Chapters, history and trackers follow with the
+/// full restore, which updates these same works.
+fn shelf_only(works: &[ImportWork]) -> Vec<ImportWork> {
+    works
+        .iter()
+        .map(|work| ImportWork {
+            source_id: work.source_id.clone(),
+            url: work.url.clone(),
+            title: work.title.clone(),
+            author: work.author.clone(),
+            artist: work.artist.clone(),
+            genre: work.genre.clone(),
+            status: work.status.clone(),
+            date_added: work.date_added,
+            in_library: work.in_library,
+            update_strategy: work.update_strategy.clone(),
+            chapters: Vec::new(),
+            category_orders: work.category_orders.clone(),
+            history: None,
+            tracking: Vec::new(),
+        })
+        .collect()
 }
 
 pub(super) fn prepare_restore(records: &[V4WireRecord]) -> anyhow::Result<ComicRestore> {
@@ -3039,6 +3100,16 @@ mod tests {
             .any(|work| work.profile_id == profile && work.manga_id == 11));
     }
 
+    #[tokio::test]
+    async fn a_long_restore_shows_the_library_while_it_fills_up() {
+        let profile = "restore-in-progress";
+        let before = landed_works::view(None).catalog_sequence;
+        show_library_while(profile, tokio::time::sleep(RESTORE_SHOW_AFTER / 10)).await;
+        // Other tests share the register, so only a lower bound can be asserted for the long one.
+        show_library_while(profile, tokio::time::sleep(RESTORE_SHOW_AFTER + Duration::from_millis(200))).await;
+        assert!(landed_works::view(None).catalog_sequence > before);
+    }
+
     #[test]
     fn backup_plan_restores_bookmarks_history_tracking_and_category_zero() {
         let record = |kind: &str, key: &str, payload| V4WireRecord {
@@ -3094,6 +3165,13 @@ mod tests {
         assert!(work.chapters[0].is_bookmarked);
         assert_eq!(work.history, Some((work.chapters[0].url.clone(), 12345)));
         assert_eq!(work.tracking[0].remote_id, 3_000_000_000);
+
+        // The first of the two restores of a large library: on its shelves, nothing below it yet.
+        let shelf = &shelf_only(&plan.works)[0];
+        assert_eq!((&shelf.source_id, &shelf.url), (&work.source_id, &work.url));
+        assert_eq!((&shelf.title, &shelf.status), (&work.title, &work.status));
+        assert_eq!((shelf.in_library, &shelf.category_orders), (work.in_library, &work.category_orders));
+        assert!(shelf.chapters.is_empty() && shelf.history.is_none() && shelf.tracking.is_empty());
     }
 
     #[test]
