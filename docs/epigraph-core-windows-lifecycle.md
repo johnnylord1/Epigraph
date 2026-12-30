@@ -85,6 +85,8 @@ A persistent Core (started at sign-in or by the desktop) writes its own bounded,
 
 Headless startup is deliberately limited to an existing managed profile. A directory with managed evidence (`server.conf`, H2 data, extensions, or an owner manifest) may be recovered after login; an absent profile is not created. Remote and shared Suwayomi endpoints remain external dependencies and are never started, restarted, or stopped by this supervisor. Persistent startup runs in the background so Core pairing and non-Suwayomi domains remain available while Suwayomi becomes ready.
 
+Before each start, a `server.conf` that a power cut left empty or full of zero bytes is put back from the newest readable `epigraph-backups/preflight-*` copy, or removed so the defaults are written when no copy is usable. The damaged file stays beside it as `server.conf.damaged`.
+
 ## Mobile consumer contract
 
 After pairing, Epigraph Mobile (built on the Hayai foundation) does not connect directly to the
