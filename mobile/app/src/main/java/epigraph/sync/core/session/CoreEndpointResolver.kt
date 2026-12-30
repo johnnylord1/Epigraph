@@ -81,7 +81,8 @@ class AndroidCoreEndpointResolver(
         val candidates = pairedEndpointCandidates(session)
         if (BuildConfig.DEBUG) Log.d(LOG_TAG, "endpoint candidates: ${candidates.joinToString()}")
         candidates.forEachIndexed { index, origin ->
-            probe(origin, session)?.let { answer -> return CoreEndpoint(origin, discovered = false, answer) }
+            probe(origin, session, guessed = isGuessedCoreEndpoint(origin, session))
+                ?.let { answer -> return CoreEndpoint(origin, discovered = false, answer) }
             Log.w(LOG_TAG, "paired endpoint probe failed: candidate=${index + 1}")
         }
         require(session.serverId != LEGACY_UNBOUND_SERVER_ID) {
@@ -96,8 +97,16 @@ class AndroidCoreEndpointResolver(
         return CoreEndpoint(discovered, discovered = true, answer)
     }
 
-    /** The session the Core at [origin] answered with, when it is the paired one; otherwise null. */
-    private suspend fun probe(origin: String, session: CoreCredentialSession): CoreSessionResponse? =
+    /**
+     * The session the Core at [origin] answered with, when it is the paired one; otherwise null.
+     * Another certificate at a [guessed] endpoint is another Core on that computer, so it does not
+     * end this pairing; the paired Core is only unreachable and is retried.
+     */
+    private suspend fun probe(
+        origin: String,
+        session: CoreCredentialSession,
+        guessed: Boolean = false,
+    ): CoreSessionResponse? =
         try {
             val client = EpigraphCoreHttpClient(
                 tlsClients.create(session.tlsCertSha256),
@@ -143,7 +152,7 @@ class AndroidCoreEndpointResolver(
         } catch (stale: CorePairingStaleException) {
             throw stale
         } catch (error: Throwable) {
-            if (error.hasFingerprintMismatch()) {
+            if (error.hasFingerprintMismatch() && !guessed) {
                 throw CorePairingStaleException(
                     "Paired Core certificate fingerprint does not match the pinned pairing.",
                 )
@@ -273,6 +282,10 @@ internal fun pairedEndpointCandidates(session: CoreCredentialSession): List<Stri
         }
     }
 }.distinct()
+
+/** True for a recovery candidate this device never paired or connected with. */
+internal fun isGuessedCoreEndpoint(origin: String, session: CoreCredentialSession): Boolean =
+    origin != session.lastKnownEndpoint && origin != session.origin
 
 private const val EPIGRAPH_CORE_DEFAULT_PORT = 4777
 private const val EPIGRAPH_CORE_DEV_PORT = 4787

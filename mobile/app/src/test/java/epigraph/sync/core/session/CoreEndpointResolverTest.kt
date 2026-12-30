@@ -49,6 +49,19 @@ class CoreEndpointResolverTest {
         )
     }
 
+    @Test
+    fun `only the added default port is a guess that cannot end the pairing`() {
+        val session = fixture(
+            origin = "https://192.168.15.3:4795",
+            lastKnown = "https://10.0.2.2:4795",
+        )
+
+        assertEquals(
+            listOf(false, false, true, true),
+            pairedEndpointCandidates(session).map { isGuessedCoreEndpoint(it, session) },
+        )
+    }
+
     private fun fixture(origin: String, lastKnown: String) = CoreCredentialSession(
         origin = origin,
         tlsCertSha256 = "a".repeat(64),
