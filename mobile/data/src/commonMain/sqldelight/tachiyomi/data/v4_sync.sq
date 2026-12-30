@@ -127,6 +127,17 @@ SELECT * FROM v4_entity_map
 WHERE server_id = :serverId AND profile_id = :profileId
   AND entity_type = :entityType AND entity_key = :entityKey;
 
+-- Whether a profile has any comics baseline yet. Both lookups stop at the first row of their primary key.
+hasV4ComicRows:
+SELECT EXISTS(
+    SELECT 1 FROM v4_entity_map
+    WHERE server_id = :serverId AND profile_id = :profileId
+      AND entity_type >= 'comic.' AND entity_type < 'comic/'
+) OR EXISTS(
+    SELECT 1 FROM v4_local_digest
+    WHERE server_id = :serverId AND profile_id = :profileId AND domain = 'comics'
+);
+
 selectV4EntityMapByKeys:
 SELECT * FROM v4_entity_map
 WHERE server_id = :serverId AND profile_id = :profileId

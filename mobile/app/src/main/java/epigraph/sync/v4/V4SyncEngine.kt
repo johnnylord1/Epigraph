@@ -895,6 +895,12 @@ internal class V4SyncEngine(
             }
         }
 
+        // An empty Core is seeded below without a download. Any other first sync compares before it sends.
+        val pageLimit = snapshotPageLimit(capabilities)
+        if (!initialState.initialSyncCompleted && capabilities.serverSeq > 0L && pageLimit != null) {
+            mergeByDifferenceLocked(accessToken, initialState, clock, pageLimit)?.let { return it }
+        }
+
         // Captured before the export: a local edit made during the merge must keep its baseline gap.
         val mergeGeneration = localEditGeneration()
         // A legacy row has no edit clock. Stage it below V4 edits and tombstones.
@@ -1085,6 +1091,203 @@ internal class V4SyncEngine(
         )
     }
 
+    /**
+     * First sync with a Core that already holds records. The snapshot comes down while the local library is
+     * read, and each side then gets only what it lacks:
+     * - a record this device does not have is applied page by page, so an empty phone fills as pages arrive;
+     * - a record both sides hold equally is neither sent, nor downloaded again, nor rewritten;
+     * - what only this device has, and what differs, goes up. The Core merges it, and the merged result is
+     *   what is applied here, so the furthest reading position wins as in any other sync.
+     *
+     * The digests of applied records are written along the way or once at the end. A merge that stops
+     * halfway is redone from the start, and what it already applied then compares as equal.
+     *
+     * Returns null when the Core no longer replays the merged results; the caller then takes the whole
+     * snapshot after the upload.
+     */
+    private suspend fun mergeByDifferenceLocked(
+        accessToken: String,
+        initialState: V4SyncCursorState,
+        clock: V4HlcClock,
+        pageLimit: Long,
+    ): V4SyncRunResult? = coroutineScope {
+        // Captured before the export: a local edit made during the merge must keep its baseline gap.
+        val mergeGeneration = localEditGeneration()
+        val mergeStart = System.nanoTime()
+        fun failed(failure: V4SyncRunResult.Failed): V4SyncRunResult.Failed {
+            persistClock(initialState, clock)
+            return failure
+        }
+
+        val exporting = async { bridge.exportAndDigest(serverId, profileId, clock) }
+        var applySession = bridge.remoteApplySession(serverId, profileId)
+        val undigested = ArrayList<V4WireRecord>()
+        val equal = HashSet<V4DigestKey>()
+        val differing = LinkedHashMap<V4DigestKey, V4WireRecord>()
+        var localDigests: Map<V4DigestKey, String>? = null
+        var appliedCount = 0
+        // The works come first in the snapshot, so this is when a new device shows its library.
+        var firstShownMs = -1L
+
+        suspend fun splitAgainstLocal(records: List<V4WireRecord>): List<V4WireRecord> {
+            val local = localDigests ?: exporting.await().digests.filterNot { it.deleted }
+                .associateTo(HashMap()) { it.key to it.digest }.also { localDigests = it }
+            if (local.isEmpty()) return records
+            val same = records.mapParallel { record -> local[record.digestKey]?.let { it == record.digestIfApplied() } }
+            val missing = ArrayList<V4WireRecord>()
+            records.forEachIndexed { index, record ->
+                val key = record.digestKey
+                when (same[index]) {
+                    null -> missing += record
+                    true -> { equal += key; differing.remove(key) }
+                    false -> { differing[key] = record; equal.remove(key) }
+                }
+            }
+            return missing
+        }
+
+        suspend fun applyHere(records: List<V4WireRecord>) {
+            if (records.isEmpty()) return
+            applySession.directDigestCandidates(records)
+            val digested = applySession.apply(records)
+            if (!invalidated.get() && localEditGeneration() == mergeGeneration && digested.isNotEmpty()) {
+                store.saveDigests(serverId, profileId, digested.associate { it.key to V4StoredDigest(it.digest, it.deleted) })
+            }
+            val digestedKeys = digested.mapTo(HashSet(digested.size)) { it.key }
+            records.filterTo(undigested) { it.digestKey !in digestedKeys }
+            appliedCount += records.size
+            if (firstShownMs < 0L) firstShownMs = msSince(mergeStart)
+        }
+
+        val streamed = when (val s = streamSnapshotPages(
+            accessToken = accessToken,
+            pageLimit = pageLimit,
+            missingReason = "Core returned no first-sync snapshot",
+            onPage = { page ->
+                page.maxOfOrNull { it.hlc }?.let(clock::observe)
+                applyHere(splitAgainstLocal(enabled(page)))
+            },
+        )) {
+            is SnapshotStream.Failed -> {
+                exporting.cancel()
+                return@coroutineScope failed(s.failure)
+            }
+            is SnapshotStream.Streamed -> s
+        }
+        val exportPass = exporting.await()
+        val pulledMs = msSince(mergeStart)
+
+        // What the Core lacks goes first and alone: its receipts are then all new writes in one unbroken
+        // run, which the cursor can step over instead of downloading them back.
+        val toSend = enabled(exportPass.outgoing).filter { it.digestKey !in equal }
+        val (contested, onlyHere) = toSend.partition { it.digestKey in differing }
+        var cursor = streamed.head.serverSeq
+        var unbroken = true
+        var uploadedCount = 0
+        val chunks = onlyHere.chunked(BULK_CHUNK_SIZE) + contested.chunked(BULK_CHUNK_SIZE)
+        chunks.forEachIndexed { index, chunk ->
+            // A legacy row has no edit clock. Stage it below V4 edits and tombstones.
+            val baseline = chunk.map { it.copy(hlc = it.hlc.copy(tsMs = 1L, counter = 0L)) }
+            when (val reply = http.syncBulk(accessToken, baseline, finalBatch = index == chunks.lastIndex)) {
+                is CoreHttpResult.Success -> {
+                    val summary = reply.value
+                    if (summary.rejected.isNotEmpty()) {
+                        return@coroutineScope failed(
+                            V4SyncRunResult.Failed(
+                                reason = "Core rejected ${summary.rejected.size} records from the local snapshot",
+                                retryable = false,
+                            ),
+                        )
+                    }
+                    uploadedCount += summary.acceptedCount + summary.mergedCount
+                    unbroken = unbroken && chunk.first().digestKey !in differing &&
+                        summary.acceptedCount == chunk.size && summary.serverSeq == cursor + chunk.size
+                    if (unbroken) cursor = summary.serverSeq
+                }
+                is CoreHttpResult.Failure -> return@coroutineScope failed(
+                    V4SyncRunResult.Failed(
+                        reason = reply.errorEnvelope?.error?.message ?: "HTTP ${reply.statusCode}",
+                        statusCode = reply.statusCode,
+                        retryable = reply.statusCode >= 500 || reply.statusCode == 429,
+                    ),
+                )
+            }
+        }
+        val drained = when (val outbox = drainOutboxLocked(accessToken, initialState)) {
+            is V4SyncRunResult.Failed -> return@coroutineScope failed(outbox)
+            is V4SyncRunResult.Synced -> outbox.uploadedCount
+        }
+        uploadedCount += drained
+
+        // The merged results of what differed, and anything written meanwhile.
+        var minReplayable = streamed.head.minReplayableSeq
+        var hasMore = contested.isNotEmpty() || drained > 0 || !unbroken
+        while (hasMore) {
+            when (val res = http.changes(accessToken, sinceSeq = cursor, limit = CHANGES_PAGE_SIZE)) {
+                is CoreHttpResult.Success -> {
+                    val page = res.value
+                    page.changes.forEach { clock.observe(it.hlc) }
+                    // Newer than the snapshot, so it replaces the snapshot's version of the same record.
+                    splitAgainstLocal(enabled(page.changes)).forEach { differing[it.digestKey] = it }
+                    minReplayable = page.minReplayableSeq
+                    hasMore = page.hasMore && page.nextSeq > cursor
+                    cursor = maxOf(cursor, page.nextSeq)
+                }
+                is CoreHttpResult.Failure -> {
+                    if (res.statusCode == 410) return@coroutineScope null
+                    return@coroutineScope failed(
+                        V4SyncRunResult.Failed(
+                            reason = res.errorEnvelope?.error?.message ?: "HTTP ${res.statusCode}",
+                            statusCode = res.statusCode,
+                            retryable = res.statusCode >= 500 || res.statusCode == 429,
+                        ),
+                    )
+                }
+            }
+        }
+
+        if (!seedExportedBaselineLocked(exportPass, mergeGeneration)) return@coroutineScope staleBaselineFailure()
+        if (differing.isNotEmpty()) {
+            // The baseline written just above is news to the session that took the snapshot in.
+            applySession = bridge.remoteApplySession(serverId, profileId)
+            differing.values.toList().dependenciesFirst().chunked(pageLimit.toInt()).forEach { applyHere(it) }
+        }
+        val rows = affectedDigests(undigested).mapValues { (_, item) -> V4StoredDigest(item.digest, item.deleted) }
+        if (invalidated.get() || localEditGeneration() != mergeGeneration) return@coroutineScope staleBaselineFailure()
+        store.saveDigests(serverId, profileId, rows)
+
+        logger.i {
+            "v4 first merge: snapshot ${streamed.appliedCount} in $pulledMs ms (first page $firstShownMs ms), total ${msSince(mergeStart)} ms; " +
+                "local ${exportPass.outgoing.size}, equal ${equal.size}, sent ${toSend.size}, applied $appliedCount"
+        }
+        val state = persistClock(
+            initialState.copy(
+                serverSeq = cursor,
+                minReplayableSeq = minReplayable,
+                lastSnapshotEtag = streamed.etag.takeIf { cursor == streamed.head.serverSeq },
+                initialSyncCompleted = true,
+            ),
+            clock,
+        )
+        domainProgress.save(serverId, profileId, domainPolicy.enabledKeys)
+        V4SyncRunResult.Synced(
+            serverSeq = state.serverSeq,
+            uploadedCount = uploadedCount,
+            appliedCount = appliedCount,
+            pendingOutboxCount = store.countPendingOutbox(serverId, profileId, domainPolicy),
+            wasNoOpReconnect = false,
+        )
+    }
+
+    private val V4WireRecord.digestKey get() = V4DigestKey(domain, entityType, entityKey)
+    private val V4OutgoingItem.digestKey get() = V4DigestKey(domain, entityType, entityKey)
+
+    /** The digest this device would hold after applying the record, or a value no live row has. */
+    private fun V4WireRecord.digestIfApplied(): String = when {
+        deleted -> ""
+        else -> bridge.remoteDigest(this) ?: V4LocalDigest.of(V4ItemDraft(domain, entityType, entityKey, payload))
+    }
+
     private fun staleBaselineFailure(): V4SyncRunResult.Failed = V4SyncRunResult.Failed(
         reason = "Local edits changed during the first sync; it will be retried",
         retryable = true,
@@ -1173,8 +1376,9 @@ internal class V4SyncEngine(
 
         return coroutineScope {
         data class RequestCursor(val first: Boolean, val cursor: String? = null, val afterSeq: Long? = null)
+        // Beside the page being applied, one waits here and one more in the producer's hands: enough to keep
+        // the download going while the local export is read, without holding a whole library in memory.
         val pages = Channel<CoreHttpResult<V4SnapshotResponse?>>(capacity = 1)
-        val pageAcknowledgements = Channel<Unit>(capacity = Channel.RENDEZVOUS)
         val producer = launch {
             var requestCursor = RequestCursor(first = true)
             var snapshotAsOfSeq: Long? = null
@@ -1202,9 +1406,6 @@ internal class V4SyncEngine(
                     } else {
                         RequestCursor(first = false, afterSeq = page.nextAfterSeq)
                     }
-                    // Wait until the consumer has taken this page before starting the next fetch.
-                    // That keeps the applying page plus exactly one prefetched page in memory.
-                    pageAcknowledgements.receive()
                 }
                 pages.close()
             } catch (cancelled: CancellationException) {
@@ -1223,9 +1424,6 @@ internal class V4SyncEngine(
         var fallbackBuffer: ArrayList<V4WireRecord>? = null
         try {
             for (res in pages) {
-                if ((res as? CoreHttpResult.Success)?.value?.hasMore == true) {
-                    pageAcknowledgements.send(Unit)
-                }
                 when (res) {
                     is CoreHttpResult.Failure -> return@coroutineScope SnapshotStream.Failed(snapshotFailure(res.errorEnvelope, res.statusCode))
                     is CoreHttpResult.Success -> {
@@ -1280,7 +1478,6 @@ internal class V4SyncEngine(
         } finally {
             producer.cancel()
             pages.cancel()
-            pageAcknowledgements.cancel()
         }
         }
     }

@@ -3,6 +3,9 @@ package epigraph.sync.v4
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -167,6 +170,75 @@ class V4FirstSyncBenchmarkTest {
         assertEquals(expectedDigests, phone.digests(store).mapValues { it.value.digest }, "digests keyed by entity key")
         assertEquals(works + extraCoreWorks, expectedDigests.keys.count { it.entityType == "comic.work" })
         extra.close()
+        phone.close()
+    }
+
+    @Test
+    fun `two devices that already hold the same library send and rewrite nothing`() = runTest {
+        val phone = openDatabase()
+        populateLibrary(phone.driver, works, chaptersPerWork, prefix = "https://mirror.example/manga/", totalChapters = totalChapters)
+        val phoneBridge = V4ComicDomainBridge(phone.handler)
+        val library = phoneBridge.exportLocalSnapshot("core", "main", V4HlcClock("desktop"))
+        val core = FakeCore(library.mapIndexed { index, item -> item.toWire(index + 1L, "desktop") })
+        val store = SqlDelightV4SyncStore(phone.database, driver = phone.handler.driver)
+        val timings = PhaseTimings()
+        var generation = 0L
+        val engine = benchmarkEngine(store, core, phoneBridge.timed(timings), localEditGeneration = { generation })
+
+        val (result, total) = measureTimedValue { engine.syncOnce("tok") as V4SyncRunResult.Synced }
+        report("both full", total.inWholeMilliseconds, timings, core, 0, result)
+
+        assertEquals(0, result.uploadedCount)
+        assertEquals(0, result.appliedCount)
+        assertEquals(library.size, core.records.size)
+        val export = phoneBridge.digestSnapshot("srv-1", "main").associate { it.key to it.digest }
+        assertEquals(export, phone.digests(store).mapValues { it.value.digest })
+
+        // The baseline is complete: the next edit is the only thing sent.
+        phone.driver.execute(null, "UPDATE chapters SET read = 1 - read WHERE _id = 1", 0)
+        generation += 1
+        assertEquals(1, (engine.syncWithLocalEdits("tok") as V4SyncRunResult.Synced).uploadedCount)
+        phone.close()
+    }
+
+    @Test
+    fun `a first sync between two libraries keeps what each one read and adds what each one lacks`() = runTest {
+        val prefix = "https://mirror.example/manga/"
+        val desktop = openDatabase()
+        populateLibrary(desktop.driver, workCount = 6, chapters = 10, prefix = prefix)
+        // Chapter 2 of work 1 was read only on the computer, which also has a new chapter in work 2.
+        desktop.driver.execute(null, "UPDATE chapters SET read = 1 WHERE _id = 2", 0)
+        desktop.driver.insertChapters(listOf("(900, 2, '${prefix}2/ch/11', 'Chapter 11', 1, 0, 0, 0, 11, 11, 0, 0)"))
+        val desktopBridge = V4ComicDomainBridge(desktop.handler)
+        val held = desktopBridge.exportLocalSnapshot("core", "main", V4HlcClock("desktop"))
+        val core = FakeCore(held.mapIndexed { index, item -> item.toWire(index + 1L, "desktop") })
+
+        // The phone lacks work 6, has work 7 of its own, and read chapter 4 of work 1.
+        val phone = openDatabase()
+        populateLibrary(phone.driver, workCount = 7, chapters = 10, prefix = prefix)
+        phone.driver.execute(null, "DELETE FROM mangas WHERE _id = 6", 0)
+        phone.driver.execute(null, "UPDATE chapters SET read = 0 WHERE _id = 2", 0)
+        phone.driver.execute(null, "UPDATE chapters SET read = 1 WHERE _id = 4", 0)
+        val phoneBridge = V4ComicDomainBridge(phone.handler)
+        val store = SqlDelightV4SyncStore(phone.database, driver = phone.handler.driver)
+        val engine = benchmarkEngine(store, core, phoneBridge)
+
+        val result = engine.syncOnce("tok") as V4SyncRunResult.Synced
+
+        val merged = phoneBridge.digestSnapshot("srv-1", "main").associate { it.key to it.digest }
+        assertEquals(core.liveDigests(phoneBridge), merged, "both sides end with the same library")
+        assertEquals(merged, phone.digests(store).mapValues { it.value.digest }, "the baseline describes it")
+        assertEquals(7, merged.keys.count { it.entityType == "comic.work" })
+        fun read(work: Int, chapter: Int) = phone.database.chaptersQueries.getBackupChaptersByMangaId(work.toLong())
+            .executeAsList().single { it.url == "$prefix$work/ch/$chapter" }.read
+        assertTrue(read(1, 2), "what the computer read")
+        assertTrue(read(1, 4), "what the phone read")
+        assertTrue(read(2, 11), "the chapter only the computer had")
+        // Work 7, its ten chapters and three folders, and the two chapters that differ (one is a no-op there).
+        assertTrue(result.uploadedCount <= 15, "sent ${result.uploadedCount}")
+        assertEquals(result.serverSeq, core.records.size.toLong())
+        assertEquals(0, (engine.syncWithLocalEdits("tok") as V4SyncRunResult.Synced).uploadedCount)
+        desktop.close()
         phone.close()
     }
 
@@ -425,6 +497,20 @@ class V4FirstSyncBenchmarkTest {
             return latest.filterValues { !it }.keys
         }
 
+        fun liveDigests(bridge: V4DomainBridge): Map<V4DigestKey, String> {
+            val latest = LinkedHashMap<V4DigestKey, V4WireRecord>()
+            for (record in records) latest[V4DigestKey(record.domain, record.entityType, record.entityKey)] = record
+            return latest.filterValues { !it.deleted }.mapValues { checkNotNull(bridge.remoteDigest(it.value)) }
+        }
+
+        /** Like the real Core: a first upload only adds what was read, a dated edit replaces the record. */
+        private fun merge(existing: V4WireRecord, item: V4OutgoingItem): JsonElement {
+            if (item.hlc.tsMs > 1L) return item.payload
+            val held = existing.payload as JsonObject
+            val read = JsonPrimitive(true)
+            return if ((item.payload as JsonObject)["isRead"] == read) JsonObject(held + ("isRead" to read)) else held
+        }
+
         fun handle(request: Request): Response {
             val path = request.url.encodedPath
             counts[path] = (counts[path] ?: 0) + 1
@@ -477,16 +563,23 @@ class V4FirstSyncBenchmarkTest {
                             .body("""{"error":{"code":"conflict","message":"seq"}}""".toResponseBody(JSON_TYPE))
                             .build()
                     }
+                    val latest = records.associateByTo(HashMap()) { it.entityType to it.entityKey }
+                    var accepted = 0
+                    var merged = 0
                     for (item in batch.items) {
-                        records += item.toWire(records.size + 1L, "phone")
+                        val existing = latest[item.entityType to item.entityKey]
+                        val payload = if (existing == null) item.payload else merge(existing, item)
+                        if (payload == existing?.payload) continue
+                        if (existing == null) accepted++ else merged++
+                        records += item.copy(payload = payload).toWire(records.size + 1L, "phone")
                     }
                     val summary = V4WriteSummary(
                         serverSeq = records.size.toLong(),
                         serverTimeMs = SERVER_TIME_MS,
-                        acceptedCount = batch.items.size,
-                        mergedCount = 0,
+                        acceptedCount = accepted,
+                        mergedCount = merged,
                         deduplicatedCount = 0,
-                        noopCount = 0,
+                        noopCount = batch.items.size - accepted - merged,
                         rejected = emptyList(),
                     )
                     ok(request, json.encodeToString(V4WriteSummary.serializer(), summary))

@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixes
+- The first sync with a computer takes seconds, in either direction. The works show up on the phone
+  first, in their categories, while the chapters are still arriving. Two devices that already hold
+  the same library only compare it: nothing is sent or saved again, which used to take over a minute.
+- The phone no longer keeps a processor core busy while one part of the app waits for another to finish
+  saving, such as during a sync or a restore.
 - Marking a chapter as read reaches the computer in about a second. For libraries restored from a
   backup or received through sync, the phone went over the whole library for each mark, and started
   over if you marked another meanwhile, which took many seconds. Reading novels is as fast too.

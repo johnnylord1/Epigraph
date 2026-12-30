@@ -28,14 +28,18 @@ internal class V4NovelDomainBridge(
     override suspend fun exportLocalSnapshot(serverId: String, profileId: String, clock: V4HlcClock): List<V4OutgoingItem> =
         handler.await(inTransaction = true) { buildNovelDrafts().stamp(clock) }
 
+    /** One build feeds both the stamped export and the digests, so a pass reads the novels once. */
+    override suspend fun exportAndDigest(serverId: String, profileId: String, clock: V4HlcClock): V4ExportPass {
+        val drafts = handler.await(inTransaction = true) { buildNovelDrafts() }
+        return V4ExportPass(drafts.stamp(clock), drafts.digested())
+    }
+
     override suspend fun digestAffected(serverId: String, profileId: String, records: List<V4WireRecord>): List<V4DigestedItem> =
         if (records.none { it.domain == DOMAIN }) emptyList() else digestSnapshot(serverId, profileId)
 
     /** Side-effect free: hashes the same drafts the export stamps. */
     override suspend fun digestSnapshot(serverId: String, profileId: String): List<V4DigestedItem> =
-        handler.await(inTransaction = true) {
-            buildNovelDrafts().map { V4DigestedItem(it.key, V4LocalDigest.of(it), deleted = it.deleted) }
-        }
+        handler.await(inTransaction = true) { buildNovelDrafts() }.digested()
 
     /** Reads only the novels in [scope], with the stored digests under them, as the comic bridge does. */
     override suspend fun readLocalScoped(serverId: String, profileId: String, scope: V4LocalScope?): V4LocalRead {

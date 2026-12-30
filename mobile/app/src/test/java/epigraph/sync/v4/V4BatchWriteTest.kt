@@ -17,7 +17,7 @@ import yokai.data.memoColumnAdapter
 
 class V4BatchWriteTest {
     @Test
-    fun `baseline digest writes use batches of at most 140 rows`() {
+    fun `baseline digest writes use batches of at most 199 rows`() {
         val rawDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         val driver = RecordingSqlDriver(rawDriver)
         val database = database(driver)
@@ -31,7 +31,7 @@ class V4BatchWriteTest {
         store.saveDigests("server", "profile", rows)
 
         val writes = driver.statements.filter { it.sql.contains("INSERT INTO v4_local_digest") }
-        assertEquals(listOf(980, 980, 7), writes.map { it.parameterCount })
+        assertEquals(listOf(997, 412), writes.map { it.parameterCount })
         assertEquals(1, driver.notifications.count { "v4_local_digest" in it })
         assertEquals(281, database.v4_syncQueries.selectV4LocalDigests("server", "profile").executeAsList().size)
 
@@ -66,7 +66,7 @@ class V4BatchWriteTest {
         ))
 
         val write = driver.statements.single { it.sql.contains("INSERT INTO v4_entity_map") }
-        assertEquals(24, write.parameterCount)
+        assertEquals(21, write.parameterCount)
         assertEquals(1, driver.notifications.count { "v4_entity_map" in it })
         val replaced = database.v4_syncQueries.selectV4EntityMapByKey("server", "profile", "comic.work", "work-key")
             .executeAsOne()
@@ -114,9 +114,9 @@ class V4BatchWriteTest {
         val applied = session.apply(records)
 
         val chapterWrites = driver.statements.filter { it.sql.contains("INSERT INTO chapters") }
-        assertEquals(listOf(910, 910, 130), chapterWrites.map { it.parameterCount })
+        assertEquals(listOf(998, 806), chapterWrites.map { it.parameterCount })
         val mapWrites = driver.statements.filter { it.sql.contains("INSERT INTO v4_entity_map") }
-        assertEquals(listOf(960, 864), mapWrites.map { it.parameterCount })
+        assertEquals(listOf(993, 381), mapWrites.map { it.parameterCount })
         assertEquals(1, driver.notifications.count { "chapters" in it })
         assertEquals(1, driver.notifications.count { "v4_entity_map" in it })
 
@@ -209,7 +209,7 @@ class V4BatchWriteTest {
         bridge.exportLocalSnapshot("server", "profile", V4HlcClock("device"))
 
         val writes = driver.statements.filter { it.sql.contains("INSERT INTO v4_entity_map") }
-        assertEquals(listOf(960, 960), writes.map { it.parameterCount })
+        assertEquals(listOf(993, 453), writes.map { it.parameterCount })
         assertEquals(1, driver.notifications.count { "v4_entity_map" in it })
         rawDriver.close()
     }

@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import yokai.data.util.executeAsFirstOrNull
 import yokai.data.util.mapToFirstOrNull
@@ -27,6 +28,8 @@ class AndroidDatabaseHandler(
 ) : DatabaseHandler {
 
     val suspendingTransactionId = ThreadLocal<Int>()
+
+    internal val transactionQueue = Mutex()
 
     override suspend fun <T> await(inTransaction: Boolean, block: suspend Database.() -> T): T {
         return dispatch(inTransaction, block)

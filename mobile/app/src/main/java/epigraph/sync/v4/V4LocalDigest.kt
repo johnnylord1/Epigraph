@@ -1,6 +1,9 @@
 package epigraph.sync.v4
 
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -8,6 +11,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.security.MessageDigest
+import java.util.stream.IntStream
 
 /**
  * One entity as a bridge sees it locally, before any HLC is stamped on it. Exports stamp drafts
@@ -29,13 +33,36 @@ internal data class V4DigestKey(val domain: String, val entityType: String, val 
 /** A stored baseline digest. A deleted row records that the key was tombstoned on the Core. */
 internal data class V4StoredDigest(val digest: String, val deleted: Boolean)
 
-/** Digests a whole library in steps, so a pass that has to make room for a newer edit stops early. */
-internal suspend fun List<V4ItemDraft>.digested(): List<V4DigestedItem> {
-    val context = currentCoroutineContext()
-    return mapIndexed { index, draft ->
-        if (index % 256 == 0) context.ensureActive()
-        V4DigestedItem(draft.key, V4LocalDigest.of(draft), deleted = draft.deleted)
+/** Drafts one task hashes before it checks for cancellation again. */
+private const val PARALLEL_STEP = 1_024
+
+/**
+ * [map] on every processor, in the same order. Hashing or parsing a whole library is pure computation, so
+ * it splits freely; it also stops early when the pass has to make room for a newer edit.
+ */
+internal suspend fun <T, R> List<T>.mapParallel(transform: (T) -> R): List<R> {
+    if (size <= PARALLEL_STEP) return map(transform)
+    return coroutineScope {
+        (indices step PARALLEL_STEP).map { start ->
+            async(Dispatchers.Default) {
+                ensureActive()
+                subList(start, minOf(start + PARALLEL_STEP, size)).map(transform)
+            }
+        }.awaitAll().flatten()
     }
+}
+
+/** [mapParallel] for code that holds the database transaction and so cannot suspend. */
+internal fun <T, R : Any> List<T>.mapParallelBlocking(transform: (T) -> R?): List<R?> {
+    if (size <= PARALLEL_STEP) return map(transform)
+    val results = arrayOfNulls<Any>(size)
+    IntStream.range(0, size).parallel().forEach { results[it] = transform(this[it]) }
+    @Suppress("UNCHECKED_CAST")
+    return results.asList() as List<R?>
+}
+
+internal suspend fun List<V4ItemDraft>.digested(): List<V4DigestedItem> = mapParallel { draft ->
+    V4DigestedItem(draft.key, V4LocalDigest.of(draft), deleted = draft.deleted)
 }
 
 internal fun List<V4ItemDraft>.stamp(clock: V4HlcClock): List<V4OutgoingItem> = map { draft ->

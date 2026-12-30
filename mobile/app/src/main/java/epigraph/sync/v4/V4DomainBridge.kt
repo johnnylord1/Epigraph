@@ -60,6 +60,13 @@ internal interface V4DomainBridge {
         digestSnapshot(serverId, profileId)
 
     /**
+     * The digest this device would have for [record] if it held exactly that state, so a first sync can tell
+     * a record that is already here from one that differs. Null when this bridge has no opinion: the record's
+     * own payload is hashed then. Pure computation, called from several threads.
+     */
+    fun remoteDigest(record: V4WireRecord): String? = null
+
+    /**
      * Exports and digests in one pass. The digests describe the same drafts that the export
      * stamps, so a domain can build its local state once. The default runs the two steps in turn.
      */
@@ -169,6 +176,8 @@ internal class CompositeV4DomainBridge(private vararg val bridges: V4DomainBridg
         profileId: String,
         records: List<V4WireRecord>,
     ): List<V4DigestedItem> = bridges.flatMap { it.digestAffected(serverId, profileId, records) }
+
+    override fun remoteDigest(record: V4WireRecord): String? = bridges.firstNotNullOfOrNull { it.remoteDigest(record) }
 
     override suspend fun exportAndDigest(serverId: String, profileId: String, clock: V4HlcClock): V4ExportPass {
         val outgoing = ArrayList<V4OutgoingItem>()

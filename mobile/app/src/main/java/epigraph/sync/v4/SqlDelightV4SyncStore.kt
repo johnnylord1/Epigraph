@@ -27,8 +27,8 @@ data class V4SyncCursorState(
 
 /** Digest rows per keyset page. At typical key lengths a page is well under the 2 MB CursorWindow. */
 internal const val V4_DIGEST_PAGE_ROWS = 1_000L
-private const val V4_DIGEST_UPSERT_ROWS = 140
-private const val V4_ENTITY_MAP_UPSERT_ROWS = 80
+private const val V4_DIGEST_UPSERT_ROWS = 199
+private const val V4_ENTITY_MAP_UPSERT_ROWS = 110
 
 internal data class V4EntityMapUpsert(
     val domain: String,
@@ -238,10 +238,10 @@ class SqlDelightV4SyncStore(
         rows.asSequence().chunked(V4_ENTITY_MAP_UPSERT_ROWS).forEach { chunk ->
             val sql = buildString {
                 append("INSERT INTO v4_entity_map(")
-                append("server_id, profile_id, domain, entity_type, entity_key, local_id, ")
-                append("hlc_ts_ms, hlc_counter, hlc_device_id, deleted, updated_at_ms, payload_json")
+                append("server_id, profile_id, updated_at_ms, domain, entity_type, entity_key, local_id, ")
+                append("hlc_ts_ms, hlc_counter, hlc_device_id, deleted, payload_json")
                 append(") VALUES ")
-                appendValues(chunk.size, columns = 12)
+                appendRows(chunk.size, shared = 3, columns = 9)
                 append(" ON CONFLICT(server_id, profile_id, entity_type, entity_key) DO UPDATE SET ")
                 append("domain = excluded.domain, ")
                 append("local_id = coalesce(excluded.local_id, v4_entity_map.local_id), ")
@@ -249,21 +249,21 @@ class SqlDelightV4SyncStore(
                 append("hlc_device_id = excluded.hlc_device_id, deleted = excluded.deleted, ")
                 append("updated_at_ms = excluded.updated_at_ms, payload_json = excluded.payload_json")
             }
-            activeDriver.execute(null, sql, chunk.size * 12) {
+            activeDriver.execute(null, sql, 3 + chunk.size * 9) {
+                bindString(0, serverId)
+                bindString(1, profileId)
+                bindLong(2, wallClockMs())
                 chunk.forEachIndexed { index, row ->
-                    val at = index * 12
-                    bindString(at, serverId)
-                    bindString(at + 1, profileId)
-                    bindString(at + 2, row.domain)
-                    bindString(at + 3, row.entityType)
-                    bindString(at + 4, row.entityKey)
-                    bindString(at + 5, row.localId)
-                    bindLong(at + 6, row.hlc.tsMs)
-                    bindLong(at + 7, row.hlc.counter)
-                    bindString(at + 8, row.hlc.deviceId)
-                    bindLong(at + 9, if (row.deleted) 1L else 0L)
-                    bindLong(at + 10, wallClockMs())
-                    bindString(at + 11, row.payloadJson)
+                    val at = 3 + index * 9
+                    bindString(at, row.domain)
+                    bindString(at + 1, row.entityType)
+                    bindString(at + 2, row.entityKey)
+                    bindString(at + 3, row.localId)
+                    bindLong(at + 4, row.hlc.tsMs)
+                    bindLong(at + 5, row.hlc.counter)
+                    bindString(at + 6, row.hlc.deviceId)
+                    bindLong(at + 7, if (row.deleted) 1L else 0L)
+                    bindString(at + 8, row.payloadJson)
                 }
             }
         }
@@ -373,20 +373,20 @@ class SqlDelightV4SyncStore(
                         append("INSERT INTO v4_local_digest(")
                         append("server_id, profile_id, domain, entity_type, entity_key, digest, deleted")
                         append(") VALUES ")
-                        appendValues(chunk.size, columns = 7)
+                        appendRows(chunk.size, shared = 2, columns = 5)
                         append(" ON CONFLICT(server_id, profile_id, domain, entity_type, entity_key) DO UPDATE SET ")
                         append("digest = excluded.digest, deleted = excluded.deleted")
                     }
-                    activeDriver.execute(null, sql, chunk.size * 7) {
+                    activeDriver.execute(null, sql, 2 + chunk.size * 5) {
+                        bindString(0, serverId)
+                        bindString(1, profileId)
                         chunk.forEachIndexed { index, (key, stored) ->
-                            val at = index * 7
-                            bindString(at, serverId)
-                            bindString(at + 1, profileId)
-                            bindString(at + 2, key.domain)
-                            bindString(at + 3, key.entityType)
-                            bindString(at + 4, key.entityKey)
-                            bindString(at + 5, stored.digest)
-                            bindLong(at + 6, if (stored.deleted) 1L else 0L)
+                            val at = 2 + index * 5
+                            bindString(at, key.domain)
+                            bindString(at + 1, key.entityType)
+                            bindString(at + 2, key.entityKey)
+                            bindString(at + 3, stored.digest)
+                            bindLong(at + 4, if (stored.deleted) 1L else 0L)
                         }
                     }
                 }
@@ -453,12 +453,19 @@ class SqlDelightV4SyncStore(
         }
         domainProgress?.clearExcept(newServerId)
     }
+}
 
-    private fun StringBuilder.appendValues(rows: Int, columns: Int) {
-        val tuple = (1..columns).joinToString(",", "(", ")") { "?" }
-        repeat(rows) { index ->
-            if (index > 0) append(',')
-            append(tuple)
-        }
+/**
+ * Appends the VALUES tuples of a multi-row insert. Each tuple starts with the same [shared] parameters, bound
+ * once for the whole statement, and goes on with [columns] parameters of its own.
+ */
+internal fun StringBuilder.appendRows(rows: Int, shared: Int, columns: Int) {
+    val prefix = (1..shared).joinToString(",", "(") { "?$it" }
+    var parameter = shared
+    repeat(rows) { row ->
+        if (row > 0) append(',')
+        append(prefix)
+        repeat(columns) { append(",?").append(++parameter) }
+        append(')')
     }
 }

@@ -5,6 +5,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
@@ -37,8 +38,16 @@ internal suspend fun AndroidDatabaseHandler.getCurrentDatabaseContext(): Corouti
  */
 internal suspend fun <T> AndroidDatabaseHandler.withTransaction(block: suspend () -> T): T {
     // Use inherited transaction context if available, this allows nested suspending transactions.
-    val transactionContext =
-        coroutineContext[TransactionElement]?.transactionDispatcher ?: createTransactionContext()
+    coroutineContext[TransactionElement]?.transactionDispatcher?.let { return runTransaction(it, block) }
+    // Only one transaction writes at a time. Queueing here costs nothing, while the connection pool of
+    // the SQLite library (3.49.0) keeps a waiting thread spinning on a full processor core.
+    return transactionQueue.withLock { runTransaction(createTransactionContext(), block) }
+}
+
+private suspend fun <T> AndroidDatabaseHandler.runTransaction(
+    transactionContext: CoroutineContext,
+    block: suspend () -> T,
+): T {
     return withContext(transactionContext) {
         val transactionElement = coroutineContext[TransactionElement]!!
         transactionElement.acquire()
