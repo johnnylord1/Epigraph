@@ -144,6 +144,11 @@ class CoreLiveEventSupervisor(
         }
 
         if (capabilities.supportsSyncV4 && v4Coordinator != null) {
+            // The feed only brings changes in. After the computer was off, what was read here meanwhile
+            // would otherwise wait for the worker's next retry, which can be hours away.
+            if (v4Coordinator.hasUnsentChanges(credentials, epigraph.sync.v4.V4SyncDomainPolicy.from(policy))) {
+                scheduler.enqueue(CoreBackgroundSyncReason.CONNECTIVITY_RESTORED)
+            }
             coroutineScope {
                 launch(CoroutineName("epigraph-v4-live-events")) {
                     v4Coordinator.runRealtimeStream(credentials, endpoint.origin, policy)

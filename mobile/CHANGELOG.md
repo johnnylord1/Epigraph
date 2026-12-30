@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 ### Fixes
 - With two copies of Epigraph open on the same computer, a short loss of connection no longer makes the
   phone ask to pair again and hold back what you read. It keeps trying the computer it is paired with.
+- What you read while the computer was off is sent as soon as it answers again. After a long time off,
+  the phone could wait hours to try again and held back everything you read meanwhile.
 - Leaving a comic while it is still opening no longer closes the app or shows an error screen. It
   could happen with downloaded chapters and with CBZ and EPUB files on the phone.
 - Continue reading goes to the furthest chapter you really read, the same one as on the computer. A

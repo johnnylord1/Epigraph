@@ -387,6 +387,11 @@ class V4ProductionSyncCoordinator(
         }
     }
 
+    /** Whether this device still holds changes the Core of [session] has not received. */
+    fun hasUnsentChanges(session: CoreCredentialSession, policy: V4SyncDomainPolicy): Boolean =
+        localEditPendingStore.snapshot().hasPending(System.currentTimeMillis()) ||
+            SqlDelightV4SyncStore(database).countPendingOutbox(session.serverId, session.profileId, policy) > 0L
+
     /**
      * Keeps the single `/v4/events` SSE stream open for realtime updates (< 100 ms LAN latency).
      */

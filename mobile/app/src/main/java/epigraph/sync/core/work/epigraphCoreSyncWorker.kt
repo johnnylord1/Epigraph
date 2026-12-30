@@ -130,6 +130,7 @@ class EpigraphCoreSyncWorker(
             if (userVisible) showResult(notifier, lastRun)
             if (shouldScheduleFollowUp(execution.usesWorkManagerBackoff, execution.awaitingExternalAction)) {
                 scheduleNextWake()
+                releaseOutboxBackoff()
             }
             if (execution.degradedRetry) {
                 // Rows sent or confirmed since the last degraded run: the desktop is busy, not stuck,
@@ -154,6 +155,18 @@ class EpigraphCoreSyncWorker(
                 enqueueFollowUp(applicationContext)
             }
         }
+    }
+
+    /**
+     * Core answered this run, so outbox work still waiting out a failed attempt has nothing left to wait
+     * for. While the computer is off that wait grows to hours, and [CoreBackgroundSyncReason.OUTBOX_PENDING]
+     * keeps the queued work, so every new edit waited behind it. An edit that came in during this run is
+     * not lost: the check for missed wakes at the end of the run follows it up.
+     */
+    private fun releaseOutboxBackoff() {
+        val ranAsOutboxWork = inputData.getString(INPUT_REASON) ==
+            CoreBackgroundSyncReason.OUTBOX_PENDING.name.lowercase()
+        if (!ranAsOutboxWork) WorkManager.getInstance(applicationContext).cancelUniqueWork(UNIQUE_OUTBOX_SYNC)
     }
 
     private suspend fun promoteToForeground(info: ForegroundInfo): Boolean = try {
