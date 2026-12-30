@@ -279,7 +279,7 @@
   }
 
   function queuedLabel(count: number, fallback?: string) {
-    if (count === 1) return fallback ?? $_("preview_chapterCountOne");
+    if (count === 1) return chapterLabel(fallback) || $_("preview_chapterCountOne");
     return $_("detail.chapterCount", { count });
   }
 

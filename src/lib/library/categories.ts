@@ -28,6 +28,11 @@ export function normalizeCategories<T extends Category>(cats: T[]): T[] {
   }).sort((a, b) => a.order - b.order);
 }
 
+/** How many works a shelf shows. The server also lists works that left the library, such as after a backup. */
+export function categoryWorkCount(category: Pick<Category, "mangas">): number {
+  return (category.mangas?.nodes ?? []).filter((manga) => manga.inLibrary !== false).length;
+}
+
 /** The shelf list after a work went into a shelf or out of it, so counts change without another read. */
 export function withCategoryMember(categories: Category[], categoryId: number, manga: Manga, member: boolean): Category[] {
   return categories.map((category) => {

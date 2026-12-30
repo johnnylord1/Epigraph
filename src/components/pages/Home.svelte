@@ -1289,7 +1289,7 @@
             <div class="ep-num">
               <div class="ep-num__label">{$_("home_thisWeek")}</div>
               <strong class="ep-num__val">
-                {thisWeekChapterCount}<small>{$_("home.metrics.chapters").toLowerCase()}</small>
+                {thisWeekChapterCount}<small>{thisWeekChapterCount === 1 ? $_("downloads.chapterUnitOne") : $_("home.metrics.chapters").toLowerCase()}</small>
               </strong>
             </div>
             <div class="ep-num">

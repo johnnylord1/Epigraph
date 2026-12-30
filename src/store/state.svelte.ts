@@ -45,6 +45,7 @@ import {
 } from "../lib/books/progress";
 import { comicSourceName } from "../lib/library/comicFilters";
 import { isCompletedCategory } from "../lib/library/categories";
+import { deriveMangaCountsFromChapters } from "../lib/library/chapterCounts";
 import type { TrackerCompletionTracker } from "../lib/library/completion";
 import type { LibraryPreferredGridColumns, LibraryViewMode } from "../lib/libraryDisplay";
 import type { MangaReaderPreference } from "../lib/reader/scanlator";
@@ -2910,13 +2911,7 @@ class Store {
     const existing =
       this.libraryMangaSnapshot.find((entry) => entry.id === manga.id)
       ?? (this.activeManga?.id === manga.id ? this.activeManga : null);
-    const nextCounts = chaps
-      ? {
-          chapterCount: chaps.length,
-          unreadCount: chaps.reduce((count, chapter) => count + (chapter.isRead ? 0 : 1), 0),
-          downloadCount: chaps.reduce((count, chapter) => count + (chapter.isDownloaded ? 1 : 0), 0),
-        }
-      : {};
+    const nextCounts = chaps ? deriveMangaCountsFromChapters(chaps) : {};
     const nextManga: Manga = {
       ...(existing ?? {}),
       ...manga,

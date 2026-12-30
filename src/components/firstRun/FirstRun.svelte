@@ -19,6 +19,7 @@
   import { prefersReducedMotion } from "../../lib/motion/firstRunMotion";
   import EpigraphMark from "../ui/EpigraphMark.svelte";
   import { loadNovelLibraryState } from "../../lib/novels/libraryState";
+  import { fetchSyncedComicHistory } from "../../lib/history/syncedComicHistory";
   import { countComicLibrary } from "../../lib/setup/firstRunSyncReadiness";
   import { mirrorFirstRunMarker } from "../../lib/firstRunDurable";
   import { enterScene, joinScene, leaveScene } from "./sceneMotion";
@@ -40,6 +41,7 @@
     setSettingsOpen,
     store,
     updateSettings,
+    mergeSyncedHistory,
   } from "../../store/state.svelte";
   import { ENTRY_CHOICES } from "./entryChoices";
   import FirstRunEntryStage from "./FirstRunEntryStage.svelte";
@@ -439,6 +441,8 @@
       requiresSources: missing.length > 0,
       sourceTypes,
     });
+    // The app then opens on the work last read, not on the first of the list.
+    void fetchSyncedComicHistory().then(mergeSyncedHistory).catch(() => {});
     setFirstRunStep(missing.length > 0 ? "sources" : "trackers");
   }
 

@@ -63,6 +63,9 @@
   }
   let restoreError = $state<unknown>(null);
   let restoreWarnings = $state<string[]>([]);
+  /** Repositories and extensions of the backup that could not be installed. */
+  let installFailures = $state(0);
+  let needsReading = $derived(restoreWarnings.length > 0 || installFailures > 0);
   let completedResult = $state<RestoredResult | null>(null);
   let summary = $derived(workflow.summarize(files));
   // Per-file counts double up what several backups share; the dependency list is what gets installed.
@@ -153,7 +156,7 @@
       workflow.resumeCancelled();
       cancellationRequested = false;
       installingDependencies = true;
-      await dependencies?.installAll();
+      installFailures = await dependencies?.installAll() ?? 0;
       installingDependencies = false;
       if (detached) return;
       await workflow.restoreFiles(files);
@@ -165,8 +168,9 @@
         sourceTypes: summary.libraryKinds.filter((kind): kind is BackupSourceKind => kind === "manga" || kind === "novels"),
       };
       restoreWarnings = Object.values(workflow.warnings?.() ?? {}).flat();
-      if (restoreWarnings.length === 0) onRestored(completedResult);
-      else revealAtEnd(() => restoreNotes);
+      // What could not be installed is on its row: the page waits for Continue, so it can be read.
+      if (!needsReading) onRestored(completedResult);
+      else if (restoreWarnings.length > 0) revealAtEnd(() => restoreNotes);
     } catch (error) {
       files = [...files];
       restoreError = error;
@@ -313,7 +317,7 @@
   <div class="review" in:arrive>
   {#if completedResult}
     <FirstRunTitle text={$_("firstRun.backup.doneTitle")} />
-    {#if restoreWarnings.length > 0}<p class="fr-lede">{$_("firstRun.backup.doneLede")}</p>{/if}
+    {#if needsReading}<p class="fr-lede">{$_("firstRun.backup.doneLede")}</p>{/if}
   {:else}
     <FirstRunTitle text={$_("firstRun.backup.reviewTitle")} />
     <p class="fr-lede">{$_("firstRun.backup.reviewLede")}</p>
@@ -371,7 +375,7 @@
     {#if working}
       <button class="fr-btn" type="button" disabled={cancellationRequested} onclick={cancelRestore}>{$_("ui_cancel")}</button>
     {/if}
-    {#if completedResult && restoreWarnings.length > 0}
+    {#if completedResult && needsReading}
       <button class="fr-btn fr-btn--primary" type="button" onclick={() => { if (completedResult) onRestored(completedResult); }}>{$_("firstRun.sources.continue")}</button>
     {:else}
       <button class="fr-btn fr-btn--primary" type="button" disabled={working || completedResult !== null || readyFiles.length === 0} onclick={restoreAll}>{$_("firstRun.backup.restoreAll")}</button>

@@ -11,6 +11,7 @@ import type { LibraryUpdateIssueErrorType, LibraryUpdateIssueKind, ToastAction }
 import { classifySourceAccessError, isConfirmedAntibotChallengeMessage, sourceAccessErrorMessage, type SourceAccessClassification } from "../sourceAccess";
 import { comicSourceLabel } from "./comicFilters";
 import { mergeMangaCountsFromChapters } from "./chapterCounts";
+import { libraryUpdateFailureText } from "./updateIssuePresentation";
 import { hasUnrecordedChapters, loadComicsChapterSnapshot } from "./comicsChapterSnapshot";
 import { translate } from "../i18n/runtime";
 import { withSuwayomiOperationLease } from "../suwayomiUpdateLock.svelte";
@@ -206,10 +207,6 @@ function classifyMangaUpdateError(error: unknown): SourceAccessClassification {
 
 function classifyUpdateError(error: unknown): LibraryUpdateIssueErrorType {
   return classifyMangaUpdateError(error).errorType;
-}
-
-function errorMessage(error: unknown) {
-  return sourceAccessErrorMessage(error);
 }
 
 function isSourceWideUpdateError(error: unknown) {
@@ -423,7 +420,8 @@ async function runComicsSourceQueueUpdate(
           }
         } catch (error) {
           consecutiveFailures += 1;
-          const message = errorMessage(error);
+          console.warn(`[library-update] ${group.sourceName}: ${manga.title}`, error);
+          const message = libraryUpdateFailureText(error);
           const classification = classifyMangaUpdateError(error);
           const sourceWideError = isSourceWideUpdateError(error);
           if (sourceWideError) {
@@ -634,6 +632,7 @@ export function applyLibraryUpdateMangaPatches(patches: LibraryUpdateMangaPatch[
       unreadCount: patch.unreadCount ?? manga.unreadCount,
       downloadCount: patch.downloadCount ?? manga.downloadCount,
       chapterCount: patch.chapters?.totalCount ?? manga.chapterCount,
+      ...(patch.chapters?.totalCount != null ? { chapters: { totalCount: patch.chapters.totalCount } } : {}),
     };
   });
 

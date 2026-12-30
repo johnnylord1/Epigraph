@@ -135,6 +135,7 @@
     type LibrarySortMode,
     type LibraryStatusFilter,
     type HistoryEntry,
+    mergeSyncedHistory,
   } from "../../store/state.svelte";
   import {
     buildCategoryMembers,
@@ -178,7 +179,9 @@
     type LibraryTimeline,
   } from "../../lib/library/recents";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
-  import { mangaLibraryTimes } from "../../lib/library/sortTimes";
+  import { lastReadManga, mangaLibraryTimes } from "../../lib/library/sortTimes";
+  import { affectedWorkCount, libraryUpdateFailureText } from "../../lib/library/updateIssuePresentation";
+  import { fetchSyncedComicHistory } from "../../lib/history/syncedComicHistory";
   import { chapterLabel } from "../../lib/library/chapterLabel";
   import { continueName, keepContinueNames } from "../../lib/library/continueNames.svelte";
   import { latestHistoryEntry, resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
@@ -1036,6 +1039,23 @@
     }
   });
 
+  // Shelves that arrive while this page is away, as from a restored backup, come without their works, and the
+  // sidebar counts them.
+  $effect(() => {
+    if (!libraryRuntimeReady || store.frontPage !== "library") return;
+    const unread = store.categories
+      .filter((category) => !Array.isArray(category.mangas?.nodes) && !categoryMemberRefreshAttempts.has(category.id))
+      .map((category) => category.id);
+    if (unread.length === 0) return;
+    for (const id of unread) categoryMemberRefreshAttempts.add(id);
+    untrack(() => {
+      void hydrateCategoryMembers(true).catch((memberError) => {
+        for (const id of unread) categoryMemberRefreshAttempts.delete(id);
+        console.warn("Could not read the shelves' works:", memberError);
+      });
+    });
+  });
+
   $effect(() => {
     const filter = store.libraryFilter;
     if (store.librarySection !== "comics") return;
@@ -1566,6 +1586,17 @@
     }) || null;
   }
 
+  // Reads kept on the server, as after a restore or on a paired device, decide the large cover here too.
+  $effect(() => {
+    if (!libraryRuntimeReady || store.frontPage !== "library") return;
+    store.contentSetupVersion;
+    store.runtimeServerUrl;
+    const load = () => void fetchSyncedComicHistory().then(mergeSyncedHistory).catch(() => {});
+    load();
+    window.addEventListener(SERVER_READY_EVENT, load);
+    return () => window.removeEventListener(SERVER_READY_EVENT, load);
+  });
+
   const continueScope = $derived(`${store.runtimeServerUrl}|${store.runtimeResolvedLocalProfileId ?? ""}`);
 
   const featuredComic = $derived.by(() => {
@@ -1574,7 +1605,8 @@
     const remembered = latestHistory
       .map((entry) => ({ entry, manga: comicById.get(entry.mangaId) }))
       .find((item) => item.manga);
-    const manga = remembered?.manga ?? genreFilteredComicsManga[0] ?? null;
+    // History can still be on its way, or not reach back to this shelf's works; the library knows when each was read.
+    const manga = remembered?.manga ?? lastReadManga(genreFilteredComicsManga, store.historyClearedAt) ?? genreFilteredComicsManga[0] ?? null;
     if (!manga) return null;
     const history = remembered?.entry ?? latestHistory.find((entry) => entry.mangaId === manga.id) ?? null;
     const alsoReading = latestHistory
@@ -1599,14 +1631,15 @@
     const total = manga.chapterCount ?? manga.chapters?.totalCount ?? 0;
     const read = Math.max(0, total - (manga.unreadCount ?? 0));
     const stopped = total > 0 ? $_("home_whereYouStoppedProgress", { values: { read, total } }) : $_("home_whereYouStopped");
+    const started = Boolean(history) || read > 0;
     return {
       id: manga.id,
       title: manga.title,
       author: manga.author ?? manga.artist ?? "",
       coverSrc: featuredCoverSrc(manga),
-      eyebrow: history ? stopped : $_("home.inYourLibrary"),
+      eyebrow: started ? stopped : $_("home.inYourLibrary"),
       detail: chapterLabel(continueName(continueScope, history) ?? history?.chapterName),
-      started: Boolean(history),
+      started,
       alsoReading,
       onResume: () => void resumeComic(manga),
       onDetails: () => openMangaDetail(manga),
@@ -2389,7 +2422,7 @@
         kind: issues.length > 0 ? "info" : "success",
         title: issues.length > 0 ? translate("ui_comicsLibraryRefreshedWithIssues") : translate("ui_newChaptersFound"),
         body: issues.length > 0
-          ? translate("libraryUpdate.comicsIssuesBody", { count: issues.length, sources: new Set(issues.map((issue) => issue.sourceId)).size })
+          ? translate("libraryUpdate.comicsIssuesBody", { count: affectedWorkCount(issues), sources: new Set(issues.map((issue) => issue.sourceId)).size })
           : translate("libraryUpdate.newChaptersBody", { chapters: entries.reduce((sum, entry) => sum + entry.chapterDelta, 0), titles: entries.length }),
         createdAt: updatedAt,
       } : null);
@@ -2398,7 +2431,7 @@
       kind: issues.length > 0 ? "info" as const : "success" as const,
       title: issues.length > 0 ? translate("ui_comicsUpdatedWithIssues") : entries.length > 0 ? translate("ui_newChaptersFound") : translate("ui_comicsLibraryUpdated"),
       body: issues.length > 0
-        ? translate("libraryUpdate.issuesSeeActivity", { count: issues.length })
+        ? translate("libraryUpdate.issuesSeeActivity", { count: affectedWorkCount(issues) })
         : entries.length > 0
           ? translate("libraryUpdate.newChaptersBody", { chapters: entries.reduce((sum, entry) => sum + entry.chapterDelta, 0), titles: entries.length })
           : translate("ui_epigraphRefreshedYourComicsLibrary"),
@@ -2410,12 +2443,12 @@
     const newChaptersBody = entries.length > 0
       ? translate("libraryUpdate.newChaptersBody", { chapters: entries.reduce((sum, entry) => sum + entry.chapterDelta, 0), titles: entries.length })
       : undefined;
-    if (finalStep && !stopSignal?.aborted && issues.length > 0) finishLibraryUpdateWithIssues(issues.length, { progress, body: newChaptersBody });
+    if (finalStep && !stopSignal?.aborted && issues.length > 0) finishLibraryUpdateWithIssues(affectedWorkCount(issues), { progress, body: newChaptersBody });
     else if (finalStep || stopSignal?.aborted) finishLibraryUpdateToast({ ...summary, progress });
     else if (issues.length === 0) addToast(summary);
     else if (newChaptersBody) addToast({ kind: "success", title: translate("ui_newChaptersFound"), body: newChaptersBody });
     if (finalStep && !stopSignal?.aborted) void notifyInBackground("library", summary.title, summary.body);
-    return { ...updateRun, issueCount: issues.length };
+    return { ...updateRun, issueCount: affectedWorkCount(issues) };
   }
 
   function manualUpdateNovelIds() {
@@ -2459,7 +2492,7 @@
       sourceId: failure.sourceId,
       sourceName: failure.sourceName,
       extensionName: failure.sourceName,
-      message: failure.error,
+      message: libraryUpdateFailureText(failure.error),
       errorType: failure.errorType ?? (failure.error.match(/timeout|timed out|abort/i) ? "timeout" as const
         : failure.error.match(/429|rate.?limit/i) ? "rate-limit" as const
           : failure.error.match(/missing source|source id/i) ? "missing-source" as const

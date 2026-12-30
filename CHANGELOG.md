@@ -28,6 +28,14 @@ All notable user-facing changes to Epigraph are documented here.
 - While the sources are still being prepared in the first run, the page says so, and you can already paste a repository link. In a small window, the list of extensions no longer runs under the buttons at the bottom.
 - Covers in a freshly restored library arrive much sooner, and are kept on disk across restarts and library updates: only a cover that actually changed on the source is downloaded again, updating it on Home, the work page and the Library without blanking the card while the new one arrives. The ones on screen come first, and the first ones are fetched while you are still on Home. A cover whose site is gone could hold up the others for a minute; now it shows as missing within 15 seconds, opens on its icon the next time instead of waiting again, and is still looked for in the background each time Epigraph opens.
 - Works that a library update could not reach are reported in the title bar with Review, instead of beside the Library's and Home's own buttons.
+- The notice after a library update, the sidebar and Activity count the works that did not update; a source with 40 works used to count as one. Activity also says why in plain words of your language instead of the server's technical message.
+- Shelf counts in the sidebar leave out works that are no longer in the library. After a restore they could show several times too many, or stay empty until a shelf was opened.
+- The Library's large cover opens on the work you read last right after a restore, or after reading on another device, even when you have not opened Home. It used to offer the first work of the list as if it had never been read.
+- Opening a work that got new chapters updates its total everywhere at once; Home and the Library could show fewer chapters read than there were.
+- A novel's page no longer writes the chapter number twice when its source puts it in the title, as in "Chapter 1 · 1: Quicksave".
+- The notices of a download that started or finished name the chapter in your language, as the rest of Epigraph does.
+- Starting a download on a work's page no longer pushes what is under the buttons down.
+- The first run waits for Continue when a repository or extension of the backup could not be installed. The reason used to vanish after a second.
 - When a library update cannot reach works whose source is not installed, Activity says so and names a work, instead of showing the source's number. The Library's source filter does the same.
 - The settings of an extension with several sources no longer show each source's language twice.
 - Covers that are still loading breathe slowly and softly, and one that cannot be loaded no longer shows the broken-image icon. The large cover on Home no longer stays on the previous work for a moment.

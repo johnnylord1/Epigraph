@@ -270,6 +270,25 @@ describe("FirstRunBackupStep", () => {
     expect(screen.getByText("Example")).toBeTruthy();
   });
 
+  it("waits for Continue when a repository of the backup could not be added, so its reason can be read", async () => {
+    const url = "https://example.test/gone/index.min.json";
+    const plan = { repositories: [], requiredRepositories: [url], repositoryNames: { [url]: "Gone repo" }, extensions: [], sources: [], warnings: [] };
+    deps.manga = { inspect: async () => plan, addRepositories: async () => ({ plan, failed: [url] }) };
+    const onRestored = vi.fn();
+    const workflow = createBackupWorkflow({ inspect: async () => ({ ...inspection, libraryKinds: ["manga"] }), restore: async () => {} });
+    render(FirstRunBackupStep, { props: { workflow, onRestored, picker: async () => [new File(["g"], "g.tachibk")] } });
+    await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
+    await screen.findByText("g.tachibk");
+    await reviewWhenRead();
+    await screen.findByText("Gone repo");
+    await restoreAllWhenReady();
+    const proceed = await screen.findByRole("button", { name: "Continue" });
+    expect(screen.getByText(translate("firstRun.backup.repositoryUnavailable"))).toBeTruthy();
+    expect(onRestored).not.toHaveBeenCalled();
+    await fireEvent.click(proceed);
+    expect(onRestored).toHaveBeenCalledOnce();
+  });
+
   it("keeps invalid files visible and excludes them from review readiness", async () => {
     const workflow = createBackupWorkflow({
       inspect: vi.fn(async () => { throw new Error("Unsupported archive"); }),

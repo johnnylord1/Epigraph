@@ -89,6 +89,8 @@
   import { cache, CACHE_GROUPS, CACHE_KEYS, DEFAULT_TTL_MS } from "./lib/cache";
   import { normalizeCategories } from "./lib/library/categories";
   import { comicSourceLabel } from "./lib/library/comicFilters";
+  import { affectedWorkCount, libraryUpdateFailureText } from "./lib/library/updateIssuePresentation";
+  import { chapterLabel } from "./lib/library/chapterLabel";
   import { createShareImportCompletion } from "./lib/library/shareImportCompletion";
   import type { PersistedLibrarySnapshot } from "./lib/library/snapshot";
   import { hasLibrarySnapshot } from "./lib/library/snapshotPresence";
@@ -1396,7 +1398,7 @@
         sourceId: failure.sourceId,
         sourceName: failure.sourceName,
         extensionName: failure.sourceName,
-        message: failure.error,
+        message: libraryUpdateFailureText(failure.error),
         errorType: failure.error.match(/timeout|timed out|abort/i) ? "timeout" as const
           : failure.error.match(/429|rate.?limit/i) ? "rate-limit" as const
             : failure.error.match(/missing source|source id/i) ? "missing-source" as const
@@ -1407,7 +1409,7 @@
         ...comicsReconcileIssues,
         ...novelIssues,
       ], updatedAt);
-      const comicsIssueCount = updateRun.issues.length + comicsReconcileIssues.length;
+      const comicsIssueCount = affectedWorkCount([...updateRun.issues, ...comicsReconcileIssues]);
       const totalNewChapters = entries.reduce((sum, entry) => sum + entry.chapterDelta, 0)
         + novelNotifications.reduce((sum, entry) => sum + entry.chapterDelta, 0);
       const totalUpdatedTitles = entries.length + novelNotifications.length;
@@ -1417,7 +1419,7 @@
           kind: updateIssues.length > 0 ? "info" : "success",
           title: updateIssues.length > 0 ? $_("feedback.librarySyncIssues") : $_("ui_newChaptersFound"),
           body: updateIssues.length > 0
-            ? $_("feedback.libraryIssuesBody", { issues: updateIssues.length, sources: new Set(updateIssues.map((issue) => issue.sourceId)).size })
+            ? $_("feedback.libraryIssuesBody", { issues: affectedWorkCount(updateIssues), sources: new Set(updateIssues.map((issue) => issue.sourceId)).size })
             : $_("feedback.newChaptersBody", { chapters: totalNewChapters, titles: totalUpdatedTitles }),
           createdAt: updatedAt,
         } : null);
@@ -1429,13 +1431,13 @@
       } else if (totalUpdatedTitles > 0) {
         const title = $_("ui_newChaptersFound");
         const body = $_("feedback.newChaptersBody", { chapters: totalNewChapters, titles: totalUpdatedTitles });
-        if (updateIssues.length > 0) updateRuntime.finishLibraryUpdateWithIssues(updateIssues.length, { body, progress });
+        if (updateIssues.length > 0) updateRuntime.finishLibraryUpdateWithIssues(affectedWorkCount(updateIssues), { body, progress });
         else updateRuntime.finishLibraryUpdateToast({ kind: "success", title, body, progress });
         void notifyInBackground("library", title, body);
       } else if (updateIssues.length > 0) {
         const title = $_("feedback.libraryUpdatedIssues");
-        const body = $_("feedback.libraryUpdatedIssuesBody", { count: updateIssues.length });
-        updateRuntime.finishLibraryUpdateWithIssues(updateIssues.length, { progress });
+        const body = $_("feedback.libraryUpdatedIssuesBody", { count: affectedWorkCount(updateIssues) });
+        updateRuntime.finishLibraryUpdateWithIssues(affectedWorkCount(updateIssues), { progress });
         void notifyInBackground("library", title, body);
       } else {
         updateRuntime.finishLibraryUpdateToast({
@@ -1523,7 +1525,7 @@
           sourceId: failure.sourceId,
           sourceName: failure.sourceName,
           extensionName: failure.sourceName,
-          message: failure.error,
+          message: libraryUpdateFailureText(failure.error),
           errorType: failure.errorType ?? "source-error" as const,
           actionUrl: failure.actionUrl,
           retrySourceId: failure.retrySourceId,
@@ -2116,7 +2118,7 @@
     for (const item of await finishedDownloads(prev, next, gql)) {
       const manga = item.chapter.manga;
       addToast({ kind: "success", title: $_("feedback.chapterDownloaded"),
-        body: manga ? `${manga.title} — ${item.chapter.name}` : item.chapter.name,
+        body: manga ? `${manga.title} — ${chapterLabel(item.chapter.name)}` : chapterLabel(item.chapter.name),
         duration: 4000 });
     }
   }

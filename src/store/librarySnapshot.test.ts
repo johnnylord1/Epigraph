@@ -20,6 +20,13 @@ describe("library snapshot writes", () => {
     expect(store.libraryMangaSnapshot[0]?.title).toBe("Updated");
   });
 
+  test("a work that got chapters replaces its old total too, which pages read first", () => {
+    store.setLibraryMangaSnapshot([{ id: 7, title: "Work", thumbnailUrl: "", inLibrary: true, chapterCount: 2, unreadCount: 0, chapters: { totalCount: 2 } } as never]);
+    const chapters = [true, true, false].map((isRead, id) => ({ id, isRead, isDownloaded: false }));
+    store.syncLibraryMangaFromDetail({ id: 7, title: "Work", thumbnailUrl: "", inLibrary: true } as never, chapters as never);
+    expect(store.libraryMangaSnapshot[0]).toMatchObject({ chapterCount: 3, unreadCount: 1, chapters: { totalCount: 3 } });
+  });
+
   test("keeps the current snapshot when a reload brings back the same manga", () => {
     store.setLibraryMangaSnapshot([{ id: 7, title: "Same", thumbnailUrl: "" } as never]);
     const current = store.libraryMangaSnapshot;

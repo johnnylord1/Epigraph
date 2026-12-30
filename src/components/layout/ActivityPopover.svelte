@@ -10,7 +10,7 @@
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { presentBook } from "../../lib/books/presentation";
   import { chapterLabel } from "../../lib/library/chapterLabel";
-  import { libraryUpdateIssueSourceName, presentLibraryUpdateIssueMessage } from "../../lib/library/updateIssuePresentation";
+  import { affectedWorkCount, libraryUpdateIssueSourceName, presentLibraryUpdateIssueMessage } from "../../lib/library/updateIssuePresentation";
   import {
     buildNovelDetailRecordFromLibrary,
     getNovelLibraryChapters,
@@ -118,7 +118,7 @@
     for (const issue of updateIssues) {
       const key = `${issue.runId}:${issue.contentKind}:${issue.sourceId}:${issue.extensionName}`;
       const current = map.get(key);
-      const affected = Number.isFinite(Number(issue.affectedCount)) ? Math.max(1, Math.floor(Number(issue.affectedCount))) : 1;
+      const affected = affectedWorkCount([issue]);
       if (current) {
         current.items.push(issue);
         current.count += affected;
@@ -1290,7 +1290,13 @@
     color: var(--ep-danger);
   }
 
+  /* The reason is what tells the user what to do, so it gets a second line before it is cut. */
   .ep-actp__row--issue .ep-actp__m {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
     color: var(--ep-ink-2);
     margin-top: 3px;
   }

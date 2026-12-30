@@ -14,6 +14,7 @@ describe("chapterLabel", () => {
 
   test("a title stands beside the number", () => {
     expect(chapterLabel("Chapter 7: Salt in the Receiver")).toBe(`${numbered(7)} · Salt in the Receiver`);
+    expect(chapterLabel("1: Quicksave", 1)).toBe(`${numbered(1)} · Quicksave`);
     expect(chapterLabelParts("Lamplighters", 89)).toEqual({ eyebrow: numbered(89), title: "Lamplighters" });
   });
 

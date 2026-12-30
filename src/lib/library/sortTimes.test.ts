@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Manga } from "../types";
 import type { LibrarySortDir, LibrarySortMode, LibraryStatusFilter } from "../../store/state.svelte";
 import { buildComicsWorkStatusLabel, buildFilteredComics, type BuildComicsSectionInput, type ComicsRecentlyReadEntry } from "./comicsSection";
-import { mangaLibraryTimes } from "./sortTimes";
+import { lastReadManga, mangaLibraryTimes } from "./sortTimes";
 
 function manga(id: number, title: string, overrides: Partial<Manga> = {}): Manga {
   return { id, title, thumbnailUrl: "", inLibrary: true, unreadCount: 0, chapterCount: 5, status: "ONGOING", ...overrides };
@@ -115,5 +115,16 @@ describe("comics library status filter", () => {
     expect(filtered(works, "az", "asc", { statusFilter: "COMPLETED" })).toEqual(["Done", "Finished"]);
     expect(buildComicsWorkStatusLabel(works[0])).toBe("Completed");
     expect(buildComicsWorkStatusLabel(works[2])).toBe("Hiatus");
+  });
+});
+
+describe("lastReadManga", () => {
+  const read = (id: number, seconds: string | null) => manga(id, `Work ${id}`, { lastReadChapter: seconds ? { lastReadAt: seconds } : null });
+
+  it("finds the work read last, and none when nothing was read since the history was cleared", () => {
+    const mangas = [read(1, null), read(2, "100"), read(3, "300"), read(4, "200")];
+    expect(lastReadManga(mangas)?.id).toBe(3);
+    expect(lastReadManga(mangas, 300_000)).toBeNull();
+    expect(lastReadManga([read(1, null)])).toBeNull();
   });
 });
