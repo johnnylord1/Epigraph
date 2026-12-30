@@ -14,6 +14,7 @@ import epigraph.contract.TrackingFieldPatch
 import epigraph.sync.portable.PortableWorkBindingRecord
 import epigraph.sync.portable.SqlDelightPortableBindingStore
 import epigraph.sync.v4.V4PortableUrl
+import epigraph.sync.v4.localEditKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -144,6 +145,9 @@ class EpigraphTrackingMutationRouter(
                 value = TrackingMutationResult(changed, envelopes.size),
                 envelopes = envelopes,
                 wakesSync = changed > 0 && origin.emitsOutbox,
+                localWorkKeys = rows.mapTo(mutableSetOf()) { it.mangaId }
+                    .map { localEditKeys(it) }
+                    .let { keys -> if (keys.any { it.isEmpty() }) emptySet() else keys.flatten().toSet() },
             )
         }
     }
@@ -174,6 +178,7 @@ class EpigraphTrackingMutationRouter(
                 value = TrackingMutationResult(1, envelopes.size),
                 envelopes = envelopes,
                 wakesSync = origin.emitsOutbox,
+                localWorkKeys = localEditKeys(mangaId),
             )
         }
     }

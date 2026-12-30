@@ -670,7 +670,7 @@ class ReaderViewModel(
                 ),
             )
             // A chapter bound only through Sync V4 reaches the Core from the next local export.
-            if (paired) epigraphProgressRouter.notifyUnboundLocalEdit()
+            if (paired && localMangaId != null) epigraphProgressRouter.notifyUnboundLocalEdit(localMangaId)
         }
     }
 

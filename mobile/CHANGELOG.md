@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixes
+- Marking a chapter as read reaches the computer in about a second. For libraries restored from a
+  backup or received through sync, the phone went over the whole library for each mark, and started
+  over if you marked another meanwhile, which took many seconds. Reading novels is as fast too.
 - With two copies of Epigraph open on the same computer, a short loss of connection no longer makes the
   phone ask to pair again and hold back what you read. It keeps trying the computer it is paired with.
 - What you read while the computer was off is sent as soon as it answers again. After a long time off,

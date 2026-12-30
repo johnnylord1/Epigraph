@@ -5,7 +5,11 @@ import epigraph.sync.core.http.CoreHttpResult
 import epigraph.sync.core.protocol.CoreErrorEnvelope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,6 +39,9 @@ sealed interface V4SyncRunResult {
 
 /** Unlocked library reads a local-edit pass may make before it reads under the lock. */
 private const val MAX_UNLOCKED_LOCAL_READS = 3
+
+/** How often a whole-library read checks for a newer edit. */
+private const val EDIT_WATCH_MILLIS = 100L
 
 /** How long a realtime delta waits for the next queued delta before its batch is applied. */
 private const val REALTIME_COALESCE_WINDOW_MILLIS = 150L
@@ -325,7 +332,7 @@ internal class V4SyncEngine(
             // The plan's generation is read before its scope. Every mark at or below that generation is already
             // in the library, so the read covers it. A mark recorded later is left pending by the commit.
             val planNow = plan()
-            val preRead = if (unlocked) bridge.readLocalScoped(serverId, profileId, planNow.scope) else null
+            val preRead = if (unlocked) readUnlocked(planNow) ?: continue else null
             val step = locked<LocalPassStep> {
                 if (invalidated.get()) {
                     return@locked LocalPassStep.Done(V4SyncRunResult.Failed(reason = "Engine invalidated", retryable = false))
@@ -339,6 +346,30 @@ internal class V4SyncEngine(
             when (step) {
                 LocalPassStep.Retry -> continue
                 is LocalPassStep.Done -> return step.result
+            }
+        }
+    }
+
+    /**
+     * Reads what [plan] covers without holding the lock. A whole-library read takes seconds, so an edit made
+     * meanwhile stops it instead of waiting for it, and the caller plans again: null means that happened.
+     */
+    private suspend fun readUnlocked(plan: V4LocalPlan): V4LocalRead? {
+        if (plan.scope != null) return bridge.readLocalScoped(serverId, profileId, plan.scope)
+        return coroutineScope {
+            val read = async { bridge.readLocalScoped(serverId, profileId, scope = null) }
+            val watch = launch {
+                while (localEditGeneration() == plan.generation) delay(EDIT_WATCH_MILLIS)
+                read.cancel()
+            }
+            try {
+                read.await()
+            } catch (stopped: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                logger.i { "library read stopped for a newer edit" }
+                null
+            } finally {
+                watch.cancel()
             }
         }
     }

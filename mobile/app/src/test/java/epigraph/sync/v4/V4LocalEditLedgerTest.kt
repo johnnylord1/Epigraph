@@ -122,6 +122,86 @@ class V4LocalEditLedgerTest {
         assertEquals(0L, store.snapshot().fullPassDueAt)
     }
 
+    private val synced = V4SyncRunResult.Synced(
+        serverSeq = 1, uploadedCount = 1, appliedCount = 0, pendingOutboxCount = 0, wasNoOpReconnect = false,
+    )
+
+    @Test
+    fun anEditToOneWorkIsSentBeforeAPendingFullPass() = runBlocking {
+        val store = MemoryV4LocalEditPendingStore()
+        store.markPending()
+        store.markWorkPending("1:/a")
+        val scopes = mutableListOf<V4LocalScope?>()
+        var scheduled = 0
+
+        val result = syncLocalEdits(store, nowEpochMillis = 1_000L, scheduleFullPass = { scheduled++ }) { plan ->
+            scopes += plan().scope
+            synced
+        }
+
+        assertEquals(listOf(V4LocalScope(setOf("1:/a")), null), scopes)
+        assertEquals(2, (result as V4SyncRunResult.Synced).uploadedCount)
+        assertFalse(store.snapshot().hasPending(nowMs = 1_000L))
+        assertEquals(0, scheduled)
+    }
+
+    @Test
+    fun anEditMadeDuringTheFullPassIsSentBeforeThatPassStartsOver() = runBlocking {
+        val store = MemoryV4LocalEditPendingStore()
+        store.markPending()
+        val scopes = mutableListOf<V4LocalScope?>()
+
+        syncLocalEdits(store, nowEpochMillis = 1_000L, scheduleFullPass = {}) { plan ->
+            scopes += plan().scope
+            if (scopes.size == 1) {
+                // The engine stops the full read for the new edit and plans again.
+                store.markWorkPending("1:/a")
+                scopes += plan().scope
+            }
+            synced
+        }
+
+        assertEquals(listOf(null, V4LocalScope(setOf("1:/a")), null), scopes)
+        assertFalse(store.snapshot().hasPending(nowMs = 1_000L))
+    }
+
+    @Test
+    fun aFailedPassKeepsEveryMark() = runBlocking {
+        val store = MemoryV4LocalEditPendingStore()
+        store.markPending()
+        store.markWorkPending("1:/a")
+
+        syncLocalEdits(store, nowEpochMillis = 1_000L, scheduleFullPass = {}) { plan ->
+            plan()
+            V4SyncRunResult.Failed("offline")
+        }
+
+        assertTrue(store.snapshot().fullPass)
+        assertEquals(setOf("1:/a"), store.snapshot().workKeys)
+    }
+
+    @Test
+    fun steadyEditsDoNotPutAnOverdueFullPassOff() = runBlocking {
+        val store = MemoryV4LocalEditPendingStore()
+        store.scheduleFullPassAt(500L)
+        store.markWorkPending("1:/a")
+
+        syncLocalEdits(store, nowEpochMillis = 1_000L, scheduleFullPass = {}) { plan ->
+            plan()
+            synced
+        }
+
+        assertEquals(500L, store.snapshot().fullPassDueAt)
+        assertTrue(store.snapshot().hasPending(nowMs = 1_000L))
+    }
+
+    @Test
+    fun aScopeSeparatesComicsFromNovels() {
+        val scope = V4LocalScope(setOf("1:/a", V4LocalEditKeys.novel(7L)))
+        assertEquals(setOf("1:/a"), scope.comicKeys)
+        assertEquals(setOf(7L), scope.novelIds)
+    }
+
     @Test
     fun compositeScopedReadWithNoScopedBridgesIsEmpty() = runBlocking {
         val unscopedBridge = object : V4DomainBridge {

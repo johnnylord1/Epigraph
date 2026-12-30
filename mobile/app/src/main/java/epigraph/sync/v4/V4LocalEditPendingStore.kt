@@ -52,6 +52,9 @@ interface V4LocalEditPendingStore {
     /** Clears every mark at or below [generation]. Marks recorded later stay pending. */
     fun clearUpTo(generation: Long)
 
+    /** Clears the scoped marks at or below [generation] and keeps an unscoped mark, which still needs a full pass. */
+    fun clearWorkMarksUpTo(generation: Long)
+
     /** Same as [clearUpTo]: [expectedGeneration] is the generation the caller read before its pass. */
     fun clearIfUnchanged(expectedGeneration: Long) = clearUpTo(expectedGeneration)
 
@@ -123,6 +126,11 @@ internal abstract class BaseV4LocalEditPendingStore : V4LocalEditPendingStore {
                 ),
             )
         }
+    }
+
+    override fun clearWorkMarksUpTo(generation: Long) = synchronized(lock) {
+        val state = load()
+        save(state.copy(workMarks = state.workMarks.filterTo(LinkedHashSet()) { generationOf(it) > generation }))
     }
 
     override fun scheduleFullPassAt(dueAtMs: Long) = synchronized(lock) {

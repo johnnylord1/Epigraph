@@ -96,8 +96,14 @@ internal interface V4DomainBridge {
         }
 }
 
-/** Works touched by a scoped local-edit pass, keyed by canonical work key. */
-internal data class V4LocalScope(val workKeys: Set<String>)
+/** Works touched by a scoped local-edit pass, named by [V4LocalEditKeys]. */
+internal data class V4LocalScope(val workKeys: Set<String>) {
+    /** Local ids of the novels in the scope. */
+    val novelIds: Set<Long> = workKeys.mapNotNullTo(mutableSetOf(), V4LocalEditKeys::novelId)
+
+    /** Canonical work keys of the comics in the scope. */
+    val comicKeys: Set<String> = workKeys.filterTo(mutableSetOf()) { V4LocalEditKeys.novelId(it) == null }
+}
 
 internal fun interface V4RemoteApplySession {
     suspend fun apply(records: List<V4WireRecord>): List<V4DigestedItem>
@@ -179,8 +185,8 @@ internal class CompositeV4DomainBridge(private vararg val bridges: V4DomainBridg
         readLocalScoped(serverId, profileId, scope = null)
 
     /**
-     * A scoped read is the comic scope and nothing else: every other bridge returns an empty read, so
-     * a scoped commit never writes their full-state digests.
+     * A scoped read covers the comics and novels it names and nothing else: every other bridge returns an
+     * empty read, so a scoped commit never writes their full-state digests.
      */
     override suspend fun readLocalScoped(serverId: String, profileId: String, scope: V4LocalScope?): V4LocalRead {
         val reads = bridges.map { it.readLocalScoped(serverId, profileId, scope) }

@@ -83,7 +83,7 @@ internal class V4ComicDomainBridge(
      */
     override suspend fun readLocal(serverId: String, profileId: String): V4LocalRead {
         val build = handler.await(inTransaction = true) { buildComicDrafts(scope = null) }
-        val digests = build.drafts.map { V4DigestedItem(it.key, V4LocalDigest.of(it), deleted = it.deleted) }
+        val digests = build.drafts.digested()
         return V4LocalRead(
             digests = digests,
             commit = { clock ->
@@ -100,9 +100,10 @@ internal class V4ComicDomainBridge(
      */
     override suspend fun readLocalScoped(serverId: String, profileId: String, scope: V4LocalScope?): V4LocalRead {
         if (scope == null) return readLocal(serverId, profileId)
-        val comicScope = ComicScope(workKeys = scope.workKeys, categoryKeys = emptySet())
+        if (scope.comicKeys.isEmpty()) return super.readLocalScoped(serverId, profileId, scope)
+        val comicScope = ComicScope(workKeys = scope.comicKeys, categoryKeys = emptySet())
         val build = handler.await(inTransaction = true) { buildComicDrafts(comicScope) }
-        val digests = build.drafts.map { V4DigestedItem(it.key, V4LocalDigest.of(it), deleted = it.deleted) }
+        val digests = build.drafts.digested()
         return V4LocalRead(
             digests = digests,
             commit = { clock ->

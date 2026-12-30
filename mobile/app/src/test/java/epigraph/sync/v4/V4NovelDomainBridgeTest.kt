@@ -235,6 +235,45 @@ class V4NovelDomainBridgeTest {
     }
 
     @Test
+    fun `a scoped read covers only the novel it names`() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            val db = database(driver)
+            val plugin = "novel-plugin"
+            val bridge = V4NovelDomainBridge(AndroidDatabaseHandler(db, driver)) { mapOf(plugin to "en") }
+            fun work(seq: Long, url: String) = V4WireRecord(
+                seq, "novels", "novel.work", "$plugin:$url", false, V4Hlc(seq, 0, "desktop"), "desktop",
+                buildJsonObject {
+                    put("pluginId", plugin); put("sourceLang", "en"); put("url", url); put("title", url); put("favorite", true)
+                }, seq,
+            )
+            fun chapter(seq: Long, url: String) = V4WireRecord(
+                seq, "novels", "novel.chapter", "$plugin:$url|/c1", false, V4Hlc(seq, 0, "desktop"), "desktop",
+                buildJsonObject { put("workKey", "$plugin:$url"); put("url", "/c1"); put("name", "1"); put("chapterNumber", 1) }, seq,
+            )
+            bridge.applyRemoteRecords("core", "main", listOf(work(1, "/a"), work(2, "/b"), chapter(3, "/a"), chapter(4, "/b")))
+            val a = db.mangasQueries.findFavorites().executeAsList().single { it.url == "/a" }
+            val full = bridge.digestSnapshot("core", "main")
+            SqlDelightV4SyncStore(db).saveDigests("core", "main", full.associate { it.key to V4StoredDigest(it.digest, it.deleted) })
+
+            val read = bridge.readLocalScoped("core", "main", V4LocalScope(setOf(V4LocalEditKeys.novel(a._id))))
+            val pass = read.commit(V4HlcClock("phone"))
+
+            val expected = full.filter { it.key.entityKey.startsWith("$plugin:/a") }.toSet()
+            assertEquals(2, expected.size)
+            assertEquals(expected, pass.digests.toSet())
+            assertEquals(expected.mapTo(mutableSetOf()) { it.key }, pass.stored!!.keys)
+            assertEquals(expected.mapTo(mutableSetOf()) { it.key.entityKey }, pass.outgoing.mapTo(mutableSetOf()) { it.entityKey })
+
+            // Out of the library it exports nothing, and what the Core knows of it is still found to retract.
+            db.mangasQueries.markNotFavorite(a._id)
+            val gone = bridge.readLocalScoped("core", "main", V4LocalScope(setOf(V4LocalEditKeys.novel(a._id))))
+                .commit(V4HlcClock("phone"))
+            assertTrue(gone.outgoing.isEmpty())
+            assertEquals(2, gone.stored!!.size)
+        }
+    }
+
+    @Test
     fun `two exports with different clocks give equal digests`() = runTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             val db = database(driver)

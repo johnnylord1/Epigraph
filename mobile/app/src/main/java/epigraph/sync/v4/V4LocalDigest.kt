@@ -1,5 +1,7 @@
 package epigraph.sync.v4
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -26,6 +28,15 @@ internal data class V4DigestKey(val domain: String, val entityType: String, val 
 
 /** A stored baseline digest. A deleted row records that the key was tombstoned on the Core. */
 internal data class V4StoredDigest(val digest: String, val deleted: Boolean)
+
+/** Digests a whole library in steps, so a pass that has to make room for a newer edit stops early. */
+internal suspend fun List<V4ItemDraft>.digested(): List<V4DigestedItem> {
+    val context = currentCoroutineContext()
+    return mapIndexed { index, draft ->
+        if (index % 256 == 0) context.ensureActive()
+        V4DigestedItem(draft.key, V4LocalDigest.of(draft), deleted = draft.deleted)
+    }
+}
 
 internal fun List<V4ItemDraft>.stamp(clock: V4HlcClock): List<V4OutgoingItem> = map { draft ->
     V4OutgoingItem(

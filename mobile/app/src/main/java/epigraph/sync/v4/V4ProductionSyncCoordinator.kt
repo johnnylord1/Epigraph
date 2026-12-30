@@ -84,9 +84,6 @@ class V4ProductionSyncCoordinator(
         return true
     }
 
-    /** What one local-edit pass read: the pending snapshot it was planned from, and whether it was scoped. */
-    private class PlannedLocalPass(val snapshot: V4LocalEditSnapshot, val scoped: Boolean)
-
     /** Clears persisted V4 sync state and domain progress when unpairing a server. */
     fun clearServerState(serverId: String) {
         val iterator = engines.entries.iterator()
@@ -259,16 +256,11 @@ class V4ProductionSyncCoordinator(
                     "prepMs=${(System.nanoTime() - startedNs) / 1_000_000}"
             }
         }
-        var planned: PlannedLocalPass? = null
         val result = session.withAccessTokenString { token ->
             if (hadLocalEdits) {
-                engine.syncWithLocalEdits(token, plan = {
-                    // Generation first, then the scope: every work mark at or below the generation is in the scope.
-                    val snapshot = localEditPendingStore.snapshot()
-                    val full = snapshot.fullPass || snapshot.fullPassDue(nowEpochMillis) || snapshot.workKeys.isEmpty()
-                    planned = PlannedLocalPass(snapshot, scoped = !full)
-                    V4LocalPlan(snapshot.generation, if (full) null else V4LocalScope(snapshot.workKeys))
-                })
+                syncLocalEdits(localEditPendingStore, nowEpochMillis, scheduleLocalEditFullPass) { plan ->
+                    engine.syncWithLocalEdits(token, plan)
+                }
             } else {
                 engine.syncOnce(token)
             }
@@ -289,19 +281,6 @@ class V4ProductionSyncCoordinator(
                     (policy.syncComics || policy.reconcileComicRepositories || policy.reconcileComicExtensions)
                 ) {
                     deferredExtensionPrefs.edit().putBoolean(DEFERRED_EXTENSION_SYNC_KEY, true).apply()
-                }
-                planned?.let { pass ->
-                    // Clears only marks the pass read. A mark recorded during the pass stays pending.
-                    localEditPendingStore.clearUpTo(pass.snapshot.generation)
-                    if (pass.scoped) {
-                        // Debounce: each scoped pass moves the persisted full-pass due time to 60 s after itself.
-                        // The WorkManager job is KEEP while a sync runs, so it may fire before that time; a sync with
-                        // a scheduled full pass and no new scoped marks then runs the full pass right away.
-                        localEditPendingStore.scheduleFullPassAt(nowEpochMillis + V4_LOCAL_EDIT_FULL_PASS_DELAY_MILLIS)
-                        scheduleLocalEditFullPass()
-                    } else {
-                        localEditPendingStore.clearFullPassDue(pass.snapshot.fullPassDueAt)
-                    }
                 }
                 if (hasLegacyPending) {
                     clearSupersededLegacyOutbox(session.profileId, policy)
@@ -463,6 +442,67 @@ class V4ProductionSyncCoordinator(
                     ),
                 )
             }
+        }
+    }
+}
+
+/** What one local-edit pass read: the pending snapshot it was planned from, and whether it was scoped. */
+private class PlannedLocalPass(val snapshot: V4LocalEditSnapshot, val scoped: Boolean)
+
+/** Passes one sync run may make while edits keep arriving, before it leaves the rest to the scheduled pass. */
+private const val MAX_LOCAL_EDIT_PASSES = 4
+
+/**
+ * Sends the edits [pending] names. Edits to known works go first, in a pass that reads only those works;
+ * one that needs the whole library, which takes seconds, follows in the same run and gives way to newer
+ * edits (see [V4SyncEngine.syncWithLocalEdits]).
+ */
+internal suspend fun syncLocalEdits(
+    pending: V4LocalEditPendingStore,
+    nowEpochMillis: Long,
+    scheduleFullPass: () -> Unit,
+    pass: suspend (plan: () -> V4LocalPlan) -> V4SyncRunResult,
+): V4SyncRunResult {
+    var uploaded = 0
+    var applied = 0
+    var passes = 0
+    while (true) {
+        var planned: PlannedLocalPass? = null
+        val result = pass {
+            // Generation first, then the scope: every work mark at or below the generation is in the scope.
+            val snapshot = pending.snapshot()
+            val scoped = snapshot.workKeys.isNotEmpty()
+            planned = PlannedLocalPass(snapshot, scoped)
+            V4LocalPlan(snapshot.generation, if (scoped) V4LocalScope(snapshot.workKeys) else null)
+        }
+        if (result !is V4SyncRunResult.Synced) return result
+        uploaded += result.uploadedCount
+        applied += result.appliedCount
+        val total = result.copy(uploadedCount = uploaded, appliedCount = applied)
+        // A first full merge plans nothing and leaves the marks to the next run.
+        val done = planned ?: return total
+        val snapshot = done.snapshot
+        // Clears only marks the pass read. A mark recorded during the pass stays pending.
+        if (!done.scoped) {
+            pending.clearUpTo(snapshot.generation)
+            pending.clearFullPassDue(snapshot.fullPassDueAt)
+            return total
+        }
+        if (!snapshot.fullPass) {
+            pending.clearUpTo(snapshot.generation)
+            // Debounce: each scoped pass moves the persisted full-pass due time to 60 s after itself. A time
+            // already past stays, so steady reading cannot put that pass off for good; the next sync without
+            // new scoped marks runs it.
+            if (!snapshot.fullPassDue(nowEpochMillis)) {
+                pending.scheduleFullPassAt(nowEpochMillis + V4_LOCAL_EDIT_FULL_PASS_DELAY_MILLIS)
+            }
+            scheduleFullPass()
+            return total
+        }
+        pending.clearWorkMarksUpTo(snapshot.generation)
+        if (++passes == MAX_LOCAL_EDIT_PASSES) {
+            scheduleFullPass()
+            return total
         }
     }
 }

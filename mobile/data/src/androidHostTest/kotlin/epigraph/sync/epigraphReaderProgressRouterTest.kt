@@ -510,7 +510,8 @@ class EpigraphReaderProgressRouterTest {
             AndroidDatabaseHandler(database, driver, Dispatchers.IO, Dispatchers.IO),
             onLocalMutationEnqueued = { wakes++ },
         )
-        val chapter = insertChapter(insertManga())
+        val mangaId = insertManga()
+        val chapter = insertChapter(mangaId)
         fun router(scopes: EpigraphSyncScopeProvider? = null) = EpigraphReaderProgressRouter(
             coordinator = waking,
             deviceId = DeviceId("phone"),
@@ -536,7 +537,7 @@ class EpigraphReaderProgressRouterTest {
         paired.setChapterStates(listOf(ChapterStateChange(chapter, read = true)))
         assertEquals(1, wakes, "an unchanged chapter must not wake sync")
 
-        paired.notifyUnboundLocalEdit()
+        paired.notifyUnboundLocalEdit(mangaId)
         assertEquals(2, wakes)
     }
 
@@ -549,7 +550,6 @@ class EpigraphReaderProgressRouterTest {
         )
         val manga = insertManga()
         val chapter = insertChapter(manga)
-        // A bound comic work: an unbound manga has unknown kind and correctly takes the full pass instead.
         val portableWork = PortableWorkRef.Comic(DecimalSourceId("1"), ProviderOwnedKey("/comic/1"))
         SqlDelightPortableBindingStore(database).upsertWork(
             PortableWorkBindingRecord(
@@ -619,22 +619,31 @@ class EpigraphReaderProgressRouterTest {
     }
 
     @Test
-    fun `an unbound chapter still wakes sync but keeps the full pass`() = runTest {
+    fun `an unbound chapter names its work as comic and novel instead of asking for the whole library`() = runTest {
         val hints = mutableListOf<Set<String>>()
-        val chapter = insertChapter(insertManga())
+        val manga = insertManga()
+        val chapter = insertChapter(manga)
+        val router = hintingRouter(hints)
 
-        hintingRouter(hints).setChapterStates(listOf(ChapterStateChange(chapter, read = true)))
+        router.setChapterStates(listOf(ChapterStateChange(chapter, read = true)))
+        router.notifyUnboundLocalEdit(manga)
 
-        assertEquals(listOf(emptySet<String>()), hints)
+        // Works that came through Sync V4 or a backup have no binding that says which of the two they are.
+        val named = setOf(
+            epigraph.sync.v4.V4PortableUrl.canonicalWorkKey("1", "/comic/1"),
+            epigraph.sync.v4.V4LocalEditKeys.novel(manga),
+        )
+        assertEquals(listOf(named, named), hints)
     }
 
     @Test
-    fun `a chapter of unknown kind in a batch keeps the whole batch on the full pass`() = runTest {
+    fun `a chapter of unknown kind in a batch is named with the others`() = runTest {
         val hints = mutableListOf<Set<String>>()
         val bound = insertManga(url = "/comic/1")
         bindComicWork(bound, "/comic/1")
         val boundChapter = insertChapter(bound)
-        val unknown = insertChapter(insertManga(url = "/comic/unknown"))
+        val unknownManga = insertManga(url = "/comic/unknown")
+        val unknown = insertChapter(unknownManga)
 
         hintingRouter(hints).setChapterStates(
             listOf(
@@ -643,7 +652,16 @@ class EpigraphReaderProgressRouterTest {
             ),
         )
 
-        assertEquals(listOf(emptySet<String>()), hints)
+        assertEquals(
+            listOf(
+                setOf(
+                    epigraph.sync.v4.V4PortableUrl.canonicalWorkKey("1", "/comic/1"),
+                    epigraph.sync.v4.V4PortableUrl.canonicalWorkKey("1", "/comic/unknown"),
+                    epigraph.sync.v4.V4LocalEditKeys.novel(unknownManga),
+                ),
+            ),
+            hints,
+        )
     }
 
     @Test

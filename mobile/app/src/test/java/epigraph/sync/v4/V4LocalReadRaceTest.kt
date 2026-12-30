@@ -2,6 +2,7 @@ package epigraph.sync.v4
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -87,6 +88,31 @@ class V4LocalReadRaceTest {
 
         assertEquals(4, rig.reads - readsBefore)
         assertTrue(uploaded.single().toString().contains("A2"), "uploaded: $uploaded")
+    }
+
+    @Test
+    fun `an edit made during a whole-library read stops that read`() = runTest {
+        val rig = BaselineRig()
+        rig.local["a"] = titled("A1")
+        rig.pass()
+
+        rig.local["a"] = titled("A2")
+        var firstRead = true
+        rig.beforeRead = {
+            if (firstRead) {
+                firstRead = false
+                rig.local["a"] = titled("A3")
+                rig.generation++
+                // The slow read never ends by itself.
+                awaitCancellation()
+            }
+        }
+        val readsBefore = rig.reads
+
+        val uploaded = rig.pass()
+
+        assertEquals(2, rig.reads - readsBefore)
+        assertTrue(uploaded.single().toString().contains("A3"), "uploaded: $uploaded")
     }
 
     private fun keysOf(items: List<JsonObject>): List<String> =

@@ -35,7 +35,7 @@ class CoreConnectivityWakeTrackerTest {
             EpigraphCoreSyncWorker.immediateWorkName(CoreBackgroundSyncReason.OUTBOX_PENDING),
             EpigraphCoreSyncWorker.immediateWorkName(CoreBackgroundSyncReason.CONNECTIVITY_RESTORED),
         )
-        assertEquals(750L, EpigraphCoreSyncWorker.immediateDelayMillis(CoreBackgroundSyncReason.OUTBOX_PENDING))
+        assertEquals(200L, EpigraphCoreSyncWorker.immediateDelayMillis(CoreBackgroundSyncReason.OUTBOX_PENDING))
         assertEquals(0L, EpigraphCoreSyncWorker.immediateDelayMillis(CoreBackgroundSyncReason.CONNECTIVITY_RESTORED))
     }
 

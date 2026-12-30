@@ -21,6 +21,8 @@ import epigraph.sync.portable.PortableChapterBindingRecord
 import epigraph.sync.portable.PortableWorkBindingRecord
 import epigraph.sync.v4.V4Hlc
 import epigraph.sync.v4.V4PortableUrl
+import epigraph.sync.v4.isNovelWork
+import epigraph.sync.v4.localEditKeys
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.decodeFromString
@@ -295,6 +297,7 @@ class EpigraphReaderProgressRouter(
                     chapterEntityId = chapterEntityId,
                 ),
                 envelopes = listOfNotNull(progressEnvelope, historyEnvelope, chapterStateEnvelope, bookmarkEnvelope),
+                localWorkKeys = localEditKeys(localMangaId),
             )
         }
     }
@@ -410,7 +413,7 @@ class EpigraphReaderProgressRouter(
                     chapterEntityId = chapterEntityId,
                 ),
                 envelopes = listOfNotNull(historyEnvelope, chapterStateEnvelope),
-                localWorkKeys = comicLocalEditKeys(localMangaId),
+                localWorkKeys = localEditKeys(localMangaId),
             )
         }
     }
@@ -429,9 +432,10 @@ class EpigraphReaderProgressRouter(
         return coordinator.mutateLocalBatch(createdAt) {
             val novelByManga = mutableMapOf<Long, Boolean?>()
             var changedWhilePaired = false
-            // Work keys of every changed comic chapter. One change without a scoped key (novel, unknown
-            // kind, LNReader) keeps the whole batch on the full pass, so nothing is left unscanned.
+            // The works of every changed chapter. One change without a key keeps the whole batch on the
+            // full pass, so nothing is left unscanned.
             val touchedWorkKeys = mutableSetOf<String>()
+            val editKeysByManga = mutableMapOf<Long, Set<String>>()
             var unscopedChange = false
             val envelopes = changes.flatMap { change ->
                 val before = chaptersQueries.getChaptersById(change.localChapterId).executeAsOneOrNull()
@@ -460,7 +464,7 @@ class EpigraphReaderProgressRouter(
                 if (read == null && bookmarked == null && lastPageRead == null) return@flatMap emptyList()
                 changedWhilePaired = true
                 val knownNovel = novelByManga.getOrPut(before.manga_id) { isNovelWork(before.manga_id) }
-                val keys = if (knownNovel == false) comicLocalEditKeys(before.manga_id) else emptySet()
+                val keys = editKeysByManga.getOrPut(before.manga_id) { localEditKeys(before.manga_id) }
                 if (keys.isEmpty()) unscopedChange = true else touchedWorkKeys += keys
                 val after = chaptersQueries.getChaptersById(change.localChapterId).executeAsOne()
                 if (read == false || (lastPageRead != null && lastPageRead < before.last_page_read)) {
@@ -497,7 +501,16 @@ class EpigraphReaderProgressRouter(
     }
 
     /** Reports a reader edit the caller saved locally because no chapter binding could carry it. */
-    fun notifyUnboundLocalEdit() = coordinator.notifyLocalEditWithoutCommand()
+    suspend fun notifyUnboundLocalEdit(localMangaId: Long) {
+        coordinator.mutateLocalBatch(clock()) {
+            LocalMutationResult(
+                value = Unit,
+                envelopes = emptyList(),
+                wakesSync = true,
+                localWorkKeys = localEditKeys(localMangaId),
+            )
+        }
+    }
 
     /**
      * Publishes the comic reading progress this phone holds but the paired Core does not, such as
@@ -877,32 +890,6 @@ class EpigraphReaderProgressRouter(
                 payloadJson = payload.toString(),
                 createdAtMs = createdAt,
             )
-        }
-    }
-
-    /**
-     * The sync work key of a comic edit, which the Sync V4 comic export keys the same way. Empty
-     * for a novel, an LNReader work (source 0), or a work whose kind is unknown: those take a full pass.
-     */
-    private fun Database.comicLocalEditKeys(localMangaId: Long): Set<String> {
-        if (isNovelWork(localMangaId) != false) return emptySet()
-        val manga = mangasQueries.findById(localMangaId).executeAsOneOrNull() ?: return emptySet()
-        if (manga.source == 0L) return emptySet()
-        return setOf(V4PortableUrl.canonicalWorkKey(manga.source.toString(), manga.url))
-    }
-
-    /** A bound V3 work decides the content type; otherwise the legacy identity does. Null stays local. */
-    private fun Database.isNovelWork(localMangaId: Long): Boolean? {
-        val reference = localMangaId.toString()
-        val bound = SqlDelightPortableBindingStore(this).workByLocalReference(reference)
-            ?.takeIf { it.resolution.state == PortableResolutionState.BOUND }
-            ?.ref
-        if (bound is PortableWorkRef.Novel) return true
-        if (bound is PortableWorkRef.Comic) return false
-        return when {
-            aethon_syncQueries.selectIdentityByLocalReference("NOVEL", reference).executeAsOneOrNull() != null -> true
-            aethon_syncQueries.selectIdentityByLocalReference("MANGA", reference).executeAsOneOrNull() != null -> false
-            else -> null
         }
     }
 

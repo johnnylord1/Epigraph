@@ -543,7 +543,7 @@ class EpigraphCoreSyncWorker(
          * progress that became publishable meanwhile, such as titles the first pass bound.
          */
         private const val MAX_BACKFILL_PASSES = 5
-        private const val OUTBOX_DEBOUNCE_MILLIS = 750L
+        private const val OUTBOX_DEBOUNCE_MILLIS = 200L
         private const val PERIODIC_RECONCILIATION_MILLIS = 15 * 60 * 1_000L
         private const val SCHEDULER_MIGRATION_PREFERENCES = "aethon_core_sync_scheduler"
         private const val SCHEDULER_V6_MIGRATION_COMPLETE = "v6_migration_complete"

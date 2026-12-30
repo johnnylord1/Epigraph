@@ -37,10 +37,61 @@ internal class V4NovelDomainBridge(
             buildNovelDrafts().map { V4DigestedItem(it.key, V4LocalDigest.of(it), deleted = it.deleted) }
         }
 
-    /** Pure read of the local novel library. Stamps no clocks and enqueues nothing. */
-    private fun Database.buildNovelDrafts(): List<V4ItemDraft> {
+    /** Reads only the novels in [scope], with the stored digests under them, as the comic bridge does. */
+    override suspend fun readLocalScoped(serverId: String, profileId: String, scope: V4LocalScope?): V4LocalRead {
+        if (scope == null) return readLocal(serverId, profileId)
+        if (scope.novelIds.isEmpty()) return super.readLocalScoped(serverId, profileId, scope)
+        val (workKeys, drafts) = handler.await(inTransaction = true) {
+            // A novel that left the library exports nothing, but its stored digests still have to be found.
+            val keys = localWorks(pluginLanguages(), favoritesOnly = false, scope.novelIds).map { it.key }
+            keys to buildNovelDrafts(scope.novelIds)
+        }
+        val digests = drafts.digested()
+        return V4LocalRead(
+            digests = digests,
+            commit = { clock ->
+                val stored = handler.await(inTransaction = true) { storedDigests(serverId, profileId, workKeys) }
+                V4ExportPass(drafts.stamp(clock), digests, stored)
+            },
+        )
+    }
+
+    /** Stored digests of every record the export writes under [workKeys]; folders are not one work's. */
+    private fun Database.storedDigests(
+        serverId: String,
+        profileId: String,
+        workKeys: List<String>,
+    ): Map<V4DigestKey, V4StoredDigest> {
+        val stored = HashMap<V4DigestKey, V4StoredDigest>()
+        for (workKey in workKeys) {
+            for (type in listOf(WORK, HISTORY)) {
+                v4_syncQueries.selectV4LocalDigestExact(serverId, profileId, DOMAIN, type, workKey).executeAsOneOrNull()
+                    ?.let { stored[V4DigestKey(DOMAIN, type, workKey)] = V4StoredDigest(it.digest, it.deleted != 0L) }
+            }
+            // '|' and '}' bracket every key that starts with "workKey|".
+            for (type in listOf(CHAPTER, ASSIGNMENT, TRACKING)) {
+                v4_syncQueries.selectV4LocalDigestsInKeyRange(
+                    serverId = serverId,
+                    profileId = profileId,
+                    domain = DOMAIN,
+                    entityType = type,
+                    fromKey = "$workKey|",
+                    toKey = "$workKey}",
+                ).executeAsList().forEach {
+                    stored[V4DigestKey(DOMAIN, type, it.entity_key)] = V4StoredDigest(it.digest, it.deleted != 0L)
+                }
+            }
+        }
+        return stored
+    }
+
+    /**
+     * Pure read of the local novel library, or of the novels in [onlyIds] without their folders' own
+     * records. Stamps no clocks and enqueues nothing.
+     */
+    private fun Database.buildNovelDrafts(onlyIds: Set<Long>? = null): List<V4ItemDraft> {
             val languages = pluginLanguages()
-            val works = localWorks(languages, favoritesOnly = true)
+            val works = localWorks(languages, favoritesOnly = true, onlyIds)
             val byId = works.associateBy { it.work._id }
             val folderRows = categoriesQueries.findAllBooks().executeAsList().filterNot { isReservedCategory(it.name) }
             val folderKeys = folderRows.associate { it._id to it.name.trim().lowercase() }
@@ -53,7 +104,7 @@ internal class V4NovelDomainBridge(
                 fun emit(type: String, key: String, payload: JsonObject) {
                     add(V4ItemDraft(domain = DOMAIN, entityType = type, entityKey = key, payload = payload))
                 }
-                for (folder in folderRows.filter { it._id in usedFolderIds }) {
+                for (folder in folderRows.filter { onlyIds == null && it._id in usedFolderIds }) {
                     emit(CATEGORY, folderKeys.getValue(folder._id), buildJsonObject {
                         put("name", folder.name)
                         put("order", folder.sort)
@@ -239,11 +290,20 @@ internal class V4NovelDomainBridge(
         }
     }
 
-    private fun Database.localWorks(languages: Map<String, String>, favoritesOnly: Boolean): List<NovelWork> {
+    private fun Database.localWorks(
+        languages: Map<String, String>,
+        favoritesOnly: Boolean,
+        onlyIds: Set<Long>? = null,
+    ): List<NovelWork> {
         val installed = languages.entries.associate { (plugin, lang) -> NovelSource.sourceIdFor(plugin, lang) to plugin }
         val bindings = aethon_syncQueries.selectBoundNovelWorkBindings().executeAsList()
             .distinctBy { it.local_reference }.associate { it.local_reference?.toLongOrNull() to it.plugin_id }
-        val rows = if (favoritesOnly) mangasQueries.findFavorites().executeAsList() else mangasQueries.findAll().executeAsList()
+        val rows = when {
+            onlyIds != null -> onlyIds.mapNotNull { mangasQueries.findById(it).executeAsOneOrNull() }
+                .filter { !favoritesOnly || it.favorite }
+            favoritesOnly -> mangasQueries.findFavorites().executeAsList()
+            else -> mangasQueries.findAll().executeAsList()
+        }
         return rows.mapNotNull { manga ->
             val plugin = bindings[manga._id] ?: installed[manga.source] ?: return@mapNotNull null
             NovelWork(manga, plugin, V4PortableUrl.canonicalWorkKey(plugin, manga.url))
