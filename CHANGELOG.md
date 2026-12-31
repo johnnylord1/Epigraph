@@ -4,6 +4,8 @@ All notable user-facing changes to Epigraph are documented here.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-31
+
 ### Changed
 
 - Redesigned the Desktop app as a quiet native window: new shell and title bar, Home, Library, Browse, Sources, work pages, readers, migration, first run, Settings and every dialog, with eight built-in themes plus saved ones. Sync has its own Settings page, where a Desktop can also join another computer and pause, resume or forget it.

@@ -1369,7 +1369,7 @@ dependencies = [
 
 [[package]]
 name = "epigraph"
-version = "1.0.7"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -1433,7 +1433,7 @@ dependencies = [
 
 [[package]]
 name = "epigraph-syncd"
-version = "1.0.7"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "embed-resource",
