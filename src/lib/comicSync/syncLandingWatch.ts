@@ -14,6 +14,11 @@ const SYNC_LANDING_SOON_MS = 1_000;
 /** Fewer chapters than this waiting is someone reading, not an arrival whose reads must be spaced. */
 const PROGRESS_BACKLOG_CHAPTERS = 50;
 
+/** A library that just began to arrive fills up on screen: it is checked and read this often at first. */
+const SYNC_ARRIVAL_START_WINDOW_MS = 20_000;
+const SYNC_ARRIVAL_START_RELOAD_MS = 500;
+const SYNC_ARRIVAL_START_CHECK_MS = 300;
+
 /** While changes keep landing, how often they are shown; each reload reads the whole library. */
 export const SYNC_LIVE_RELOAD_INTERVAL_MS = 20_000;
 
@@ -151,13 +156,23 @@ export function startSyncLandingWatch(handlers: SyncLandingHandlers): () => void
   let timer: ReturnType<typeof setTimeout> | null = null;
   let wakePending = false;
   let wokenAt = Number.NEGATIVE_INFINITY;
+  let arrivalStartedAt = Number.NEGATIVE_INFINITY;
   let wakeUnlisten: (() => void) | null = null;
   const hasEventWake = typeof handlers.subscribeWake === "function";
   const idleIntervalMs = handlers.idlePollIntervalMs ?? SYNC_LANDING_IDLE_FALLBACK_MS;
   const elapsed = (since: number | null, intervalMs: number, gapMs: number) =>
     since === null || Date.now() - since >= Math.max(intervalMs, gapMs);
 
+  const arrivalJustStarted = () => wasArriving && Date.now() - arrivalStartedAt < SYNC_ARRIVAL_START_WINDOW_MS;
+
   const nextDelayMs = () => {
+    // A failed read is tried again on time, not at the next check after it.
+    const untilRetry = retryAt - Date.now();
+    return untilRetry > 0 ? Math.min(checkDelayMs(), untilRetry) : checkDelayMs();
+  };
+
+  const checkDelayMs = () => {
+    if (arrivalJustStarted()) return SYNC_ARRIVAL_START_CHECK_MS;
     if (!hasEventWake) return SYNC_LANDING_INTERVAL_MS;
     const sinceWake = Date.now() - wokenAt;
     if (!wasArriving && sinceWake < SYNC_LANDING_SOON_WINDOW_MS) return SYNC_LANDING_SOON_MS;
@@ -179,12 +194,15 @@ export function startSyncLandingWatch(handlers: SyncLandingHandlers): () => void
       && progress.pendingCatalogProjections === 0 && !works.catalogChanged();
     const startedAt = Date.now();
     if (works.needsLibrary()) {
-      const intervalMs = progressOnly ? SYNC_PROGRESS_RELOAD_INTERVAL_MS : SYNC_LIVE_RELOAD_INTERVAL_MS;
+      const intervalMs = progressOnly
+        ? SYNC_PROGRESS_RELOAD_INTERVAL_MS
+        : arrivalJustStarted() ? SYNC_ARRIVAL_START_RELOAD_MS : SYNC_LIVE_RELOAD_INTERVAL_MS;
       if (!forced && !urgent && !elapsed(lastLibraryAt, intervalMs, libraryGapMs)) return;
       lastLibraryAt = startedAt;
       await handlers.readLibrary();
       if (stopped) return;
-      libraryGapMs = (Date.now() - startedAt) * SYNC_RELOAD_GAP_PER_RELOAD;
+      // The user is watching the first moments of an arrival: its reads wait no longer than they take.
+      libraryGapMs = (Date.now() - startedAt) * (arrivalJustStarted() ? 1 : SYNC_RELOAD_GAP_PER_RELOAD);
       works.libraryRead();
       return;
     }
@@ -227,6 +245,7 @@ export function startSyncLandingWatch(handlers: SyncLandingHandlers): () => void
       const arriving = handlers.arriving(progress);
       if (arriving && !wasArriving) {
         wasArriving = true;
+        arrivalStartedAt = Date.now();
         works.startCounting();
         handlers.onArriving(true);
       }

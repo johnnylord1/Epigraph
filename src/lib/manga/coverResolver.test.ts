@@ -36,4 +36,11 @@ describe("manga cover resolver", () => {
     const inline = "data:image/jpeg;base64,/9j/AAAA";
     expect(resolveMangaCoverUrl(inline, { context: "home", cacheGeneration: 7 })).toBe(inline);
   });
+
+  it("appends the cover version when Suwayomi fetched a newer thumbnail from the source", () => {
+    expect(resolveMangaCoverUrl({ thumbnailUrl: "/thumbs/series-c", thumbnailUrlLastFetched: "0" }, { context: "home" }))
+      .not.toContain("epigraph_cover_version");
+    expect(resolveMangaCoverUrl({ thumbnailUrl: "/thumbs/series-c", thumbnailUrlLastFetched: "1798000000" }, { context: "detail" }))
+      .toContain("epigraph_cover_version=1798000000");
+  });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Category, Manga } from "../types";
-import { completedCategoryCleanupPlan, loadCategoriesWithMembers, normalizeCategories, withCategoryMember } from "./categories";
+import { categoryWorkCount, completedCategoryCleanupPlan, loadCategoriesWithMembers, normalizeCategories, withCategoryMember } from "./categories";
 
 function category(id: number, name: string, memberIds?: number[]): Category {
   return {
@@ -11,6 +11,15 @@ function category(id: number, name: string, memberIds?: number[]): Category {
     ...(memberIds ? { mangas: { nodes: memberIds.map((mangaId) => ({ id: mangaId, inLibrary: true })) } } : {}),
   } as Category;
 }
+
+describe("categoryWorkCount", () => {
+  it("leaves out works that are on the shelf but no longer in the library", () => {
+    const shelf = category(3, "Dropped", [1, 2, 3]);
+    shelf.mangas!.nodes[1].inLibrary = false;
+    expect(categoryWorkCount(shelf)).toBe(2);
+    expect(categoryWorkCount(category(4, "Empty"))).toBe(0);
+  });
+});
 
 describe("completedCategoryCleanupPlan", () => {
   it("finds duplicate Completed folders before display normalization hides them", () => {

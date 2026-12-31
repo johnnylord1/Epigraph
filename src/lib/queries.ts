@@ -33,6 +33,7 @@ export const GET_LIBRARY_SEARCH_SNAPSHOT = `
         title
         author
         thumbnailUrl
+        thumbnailUrlLastFetched
         realUrl
         inLibrary
         downloadCount
@@ -70,6 +71,7 @@ export const GET_ALL_MANGA = `
         title
         author
         thumbnailUrl
+        thumbnailUrlLastFetched
         inLibrary
         downloadCount
         source {
@@ -90,6 +92,7 @@ export const GET_MANGA = `
       title
       description
       thumbnailUrl
+      thumbnailUrlLastFetched
       status
       author
       artist
@@ -103,6 +106,13 @@ export const GET_MANGA = `
         displayName
       }
     }
+  }
+`;
+
+/** What names a work on every device: its source and its address there. */
+export const GET_MANGA_ADDRESS = `
+  query GetMangaAddress($id: Int!) {
+    manga(id: $id) { sourceId url }
   }
 `;
 
@@ -575,6 +585,7 @@ export const FETCH_MANGA = `
         title
         description
         thumbnailUrl
+        thumbnailUrlLastFetched
         status
         author
         artist

@@ -69,24 +69,6 @@ pub enum SyncdReplicationStatus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum SyncdReplicationReplayMode {
-    ChangesBootstrap,
-    SseLive,
-    RecoveryReplay,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct SyncdReplicationScopeCheckpoint {
-    pub scope_id: String,
-    pub last_applied_server_version: i64,
-    pub min_replayable_seen: i64,
-    pub last_replay_mode: SyncdReplicationReplayMode,
-    pub last_applied_at_ms: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncdReplicationSnapshot {
     pub local_profile_id: String,
@@ -96,9 +78,6 @@ pub struct SyncdReplicationSnapshot {
     // Runtime-only acknowledgement; never recovered from persisted Live state.
     pub remote_bootstrap_generation: Option<u64>,
     pub last_error: Option<String>,
-    pub books_scope_checkpoint: Option<SyncdReplicationScopeCheckpoint>,
-    pub novels_scope_checkpoint: Option<SyncdReplicationScopeCheckpoint>,
-    pub comics_scope_checkpoint: Option<SyncdReplicationScopeCheckpoint>,
     pub paused: bool,
     pub last_applied_scopes: Vec<String>,
     pub last_applied_at_ms: Option<i64>,
@@ -179,10 +158,6 @@ struct PersistedReplicationProfileState {
     replication_status: SyncdReplicationStatus,
     last_connected_at_ms: Option<i64>,
     last_error: Option<String>,
-    books_scope_checkpoint: Option<SyncdReplicationScopeCheckpoint>,
-    novels_scope_checkpoint: Option<SyncdReplicationScopeCheckpoint>,
-    #[serde(default)]
-    comics_scope_checkpoint: Option<SyncdReplicationScopeCheckpoint>,
     #[serde(default)]
     pending_comic_reader_changes: Vec<ChangeEnvelope>,
     #[serde(default)]
@@ -264,9 +239,6 @@ impl PersistedReplicationProfileState {
                 self.active_session_key.as_deref(),
             ),
             last_error: self.last_error.clone(),
-            books_scope_checkpoint: self.books_scope_checkpoint.clone(),
-            novels_scope_checkpoint: self.novels_scope_checkpoint.clone(),
-            comics_scope_checkpoint: self.comics_scope_checkpoint.clone(),
             paused: self.paused,
             last_applied_scopes: self.last_applied_scopes.clone(),
             last_applied_at_ms: self.last_applied_at_ms,
@@ -281,9 +253,6 @@ impl Default for PersistedReplicationProfileState {
             replication_status: SyncdReplicationStatus::Idle,
             last_connected_at_ms: None,
             last_error: None,
-            books_scope_checkpoint: None,
-            novels_scope_checkpoint: None,
-            comics_scope_checkpoint: None,
             pending_comic_reader_changes: Vec::new(),
             pending_comic_reader_snapshot: None,
             novel_dependency_declarations: BTreeMap::new(),

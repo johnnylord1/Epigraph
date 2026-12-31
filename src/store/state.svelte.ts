@@ -45,6 +45,7 @@ import {
 } from "../lib/books/progress";
 import { comicSourceName } from "../lib/library/comicFilters";
 import { isCompletedCategory } from "../lib/library/categories";
+import { deriveMangaCountsFromChapters } from "../lib/library/chapterCounts";
 import type { TrackerCompletionTracker } from "../lib/library/completion";
 import type { LibraryPreferredGridColumns, LibraryViewMode } from "../lib/libraryDisplay";
 import type { MangaReaderPreference } from "../lib/reader/scanlator";
@@ -2007,6 +2008,7 @@ class Store {
   toasts:            Toast[]          = $state([]);
   libraryUpdateInFlight: boolean = $state(false);
   libraryCoverCacheGeneration: number = $state(0);
+  libraryCoverRetry: { version: number; mangaIds: number[] } = $state({ version: 0, mangaIds: [] });
   activeChapter:     Chapter | null   = $state(null);
   activeChapterList: Chapter[]        = $state([]);
   /** A comic, book or novel reader covers the whole window. */
@@ -2885,7 +2887,10 @@ class Store {
   clearProgressToast(id: string)               { this.toasts = this.toasts.filter(x => x.id !== id); }
   isProgressToastActive(id: string)            { return Boolean(this.toasts.find(x => x.id === id)?.progress?.active); }
   setLibraryUpdateInFlight(next: boolean)      { this.libraryUpdateInFlight = next; }
-  bumpLibraryCoverCacheGeneration()            { this.libraryCoverCacheGeneration += 1; }
+  requestLibraryCoverRetry(mangaIds: number[]) {
+    if (!mangaIds.length) return;
+    this.libraryCoverRetry = { version: this.libraryCoverRetry.version + 1, mangaIds: [...mangaIds] };
+  }
   setCategories(cats: Category[])              {
     if (!sameSnapshotData(this.categories, cats)) this.categories = cats;
     cache.set(CACHE_KEYS.CATEGORIES, cats, CACHE_GROUPS.LIBRARY);
@@ -2906,13 +2911,7 @@ class Store {
     const existing =
       this.libraryMangaSnapshot.find((entry) => entry.id === manga.id)
       ?? (this.activeManga?.id === manga.id ? this.activeManga : null);
-    const nextCounts = chaps
-      ? {
-          chapterCount: chaps.length,
-          unreadCount: chaps.reduce((count, chapter) => count + (chapter.isRead ? 0 : 1), 0),
-          downloadCount: chaps.reduce((count, chapter) => count + (chapter.isDownloaded ? 1 : 0), 0),
-        }
-      : {};
+    const nextCounts = chaps ? deriveMangaCountsFromChapters(chaps) : {};
     const nextManga: Manga = {
       ...(existing ?? {}),
       ...manga,
@@ -3552,7 +3551,7 @@ export function finishProgressToast(id: string, toast: FinishedToastInput) { ret
 export function clearProgressToast(id: string)                           { store.clearProgressToast(id); }
 export function isProgressToastActive(id: string)                        { return store.isProgressToastActive(id); }
 export function setLibraryUpdateInFlight(next: boolean) { store.setLibraryUpdateInFlight(next); }
-export function bumpLibraryCoverCacheGeneration() { store.bumpLibraryCoverCacheGeneration(); }
+export function requestLibraryCoverRetry(mangaIds: number[]) { store.requestLibraryCoverRetry(mangaIds); }
 export function setCategories(cats: Category[])                           { store.setCategories(cats); }
 export function setLibraryMangaSnapshot(next: Manga[])                    { store.setLibraryMangaSnapshot(next); }
 export function setSearchNovelLibrarySnapshot(

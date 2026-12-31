@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { fitVerticalMenu } from "../../lib/ui/fitVerticalMenu";
-  import { ArrowsClockwise, CaretDown, MagnifyingGlass, Check, DownloadSimple, FunnelSimple, GridFour, Warning, X } from "phosphor-svelte";
+  import { ArrowsClockwise, CaretDown, MagnifyingGlass, Check, DownloadSimple, FunnelSimple, GridFour, X } from "phosphor-svelte";
   import type { BooksTypeOptionVM, LibraryDisplaySettings, LibraryToolbarVM } from "../../lib/library/contracts";
   import { LOCAL_COMIC_SOURCE_ID, type ComicSourceOption } from "../../lib/library/comicFilters";
   import { _ } from "../../lib/i18n/runtime";
@@ -47,8 +47,6 @@
     onStopRefresh?: () => void;
     refreshPending?: boolean;
     refreshLabel?: string;
-    updateIssueCount?: number;
-    onReviewIssues?: () => void;
     refreshPhase?: "idle" | "checking" | "result";
     refreshOutcome?: boolean;
     onImport?: () => void;
@@ -89,8 +87,6 @@
     onStopRefresh,
     refreshPending = false,
     refreshLabel = "",
-    updateIssueCount = 0,
-    onReviewIssues,
     refreshPhase = "idle",
     refreshOutcome = false,
     onImport,
@@ -223,13 +219,6 @@
 
   {#if showActions}
     <div class="toolbar-cluster" bind:this={toolbarActions}>
-      {#if updateIssueCount > 0 && !refreshPending}
-        <button type="button" class="update-issues" onclick={onReviewIssues}>
-          <Warning size={15} weight="regular" aria-hidden="true" />
-          {$_("home_didNotUpdate", { values: { count: updateIssueCount } })}
-          <span>{$_("home_review")}</span>
-        </button>
-      {/if}
       {#if onRefresh}
         <button
           type="button"
@@ -374,7 +363,7 @@
   .tool-icon.is-active { color: var(--ep-accent); }
   .tool-icon :global(svg) { pointer-events: none; }
   .filter-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 2px; background: var(--ep-accent); box-shadow: 0 0 0 2px var(--ep-bg-base); }
-  .refresh-button, .add-files, .sort-label, .stop-refresh, .update-issues { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 30px; padding: 0 4px; color: var(--ep-ink-2); background: transparent; font-family: var(--ep-font-ui); font-size: 12.5px; font-weight: 500; line-height: 17px; white-space: nowrap; transition: color 120ms var(--ep-ease-out); }
+  .refresh-button, .add-files, .sort-label, .stop-refresh { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 30px; padding: 0 4px; color: var(--ep-ink-2); background: transparent; font-family: var(--ep-font-ui); font-size: 12.5px; font-weight: 500; line-height: 17px; white-space: nowrap; transition: color 120ms var(--ep-ease-out); }
   /* As the mockup's `.rbtn`: the label fills the 30px height, so the row's baseline (shared with
      the Books/Comics switch) is the label's, not the icon's. */
   .refresh-button { align-items: baseline; line-height: 30px; }
@@ -385,11 +374,8 @@
   .refresh-label--running b { color: var(--ep-ink-1); font-weight: 600; }
   .refresh-button--success, .refresh-label--success { color: var(--ep-ok); }
   .refresh-button :global(svg), .add-files :global(svg) { flex: none; }
-  .refresh-button, .add-files, .update-issues { margin-right: 14px; }
+  .refresh-button, .add-files { margin-right: 14px; }
   .add-files { margin: 0 10px 0 11px; }
-  .update-issues { color: var(--ep-danger); }
-  .update-issues span { color: var(--ep-ink-2); }
-  .update-issues:hover span { color: var(--ep-ink-1); }
   .refresh-button:has(+ .stop-refresh) { margin-right: 0; }
   .stop-refresh { width: 16px; padding: 0; margin: 0 14px 0 -2px; color: var(--ep-ink-3); }
   .stop-refresh:hover { color: var(--ep-ink-1); }
@@ -412,7 +398,7 @@
       margin: 0;
     }
   }
-  .tool-icon:focus-visible, .sort-label:focus-visible, .refresh-button:focus-visible, .add-files:focus-visible, .update-issues:focus-visible, .stop-refresh:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: var(--ep-radius-sm); }
+  .tool-icon:focus-visible, .sort-label:focus-visible, .refresh-button:focus-visible, .add-files:focus-visible, .stop-refresh:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: var(--ep-radius-sm); }
   .dropdown-panel { position: absolute; top: calc(100% + 10px); right: 0; z-index: var(--component-library-dropdown-z-index); max-width: calc(100vw - 32px); padding: 16px 18px 12px; }
   .sort-panel { width: min(240px, calc(100vw - 32px)); min-width: min(240px, calc(100vw - 32px)); }
   .filter-panel { width: min(288px, calc(100vw - 32px)); min-width: min(288px, calc(100vw - 32px)); }

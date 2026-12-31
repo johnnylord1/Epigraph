@@ -115,6 +115,21 @@ describe("the library update queue", () => {
     expect(store.libraryMangaSnapshot.find((entry) => entry.id === 1)?.chapterCount).toBe(2);
   });
 
+  it("says which works lack their source instead of showing its number", async () => {
+    store.libraryMangaSnapshot = [1, 2, 3].map((id) => ({ ...manga(id), sourceId: "2292947733994124621", source: null })) as never;
+    fetchChaptersMock.mockRejectedValue(new Error("Missing source 2292947733994124621"));
+
+    const { issues } = await runSharedLibraryUpdate({ reason: "manual-library-update" });
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      sourceId: "2292947733994124621",
+      sourceName: "Source not installed",
+      message: "The source of Title 1 and 2 more is not installed.",
+      affectedCount: 3,
+    });
+  });
+
   it("does not undo what sync did to the library during the update", async () => {
     store.libraryMangaSnapshot = [manga(1), manga(2), manga(3)] as never;
     recordChapters({ 1: [11], 2: [21], 3: [31] });

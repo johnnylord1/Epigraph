@@ -2469,6 +2469,11 @@
   --component-reader-core-pdf-placeholder-fg: color-mix(in srgb, var(--prose-text, var(--color-reader-prose-ink-source)) 44%, transparent);
 }
 
+/* Around the circle of a first-run theme change: the theme that is leaving (its own data-theme), a shade deeper. */
+.theme-reveal-surround {
+  --ep-fr-leaving: oklch(from var(--ep-bg-base) calc(l * var(--fr-leaving-depth, 0.7)) calc(c * var(--fr-leaving-chroma, 2)) h);
+}
+
 .first-run-shell .fr-toned-cover {
   --ep-fr-cover-tint: oklch(0.55 0.12 var(--cover-hue) / 0.3);
 }

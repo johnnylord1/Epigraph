@@ -549,7 +549,7 @@
               >
                 {#each preferenceGroups as group (group.source.id)}
                   <option value={group.source.id}>
-                    {group.source.displayName || group.source.name} ({group.source.language.toUpperCase()})
+                    {group.source.displayName || `${group.source.name} (${group.source.language.toUpperCase()})`}
                   </option>
                 {/each}
               </select>

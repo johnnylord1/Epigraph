@@ -6,7 +6,7 @@
   import { BookmarkSimple, Check, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, CaretDown, ArrowsClockwise, ArrowsLeftRight, FolderSimplePlus, Target, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak } from "phosphor-svelte";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import { _ } from "../../lib/i18n/runtime";
-  import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTERS_READ, UPDATE_CHAPTERS_PROGRESS, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_LIBRARY_CHAPTER_COUNTS, GET_CATEGORIES_WITH_MANGA_IDS, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
+  import { GET_MANGA, GET_MANGA_ADDRESS, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTERS_READ, UPDATE_CHAPTERS_PROGRESS, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_LIBRARY_CHAPTER_COUNTS, GET_CATEGORIES_WITH_MANGA_IDS, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
   import { fetchSourceMangaChapters } from "../../lib/manga/runtime";
   import { cache, CACHE_GROUPS, CACHE_KEYS, recordSourceAccess } from "../../lib/cache";
   import { getCategoryDisplayName, isCompletedCategory, normalizeCategories, withCategoryMember } from "../../lib/library/categories";
@@ -14,6 +14,7 @@
   import { buildReaderChapterList, effectiveScanlator, listScanlators, normalizeMangaReaderPreference, resolveReaderChapterTarget } from "../../lib/reader/scanlator";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { hasSettledSeriesDownload } from "../../lib/manga/downloadQueue";
+  import { reportDownloadQueue } from "../../lib/downloads/queueReports";
   import { nextChaptersInReadingOrder } from "../../lib/library/nextChapters";
   import { store, addToast, updateSettings, openReader, setActiveManga, setCategories, setSettingsOpen, openSearchBrowseFeatured, linkManga, unlinkManga, removeBookmark, checkAndMarkCompleted as storeCheckAndMarkCompleted, syncLibraryMangaFromDetail } from "../../store/state.svelte";
   import type { Manga, Chapter, Category, DownloadStatus, Tracker, TrackRecord } from "../../lib/types";
@@ -33,13 +34,14 @@
   import { isConfirmedAntibotChallengeMessage, sourceAccessErrorMessage } from "../../lib/sourceAccess";
   import { waitForSuwayomiGraphqlReady } from "../../lib/suwayomiReadiness";
   import { requestProgressMirror } from "../../lib/syncdProgressMirror";
-  import { listenSyncdComicLibraryChanged } from "../../lib/syncdDesktop";
+  import { listenSyncdComicLibraryChanged, syncdBringWorkFirst } from "../../lib/syncdDesktop";
   import { normalizeLocalProfileId } from "../../lib/localProfiles";
   import { afterChaptersRead } from "../../lib/reader/afterChaptersRead";
   import { comicSourceName, LOCAL_COMIC_SOURCE_ID } from "../../lib/library/comicFilters";
   import { chapterLabel, chapterLabelParts } from "../../lib/library/chapterLabel";
   import { latestHistoryEntry, resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
   import { prepareChapterSoon } from "../../lib/reader/chapterReadahead";
+  import { libraryLookupGate } from "../../lib/recommendations/libraryLookupGate.svelte";
 
   type MenuEntry = any;
 
@@ -279,7 +281,7 @@
   }
 
   function queuedLabel(count: number, fallback?: string) {
-    if (count === 1) return fallback ?? $_("preview_chapterCountOne");
+    if (count === 1) return chapterLabel(fallback) || $_("preview_chapterCountOne");
     return $_("detail.chapterCount", { count });
   }
 
@@ -303,7 +305,8 @@
 
   // A chapter of this series that stops downloading has finished or was dropped, so the list reloads to show
   // what is on disk; the enqueue only waits a few seconds, and a longer download would otherwise stay stale.
-  function applyDownloadQueue(queue: DownloadStatus["queue"]) {
+  function applyDownloadQueue(queue: DownloadStatus["queue"], askedAt: number) {
+    reportDownloadQueue(queue, askedAt);
     const settled = hasSettledSeriesDownload(downloadQueueItems, queue, currentChapterIds);
     downloadQueueItems = queue;
     if (settled && store.activeManga) void reloadChapters(store.activeManga.id).catch(() => {});
@@ -312,9 +315,10 @@
   async function refreshDownloadQueue(options: { reschedule?: boolean } = {}) {
     if (downloadStatusRefreshInFlight) return;
     downloadStatusRefreshInFlight = true;
+    const askedAt = Date.now();
     try {
       const status = await gql<{ downloadStatus: DownloadStatus }>(GET_DOWNLOAD_STATUS).catch(() => null);
-      if (status) applyDownloadQueue(status.downloadStatus.queue ?? []);
+      if (status) applyDownloadQueue(status.downloadStatus.queue ?? [], askedAt);
     } finally {
       downloadStatusRefreshInFlight = false;
       if (options.reschedule) scheduleDownloadQueueRefresh();
@@ -325,9 +329,10 @@
     const watched = new Set(chapterIds);
     for (let attempt = 0; attempt < DOWNLOAD_POLL_ATTEMPTS; attempt += 1) {
       await sleep(DOWNLOAD_POLL_MS);
+      const askedAt = Date.now();
       const status = await gql<{ downloadStatus: DownloadStatus }>(GET_DOWNLOAD_STATUS).catch(() => null);
       const queue = status?.downloadStatus.queue ?? [];
-      applyDownloadQueue(queue);
+      if (status) applyDownloadQueue(queue, askedAt);
       const watchedItems = queue.filter(item => watched.has(item.chapter.id));
       if (watchedItems.some(item => item.state === "ERROR")) return true;
       if (watchedItems.length === 0) return false;
@@ -344,7 +349,9 @@
       if (ids.length === 1) await gql(ENQUEUE_DOWNLOAD, { chapterId: ids[0] });
       else await gql(ENQUEUE_CHAPTERS_DOWNLOAD, { chapterIds: ids });
 
-      await gql(START_DOWNLOADER);
+      const askedAt = Date.now();
+      const started = await gql<{ startDownloader: { downloadStatus: DownloadStatus } }>(START_DOWNLOADER);
+      reportDownloadQueue(started.startDownloader.downloadStatus.queue, askedAt);
       void refreshDownloadQueue();
       scheduleDownloadQueueRefresh(800);
       addToast({ kind: "download", title: translate("ui_downloadStarted"), body: queuedLabel(ids.length, label) });
@@ -752,7 +759,8 @@
   async function reloadChapters(id: number) {
     const d = await gql<{ chapters: { nodes: Chapter[] } }>(GET_CHAPTERS, { mangaId: id });
     chapterStore.set(id, { data: d.chapters.nodes, fetchedAt: Date.now() });
-    applyChapters(d.chapters.nodes);
+    // The page may have moved to another work meanwhile.
+    if (store.activeManga?.id === id) applyChapters(d.chapters.nodes);
   }
 
   async function enqueue(ch: Chapter, e: MouseEvent) {
@@ -954,8 +962,29 @@
     if (store.activeManga && chapters.length > 0) void reloadChapters(store.activeManga.id).catch(() => {});
   }
 
+  // While a library arrives from a paired device its works come first, so a list still empty is not the last word.
+  const chaptersOnTheWay = $derived.by(() => loadingChapters || (libraryLookupGate.syncing && Boolean(manga?.inLibrary)));
+
+  // Its page is open, so its chapters are saved before those of the other works still arriving.
+  const workAwaitingChapters = $derived.by(() =>
+    chaptersOnTheWay && !loadingChapters && chapters.length === 0 ? manga?.id ?? null : null,
+  );
+  $effect(() => {
+    const id = workAwaitingChapters;
+    if (id !== null) untrack(() => void bringChaptersFirst(id).catch(() => {}));
+  });
+
+  async function bringChaptersFirst(id: number) {
+    const profileId = normalizeLocalProfileId(store.runtimeResolvedLocalProfileId);
+    if (!profileId) return;
+    const { manga: work } = await gql<{ manga: { sourceId: string; url: string } }>(GET_MANGA_ADDRESS, { id });
+    const landed = await syncdBringWorkFirst(profileId, work.sourceId, work.url);
+    if (landed && store.activeManga?.id === id) await reloadChapters(id);
+  }
+
   function reloadAfterSync() {
-    reloadChaptersOnFocus();
+    // A work opened before its chapters arrived has none on screen yet, and those are what just landed.
+    if (store.activeManga) void reloadChapters(store.activeManga.id).catch(() => {});
     if (manga) void reloadLibraryState(manga.id).catch(() => {});
   }
 
@@ -1152,7 +1181,7 @@
       ? continueChapter.type === "continue"
         ? $_("home_continueReading")
         : continueChapter.type === "reread" ? $_("detail.actions.readAgain") : $_("detail.actions.startReading")
-      : $_("detail.empty.noChapters")}
+      : $_(chaptersOnTheWay ? "ui_loadingChapters" : "detail.empty.noChapters")}
     onContinue={continueChapter ? () => openChapterReader(continueChapter.chapter) : undefined}
     metrics={peekNotInLibrary ? [] : [
       { label: $_("detail.stats.chapters"), value: metricValue(totalCount) },
@@ -1184,7 +1213,7 @@
             ? $_("detail.actions.continueChapter", { chapter: continueChapter.chapter.chapterNumber, page: (continueChapter.chapter.lastPageRead ?? 0) > 0 ? $_("detail.pageSuffix", { page: (continueChapter.chapter.lastPageRead ?? 0) + 1 }) : "" })
             : continueChapter.type === "reread" ? $_("detail.actions.readAgain") : $_("detail.actions.startReading")}
         {:else}
-          {$_("detail.empty.noChapters")}
+          {$_(chaptersOnTheWay ? "ui_loadingChapters" : "detail.empty.noChapters")}
         {/if}
       </button>
     {/snippet}
@@ -1371,7 +1400,7 @@
         <NocturneState layout="compact" tone="warning" icon="plug" eyebrow={$_("detail.stats.chapters")} title={$_("setup.serverOfflineTitle")} body={$_("detail.chapters.showingLastKnown")} actions={[{ label: $_("shell.detailState.retry"), kind: "secondary", onClick: () => { if (store.activeManga) loadChapters(store.activeManga.id); } }]} />
       {/if}
       <div class={viewMode === "grid" ? "ch-grid v3-ch-grid" : ["ch-list v3-ch-list", untitledList && "is-untitled"]}>
-        {#if loadingChapters && chapters.length === 0}
+        {#if chaptersOnTheWay && chapters.length === 0}
           {#if viewMode === "grid"}{#each Array(24) as _, i (i)}<div class="grid-cell-skeleton skeleton"></div>{/each}{:else}{#each Array(8) as _, i (i)}<div class="row-skeleton"><div class="skeleton sk-line" style="width:55%;height:12px"></div><div class="skeleton sk-line" style="width:25%;height:11px"></div></div>{/each}{/if}
         {:else if chaptersUnavailable && chapters.length === 0}
           <NocturneState layout="compact" tone="warning" icon="plug" eyebrow={$_("detail.stats.chapters")} title={$_("detail.empty.chaptersUnavailable")} body={$_("detail.errors.couldNotReachSuwayomi")} actions={[{ label: $_("shell.detailState.retry"), kind: "primary", onClick: () => { if (store.activeManga) loadChapters(store.activeManga.id); } }]} />

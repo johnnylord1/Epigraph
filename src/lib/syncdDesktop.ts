@@ -123,19 +123,6 @@ export type SyncdReplicationStatus =
   | "offline"
   | "needs_reauth";
 
-export type SyncdReplicationReplayMode =
-  | "changes_bootstrap"
-  | "sse_live"
-  | "recovery_replay";
-
-export interface SyncdReplicationScopeCheckpoint {
-  scopeId: string;
-  lastAppliedServerVersion: number;
-  minReplayableSeen: number;
-  lastReplayMode: SyncdReplicationReplayMode;
-  lastAppliedAtMs: number;
-}
-
 export interface SyncdReplicationSnapshot {
   localProfileId: string;
   activeSessionKey?: string | null;
@@ -144,9 +131,6 @@ export interface SyncdReplicationSnapshot {
   /** Current remote worker acknowledgement; absent for persisted/host-only state. */
   remoteBootstrapGeneration?: number | null;
   lastError?: string | null;
-  booksScopeCheckpoint?: SyncdReplicationScopeCheckpoint | null;
-  novelsScopeCheckpoint?: SyncdReplicationScopeCheckpoint | null;
-  comicsScopeCheckpoint?: SyncdReplicationScopeCheckpoint | null;
   paused: boolean;
   lastAppliedScopes: string[];
   lastAppliedAtMs?: number | null;
@@ -172,11 +156,6 @@ export interface SyncdSessionCatalog {
   activeSessionKey?: string | null;
   replication: SyncdReplicationSnapshot;
   sessions: PersistedSyncSessionView[];
-}
-
-export interface SyncdReplicationErrorPayload {
-  profileId: string;
-  error: string;
 }
 
 export interface SyncdRuntimeIdentity {
@@ -282,16 +261,6 @@ export interface SyncdSyncProgress {
   appliedProjections?: number;
   /** Which works changed in Suwayomi; absent from older Cores. */
   landed?: SyncdLandedWorks | null;
-  /** Works a paired device synced that this computer could not find; absent from older Cores. */
-  notFoundWorks?: SyncdNotFoundWork[];
-}
-
-/** A synced work this computer could not find in Suwayomi, with how many changes wait for it. */
-export interface SyncdNotFoundWork {
-  sourceId: string;
-  /** The work's key on its source: the only name the desktop has for a work it never saw. */
-  mangaKey: string;
-  changes: number;
 }
 
 /** What synced changes reached Suwayomi, after the cursor the caller asked from. */
@@ -311,6 +280,14 @@ export interface SyncdLandedWorks {
  */
 export function syncdGetSyncProgressIfRunning(landedSince?: number): Promise<SyncdSyncProgress | null> {
   return invoke("syncd_get_sync_progress_if_running", { landedSince });
+}
+
+/**
+ * Has Core save the chapters of a work just opened ahead of the rest of a library that is still
+ * arriving. True once they are in Suwayomi, false when there is nothing to wait for.
+ */
+export function syncdBringWorkFirst(localProfileId: string, sourceId: string, url: string): Promise<boolean> {
+  return invoke("syncd_bring_work_first", { localProfileId, sourceId, url });
 }
 
 export function syncdUpdatePairedDeviceGrantedScopes(
@@ -473,10 +450,4 @@ export async function listenSyncdComicLibraryChanged(
     unlisten();
     window.removeEventListener("epigraph-comic-library-reconciled", onReconciled);
   };
-}
-
-export function listenSyncdReplicationError(
-  handler: (payload: SyncdReplicationErrorPayload) => void,
-): Promise<UnlistenFn> {
-  return listen<SyncdReplicationErrorPayload>("syncd-replication-error", ({ payload }) => handler(payload));
 }

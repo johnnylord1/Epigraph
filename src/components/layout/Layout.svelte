@@ -249,7 +249,8 @@
   }
 
   function openShellAfterFirstRun() {
-    if (!prefersReducedMotion()) waitingPages = KEEP_ALIVE_PAGES;
+    // Only the arrival after a setup that was on screen brings the pages back in.
+    if (firstRunShown && !prefersReducedMotion()) waitingPages = KEEP_ALIVE_PAGES;
     firstRunPending = false;
     window.dispatchEvent(new Event(FIRST_RUN_COMPLETED_EVENT));
   }

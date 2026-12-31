@@ -5,12 +5,13 @@ import { fetchSourceMangaChapters } from "../manga/runtime";
 import type { LibraryUpdateMangaPatch } from "../suwayomiUpdaterSubscription";
 import type { RefreshNovelLibraryProgress } from "../novels/libraryRefresh";
 import { ensureServerAwakeFor, type ServerWakeReason } from "../serverLifecycle";
-import { finishProgressToast, isProgressToastActive, LIBRARY_UPDATE_TOAST_ID, setLibraryMangaSnapshot, showProgressToast, store } from "../../store/state.svelte";
+import { finishProgressToast, isProgressToastActive, LIBRARY_UPDATE_TOAST_ID, openActivityPanel, setLibraryMangaSnapshot, showProgressToast, store } from "../../store/state.svelte";
 import type { Category, Chapter, Manga } from "../types";
-import type { LibraryUpdateIssueErrorType, LibraryUpdateIssueKind } from "../../store/state.svelte";
+import type { LibraryUpdateIssueErrorType, LibraryUpdateIssueKind, ToastAction } from "../../store/state.svelte";
 import { classifySourceAccessError, isConfirmedAntibotChallengeMessage, sourceAccessErrorMessage, type SourceAccessClassification } from "../sourceAccess";
-import { comicSourceName } from "./comicFilters";
+import { comicSourceLabel } from "./comicFilters";
 import { mergeMangaCountsFromChapters } from "./chapterCounts";
+import { libraryUpdateFailureText } from "./updateIssuePresentation";
 import { hasUnrecordedChapters, loadComicsChapterSnapshot } from "./comicsChapterSnapshot";
 import { translate } from "../i18n/runtime";
 import { withSuwayomiOperationLease } from "../suwayomiUpdateLock.svelte";
@@ -27,9 +28,10 @@ export interface LibraryUpdateResultToast {
   kind: LibraryUpdateOutcome;
   /** The update's own title when left out. */
   title?: string;
-  body: string;
+  body?: string;
   progress?: LibraryUpdateProgressNumbers;
   duration?: number;
+  actions?: ToastAction[];
 }
 
 export interface SharedLibraryUpdateRunOptions {
@@ -207,10 +209,6 @@ function classifyUpdateError(error: unknown): LibraryUpdateIssueErrorType {
   return classifyMangaUpdateError(error).errorType;
 }
 
-function errorMessage(error: unknown) {
-  return sourceAccessErrorMessage(error);
-}
-
 function isSourceWideUpdateError(error: unknown) {
   return classifyMangaUpdateError(error).sourceWide;
 }
@@ -220,7 +218,7 @@ function sourceKeyForManga(manga: Manga) {
 }
 
 function sourceNameForManga(manga: Manga) {
-  return comicSourceName(manga.source) || sourceKeyForManga(manga);
+  return comicSourceLabel(manga);
 }
 
 function actionUrlForMangas(mangas: Manga[]) {
@@ -422,7 +420,8 @@ async function runComicsSourceQueueUpdate(
           }
         } catch (error) {
           consecutiveFailures += 1;
-          const message = errorMessage(error);
+          console.warn(`[library-update] ${group.sourceName}: ${manga.title}`, error);
+          const message = libraryUpdateFailureText(error);
           const classification = classifyMangaUpdateError(error);
           const sourceWideError = isSourceWideUpdateError(error);
           if (sourceWideError) {
@@ -438,7 +437,12 @@ async function runComicsSourceQueueUpdate(
               extensionName: group.sourceName,
               message: isChallenge
                 ? translate("libraryUpdate.challengeIssue", { count: affectedTitles, message })
-                : translate("libraryUpdate.unavailableIssue", { count: affectedTitles, message }),
+                : manga.source
+                  ? translate("libraryUpdate.unavailableIssue", { count: affectedTitles, message })
+                  : translate(affectedTitles === 1 ? "libraryUpdate.sourceNotInstalledOne" : "libraryUpdate.sourceNotInstalledMany", {
+                    title: manga.title,
+                    more: affectedTitles - 1,
+                  }),
               errorType: classification.errorType,
               actionUrl: actionUrlForMangas(group.mangas.slice(index)),
               retrySourceId: group.sourceId,
@@ -569,6 +573,23 @@ export function finishLibraryUpdateToast({ title, ...result }: LibraryUpdateResu
   finishProgressToast(LIBRARY_UPDATE_TOAST_ID, { ...result, title: title ?? translate("libraryUpdate.title") });
 }
 
+/**
+ * Ends the update with works that did not update: a failure in the title bar that stays docked until it is
+ * reviewed or closed. `body` is what the run did bring.
+ */
+export function finishLibraryUpdateWithIssues(
+  count: number,
+  result: { body?: string; progress?: LibraryUpdateProgressNumbers } = {},
+) {
+  finishLibraryUpdateToast({
+    ...result,
+    kind: "error",
+    title: translate("home_didNotUpdate", { count }),
+    duration: 0,
+    actions: [{ label: translate("home_review"), run: () => openActivityPanel(store.navPage) }],
+  });
+}
+
 /** Reports a novel library refresh on the library update's toast. */
 export function showNovelLibraryRefreshProgress({ checked, total, currentTitle, newChapters, failed }: RefreshNovelLibraryProgress) {
   if (total <= 0) return;
@@ -611,6 +632,7 @@ export function applyLibraryUpdateMangaPatches(patches: LibraryUpdateMangaPatch[
       unreadCount: patch.unreadCount ?? manga.unreadCount,
       downloadCount: patch.downloadCount ?? manga.downloadCount,
       chapterCount: patch.chapters?.totalCount ?? manga.chapterCount,
+      ...(patch.chapters?.totalCount != null ? { chapters: { totalCount: patch.chapters.totalCount } } : {}),
     };
   });
 

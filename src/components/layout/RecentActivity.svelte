@@ -12,7 +12,7 @@
   import { finishLibraryUpdateToast, retryComicsLibrarySourceUpdate } from "../../lib/library/updateRuntime";
   import { comicSourceName } from "../../lib/library/comicFilters";
   import { chapterLabel } from "../../lib/library/chapterLabel";
-  import { presentLibraryUpdateIssueMessage } from "../../lib/library/updateIssuePresentation";
+  import { libraryUpdateIssueSourceName, presentLibraryUpdateIssueMessage } from "../../lib/library/updateIssuePresentation";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { presentBook } from "../../lib/books/presentation";
   import type { BookEntry, BookProgress } from "../../lib/books/types";
@@ -295,8 +295,8 @@
       const key = `${issue.contentKind}:${issue.sourceId}:${issue.extensionName}`;
       const current = groups.get(key) ?? {
         id: key,
-        sourceName: issue.sourceName || translate("libraryUpdate.unknownSource"),
-        extensionName: issue.extensionName || issue.sourceName || translate("activity.unknownExtension"),
+        sourceName: libraryUpdateIssueSourceName(issue),
+        extensionName: issue.extensionName && issue.extensionName !== issue.sourceId ? issue.extensionName : libraryUpdateIssueSourceName(issue),
         count: 0,
         latestAt: 0,
         items: [] as LibraryUpdateIssue[],
@@ -431,7 +431,7 @@
       if (issue.contentKind === "manga") {
         await invoke("open_reader_webview", {
           url: toSuwayomiWebViewUrl(getServerUrl(), issue.actionUrl),
-          title: translate("activity.challengeWindowTitle", { source: issue.sourceName }),
+          title: translate("activity.challengeWindowTitle", { source: libraryUpdateIssueSourceName(issue) }),
         });
         return;
       }
@@ -511,7 +511,7 @@
       finishLibraryUpdateToast({
         kind: result.issues.length > 0 ? "info" : "success",
         title: result.issues.length > 0 ? translate("ui_sourceRetryFinishedWithIssues") : translate("ui_sourceRetryFinished"),
-        body: translate("activity.comicsRetryBody", { count: result.changedMangaIds.length, source: issue.sourceName }),
+        body: translate("activity.comicsRetryBody", { count: result.changedMangaIds.length, source: libraryUpdateIssueSourceName(issue) }),
       });
     } catch (error) {
       finishLibraryUpdateToast({

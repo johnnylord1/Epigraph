@@ -18,7 +18,6 @@
     type SyncdConnectState,
     type SyncdDesktopDiscoveryCandidate,
     type SyncdHostPairingState,
-    type SyncdReplicationScopeCheckpoint,
     type SyncdReplicationSnapshot,
     type SyncdSyncProgress,
   } from "../../lib/syncdDesktop";
@@ -95,19 +94,17 @@
 
   const targetName = $derived(target?.deviceName ?? target?.instanceName ?? connectState?.remoteDeviceName ?? hostPeer?.name ?? $_("firstRun.sync.otherComputer"));
   const peerIsPhone = $derived(hostPeer?.platform === "android");
-  const hostProgressKey = $derived(hostPeer && profileId
-    ? JSON.stringify([profileId, snapshot?.comicsScopeCheckpoint ?? null, snapshot?.booksScopeCheckpoint ?? null, snapshot?.novelsScopeCheckpoint ?? null])
-    : null);
+  const hostProfileId = $derived(hostPeer ? profileId : null);
   const pin = $derived(digits.join(""));
   /* Empty when the other computer predates per-claim codes; it then asks for approval without one. */
   const verification = $derived(formatVerificationCode(connectState?.verificationCode));
-  /* Live replication has replayed every scope, so one that never got a checkpoint had nothing to
-     bring. A computer that hosted the pairing reads its library back instead and has no checkpoints. */
+  /* Live replication has replayed every kind of work, so one the library does not hold had nothing
+     to bring. A phone paired with this computer sends its library afterwards; until it says that is
+     done, nothing here can be called ready. */
   type ScopeState = "ready" | "empty" | "syncing" | "importing" | "background" | "connecting";
-  function scopeState(checkpoint: SyncdReplicationScopeCheckpoint | null | undefined, held: number | undefined): ScopeState {
-    if (checkpoint || (libraryRead && held)) return "ready";
-    if (!libraryRead) return "syncing";
-    return hostPeer ? "ready" : "empty";
+  function scopeState(held: number | undefined): ScopeState {
+    if (!libraryRead || (!ready && !uploadsDone)) return "syncing";
+    return hostPeer || held ? "ready" : "empty";
   }
   /* Synced comics become Suwayomi works through Core's import; the step is ready once the library,
      its categories and assignments are applied. Chapter progress (tens of thousands of rows after
@@ -128,12 +125,10 @@
   );
   const applied = $derived(progressChecked && uploadsDone && pendingCatalog === 0 && !bringingComics);
   function comicsState(): ScopeState {
-    const base = scopeState(snapshot?.comicsScopeCheckpoint, comicsArrived ? 1 : holdings?.comics);
-    if (base === "syncing") return base;
+    if (!libraryRead) return "syncing";
     if (!ready && (pendingCatalog > 0 || bringingComics)) return "importing";
-    if (!ready && !uploadsDone) return "syncing";
     if (ready && finishing) return "background";
-    return base;
+    return scopeState(comicsArrived ? 1 : holdings?.comics);
   }
   /* Tracker logins sign in against each tracker, which can be slow or offline; the row shows they
      are still connecting while Core keeps retrying them in the background. */
@@ -144,8 +139,8 @@
   }
   const scopes = $derived([
     { id: "comics", icon: Books, label: $_("firstRun.sync.scopeComics"), state: comicsState() },
-    { id: "books", icon: Book, label: $_("firstRun.sync.scopeBooks"), state: scopeState(snapshot?.booksScopeCheckpoint, holdings?.books) },
-    { id: "novels", icon: BookOpenText, label: $_("firstRun.sync.scopeNovels"), state: scopeState(snapshot?.novelsScopeCheckpoint, holdings?.novels) },
+    { id: "books", icon: Book, label: $_("firstRun.sync.scopeBooks"), state: scopeState(holdings?.books) },
+    { id: "novels", icon: BookOpenText, label: $_("firstRun.sync.scopeNovels"), state: scopeState(holdings?.novels) },
     { id: "trackers", icon: Key, label: $_("firstRun.sync.scopeTrackers"), state: trackersState() },
   ]);
   const readinessKey = $derived(firstRunSyncReadinessKey(profileId, snapshot));
@@ -331,14 +326,15 @@
     return () => { current = false; };
   });
 
-  /* Paired with this computer: the library is read back now and again as each scope advances. */
+  /* Paired with this computer: the library is read back once here. What the other device sends
+     afterwards is announced by the sync itself and read by the app as it lands. */
   $effect(() => {
-    const key = hostProgressKey;
+    const target = hostProfileId;
     libraryRetry;
-    if (!key || !profileId) return;
+    if (!target) return;
     let current = true;
     libraryError = false;
-    void refreshFirstRunSyncLibrary(profileId, () => current).then((held) => {
+    void refreshFirstRunSyncLibrary(target, () => current).then((held) => {
       if (!current) return;
       holdings = held;
       libraryRead = true;

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { finishedDownloads } from "./lib/downloads/completions";
+  import { createDownloadWatcher } from "./lib/downloads/completions";
+  import { onDownloadQueueReport } from "./lib/downloads/queueReports";
   import { ANILIST_LOOKUP_TOAST_ID, NOVEL_LOOKUP_TOAST_ID } from "./lib/ui/navActivity.svelte";
   import { onMount, tick, untrack } from "svelte";
   import { playRouteArrival } from "./lib/motion/motion";
@@ -68,7 +69,7 @@
     setLibraryMangaSnapshot,
     setLibraryTrackingSummarySnapshot,
     setLibraryUpdateInFlight,
-    bumpLibraryCoverCacheGeneration,
+    requestLibraryCoverRetry,
     recordComicsUpdateNotifications,
     recordNovelUpdateNotifications,
     recordLibraryUpdateIssues,
@@ -88,7 +89,9 @@
   import type { AniListLibraryLookupProgress } from "./lib/recommendations/anilistLibraryLookup";
   import { cache, CACHE_GROUPS, CACHE_KEYS, DEFAULT_TTL_MS } from "./lib/cache";
   import { normalizeCategories } from "./lib/library/categories";
-  import { comicSourceName } from "./lib/library/comicFilters";
+  import { comicSourceLabel } from "./lib/library/comicFilters";
+  import { affectedWorkCount, libraryUpdateFailureText } from "./lib/library/updateIssuePresentation";
+  import { chapterLabel } from "./lib/library/chapterLabel";
   import { createShareImportCompletion } from "./lib/library/shareImportCompletion";
   import type { PersistedLibrarySnapshot } from "./lib/library/snapshot";
   import { hasLibrarySnapshot } from "./lib/library/snapshotPresence";
@@ -729,7 +732,6 @@
     }
   });
 
-  let prevQueue: DownloadQueueItem[] = [];
   let discordRpcStarted = false;
   let discordDownloadsActive = false;
   let lastDiscordPrivacySignature = "";
@@ -740,7 +742,6 @@
   let lastInteractionAt = Date.now();
   let unlistenDownload: (() => void) | undefined;
   let unlistenSyncdReplicationState: (() => void) | undefined;
-  let unlistenSyncdReplicationError: (() => void) | undefined;
   let syncdListenersAttached = false;
   let syncdListenersPromise: Promise<void> | null = null;
   const syncdAppliedMarks = new Map<string, number>();
@@ -1291,6 +1292,20 @@
     return true;
   }
 
+  async function retryFailedLibraryCovers() {
+    const scope = {
+      profileId: store.runtimeResolvedLocalProfileId,
+      serverUrl: store.runtimeServerUrl,
+      coverCacheGeneration: store.libraryCoverCacheGeneration,
+    };
+    const { forgetLibraryCoverProblems, getLibraryCoverProblem } = await import("./lib/library/coverCache");
+    // Works whose source is not installed have nowhere to come from until the extension is installed.
+    const retriable = store.libraryMangaSnapshot.filter((manga) => manga.source && getLibraryCoverProblem(scope, manga));
+    if (!retriable.length) return;
+    forgetLibraryCoverProblems(scope, retriable);
+    requestLibraryCoverRetry(retriable.map((manga) => manga.id));
+  }
+
   async function runAutomaticLibraryUpdate(reason: "startup" | "focus" | "interval" | "manual", sourceIds?: string[]) {
     if (automaticLibraryUpdateInFlight) return automaticLibraryUpdateInFlight;
     const updateRuntime = await loadLibraryUpdateRuntime();
@@ -1317,7 +1332,7 @@
       updateSettings({ lastLibraryUpdateAt: updatedAt });
       cache.clearGroup(CACHE_GROUPS.LIBRARY);
       await preloadLibrarySnapshot(true);
-      bumpLibraryCoverCacheGeneration();
+      await retryFailedLibraryCovers();
       if (updateRun.cancelled) {
         updateRuntime.finishLibraryUpdateToast({
           kind: "info",
@@ -1361,7 +1376,7 @@
       );
       const comicsReconcileIssues = comicsReconcile.failedIds.map((mangaId) => {
         const manga = store.libraryMangaSnapshot.find((entry) => entry.id === mangaId) ?? beforeUpdate.find((entry) => entry.id === mangaId);
-        const sourceName = comicSourceName(manga?.source) || manga?.sourceId || translate("libraryUpdate.unknownSource");
+        const sourceName = comicSourceLabel(manga);
         return {
           runId: `comics-reconcile:${updatedAt}`,
           contentKind: "manga" as const,
@@ -1382,7 +1397,7 @@
         sourceId: failure.sourceId,
         sourceName: failure.sourceName,
         extensionName: failure.sourceName,
-        message: failure.error,
+        message: libraryUpdateFailureText(failure.error),
         errorType: failure.error.match(/timeout|timed out|abort/i) ? "timeout" as const
           : failure.error.match(/429|rate.?limit/i) ? "rate-limit" as const
             : failure.error.match(/missing source|source id/i) ? "missing-source" as const
@@ -1393,7 +1408,7 @@
         ...comicsReconcileIssues,
         ...novelIssues,
       ], updatedAt);
-      const comicsIssueCount = updateRun.issues.length + comicsReconcileIssues.length;
+      const comicsIssueCount = affectedWorkCount([...updateRun.issues, ...comicsReconcileIssues]);
       const totalNewChapters = entries.reduce((sum, entry) => sum + entry.chapterDelta, 0)
         + novelNotifications.reduce((sum, entry) => sum + entry.chapterDelta, 0);
       const totalUpdatedTitles = entries.length + novelNotifications.length;
@@ -1403,7 +1418,7 @@
           kind: updateIssues.length > 0 ? "info" : "success",
           title: updateIssues.length > 0 ? $_("feedback.librarySyncIssues") : $_("ui_newChaptersFound"),
           body: updateIssues.length > 0
-            ? $_("feedback.libraryIssuesBody", { issues: updateIssues.length, sources: new Set(updateIssues.map((issue) => issue.sourceId)).size })
+            ? $_("feedback.libraryIssuesBody", { issues: affectedWorkCount(updateIssues), sources: new Set(updateIssues.map((issue) => issue.sourceId)).size })
             : $_("feedback.newChaptersBody", { chapters: totalNewChapters, titles: totalUpdatedTitles }),
           createdAt: updatedAt,
         } : null);
@@ -1415,12 +1430,13 @@
       } else if (totalUpdatedTitles > 0) {
         const title = $_("ui_newChaptersFound");
         const body = $_("feedback.newChaptersBody", { chapters: totalNewChapters, titles: totalUpdatedTitles });
-        updateRuntime.finishLibraryUpdateToast({ kind: "success", title, body, progress });
+        if (updateIssues.length > 0) updateRuntime.finishLibraryUpdateWithIssues(affectedWorkCount(updateIssues), { body, progress });
+        else updateRuntime.finishLibraryUpdateToast({ kind: "success", title, body, progress });
         void notifyInBackground("library", title, body);
       } else if (updateIssues.length > 0) {
         const title = $_("feedback.libraryUpdatedIssues");
-        const body = $_("feedback.libraryUpdatedIssuesBody", { count: updateIssues.length });
-        updateRuntime.finishLibraryUpdateToast({ kind: "info", title, body, progress });
+        const body = $_("feedback.libraryUpdatedIssuesBody", { count: affectedWorkCount(updateIssues) });
+        updateRuntime.finishLibraryUpdateWithIssues(affectedWorkCount(updateIssues), { progress });
         void notifyInBackground("library", title, body);
       } else {
         updateRuntime.finishLibraryUpdateToast({
@@ -1508,7 +1524,7 @@
           sourceId: failure.sourceId,
           sourceName: failure.sourceName,
           extensionName: failure.sourceName,
-          message: failure.error,
+          message: libraryUpdateFailureText(failure.error),
           errorType: failure.errorType ?? "source-error" as const,
           actionUrl: failure.actionUrl,
           retrySourceId: failure.retrySourceId,
@@ -2097,13 +2113,20 @@
     }
   }
 
-  async function announceCompletions(prev: DownloadQueueItem[], next: DownloadQueueItem[]) {
-    for (const item of await finishedDownloads(prev, next, gql)) {
-      const manga = item.chapter.manga;
-      addToast({ kind: "success", title: $_("feedback.chapterDownloaded"),
-        body: manga ? `${manga.title} — ${item.chapter.name}` : item.chapter.name,
-        duration: 4000 });
+  const watchDownloads = createDownloadWatcher(gql, announceDownloads);
+
+  function announceDownloads(finished: DownloadQueueItem[]) {
+    if (finished.length > 1) {
+      const titles = new Set(finished.map((item) => item.chapter.manga?.title));
+      const count = $_("detail.chapterCount", { count: finished.length });
+      const title = titles.size === 1 ? [...titles][0] : null;
+      addToast({ kind: "success", title: $_("settings.storage.downloadedChapters"), body: title ? `${title} — ${count}` : count, duration: 4000 });
+      return;
     }
+    const { manga, name } = finished[0].chapter;
+    addToast({ kind: "success", title: $_("feedback.chapterDownloaded"),
+      body: manga ? `${manga.title} — ${chapterLabel(name)}` : chapterLabel(name),
+      duration: 4000 });
   }
 
   function mergePausedDownloads(next: ActiveDownload[]): ActiveDownload[] {
@@ -2139,9 +2162,8 @@
     setActiveDownloads(next);
   }
 
-  function applyQueue(next: DownloadQueueItem[]) {
-      void announceCompletions(prevQueue, next);
-      prevQueue = next;
+  function applyQueue(next: DownloadQueueItem[], askedAt: number) {
+      if (!watchDownloads(next, askedAt)) return;
       commitActiveDownloads(mergePausedDownloads(next.map(item => ({
         chapterId: item.chapter.id, mangaId: item.chapter.mangaId, progress: item.progress, state: item.state,
       }))));
@@ -2222,14 +2244,21 @@
     applyZoom();
   });
 
+  $effect(() => onDownloadQueueReport(applyQueue));
+
+  // Only poll when downloads are actually queued/running (not paused or errored entries).
+  // Derived, so that progress alone does not restart the poll below.
+  const activeDownloadCount = $derived(store.activeDownloads.filter(
+    (item) => item.state === "QUEUED" || item.state === "DOWNLOADING" || !item.state,
+  ).length);
+
   $effect(() => {
     if (!shellReady) return;
-    const poll = () => gql<{ downloadStatus: DownloadStatus }>(GET_DOWNLOAD_STATUS)
-      .then(d => applyQueue(d.downloadStatus.queue)).catch(console.error);
-    // Only poll when downloads are actually queued/running (not paused or errored entries).
-    const activeDownloadCount = store.activeDownloads.filter(
-      (item) => item.state === "QUEUED" || item.state === "DOWNLOADING" || !item.state,
-    ).length;
+    const poll = () => {
+      const askedAt = Date.now();
+      return gql<{ downloadStatus: DownloadStatus }>(GET_DOWNLOAD_STATUS)
+        .then(d => applyQueue(d.downloadStatus.queue, askedAt)).catch(console.error);
+    };
     const readingActive = store.openDetachedReaderCount > 0 || Boolean(store.activeChapter);
     const intervalMs = downloadStatusPollIntervalMs({
       onDownloadsPage: store.navPage === "downloads",
@@ -3456,7 +3485,6 @@
       if (libraryUpdateInterval) clearInterval(libraryUpdateInterval);
       unlistenDownload?.();
       unlistenSyncdReplicationState?.();
-      unlistenSyncdReplicationError?.();
       window.removeEventListener("keydown", handleAuditShortcut, true);
       uninstallAuditBridge();
       delete (globalThis as typeof globalThis & { __EPIGRAPH_DIAGNOSTICS__?: unknown }).__EPIGRAPH_DIAGNOSTICS__;
@@ -3565,7 +3593,6 @@
       if (!syncdListenersAttached && !syncdListenersPromise) {
         syncdListenersPromise = (async () => {
           const {
-            listenSyncdReplicationError,
             listenSyncdReplicationState,
             syncdGetReplicationState,
           } = await import("./lib/syncdDesktop");
@@ -3577,16 +3604,6 @@
           });
           if (replicationStateUnlisten) {
             unlistenSyncdReplicationState = replicationStateUnlisten;
-          }
-
-          const replicationErrorUnlisten = await listenSyncdReplicationError((payload) => {
-            console.warn("syncd replication runtime warning:", payload);
-          }).catch((error) => {
-            console.warn("syncd replication error listener failed during startup:", error);
-            return () => {};
-          });
-          if (replicationErrorUnlisten) {
-            unlistenSyncdReplicationError = replicationErrorUnlisten;
           }
 
           syncdListenersAttached = true;
@@ -3607,9 +3624,7 @@
       }
     } else {
       unlistenSyncdReplicationState?.();
-      unlistenSyncdReplicationError?.();
       unlistenSyncdReplicationState = undefined;
-      unlistenSyncdReplicationError = undefined;
       syncdListenersAttached = false;
     }
   });

@@ -73,15 +73,6 @@ describe("First Run production library refresh", () => {
     manga.mockResolvedValue({ mangas: { nodes: [{ id: 1 }, { id: 2 }] } });
     await expect(refreshFirstRunSyncLibrary("main", () => true)).resolves.toEqual({ comics: 2, books: 1, novels: 0 });
   });
-  it("does not require an unavailable Manga runtime when the remote bootstrap has no Manga scope", async () => {
-    manga.mockRejectedValueOnce(Error("unavailable"));
-    await refreshFirstRunSyncLibrary("main", () => true, { requiresMangaRefresh: false });
-    expect(manga).not.toHaveBeenCalled();
-    expect(wake).not.toHaveBeenCalled();
-    expect(books).toHaveBeenCalledWith({ profileId: "main" }, { strict: true });
-    expect(novels).toHaveBeenCalledWith({ profileId: "main" }, { strict: true });
-    expect(publish).toHaveBeenCalledTimes(3);
-  });
   it.each([books, novels, manga])("does not publish success after a failed required domain read %#", async read => {
     read.mockRejectedValueOnce(Error("unavailable"));
     await expect(refreshFirstRunSyncLibrary("main", () => true)).rejects.toThrow("unavailable");

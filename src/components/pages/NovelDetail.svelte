@@ -53,6 +53,7 @@
   import { refreshNovelDetailFromSource } from "../../lib/novels/libraryRefresh";
   import { isConfirmedAntibotChallengeMessage, sourceAccessErrorMessage } from "../../lib/sourceAccess";
   import { NOVEL_READER_CHANGES_SAVED_EVENT } from "../../lib/novels/readerData";
+  import { chapterHeadingParts } from "../../lib/reader/readerLabels";
   import { nextChaptersInReadingOrder } from "../../lib/library/nextChapters";
   import {
     createBooksCategory,
@@ -426,15 +427,12 @@
     return number !== null && shouldShowChapterNumber(chapter) ? chapterNumberLabel(number) : chapterTitle(chapter);
   }
 
-  // The number has its own column, so "Chapter 12 · The Reeds" reads "The Reeds".
+  // The number has its own column, so "Chapter 12 · The Reeds" and "12: The Reeds" read "The Reeds".
   function chapterSecondaryLabel(chapter: { title: string; order: number; chapterNumber?: number | null }): string {
     const number = chapterNumberFor(chapter);
     if (number === null || !shouldShowChapterNumber(chapter)) return "";
-    const raw = chapterTitle(chapter).trim();
-    const escaped = String(number).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (new RegExp('^(?:chapter|ch\\.?|cap[ií]tulo)\\s*' + escaped + '$', 'i').test(raw)) return "";
-    const stripped = raw.replace(new RegExp(`^(?:chapter|ch\\.?)\\s*${escaped}\\s*[:·\\-–—]\\s*`, "i"), "").trim();
-    return stripped || raw;
+    const { title } = chapterHeadingParts(chapterTitle(chapter), number, chapterNumberLabel);
+    return title === chapterNumberLabel(number) ? "" : title;
   }
 
   function closeFolderPicker() {

@@ -1,6 +1,6 @@
 import type { DownloadQueueItem } from "../types";
 
-function isActiveDownload(item: DownloadQueueItem) {
+export function isActiveDownload(item: DownloadQueueItem) {
   return item.state === "QUEUED" || item.state === "DOWNLOADING";
 }
 

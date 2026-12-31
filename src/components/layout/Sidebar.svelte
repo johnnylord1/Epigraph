@@ -14,7 +14,8 @@
     Warning,
   } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
-  import { normalizeCategories } from "../../lib/library/categories";
+  import { categoryWorkCount, normalizeCategories } from "../../lib/library/categories";
+  import { affectedWorkCount } from "../../lib/library/updateIssuePresentation";
   import { buildVisibleBooksCategories, countBooksByCategory } from "../../lib/library/domainCategories";
   import {
     closeLibraryRecent,
@@ -98,7 +99,7 @@
   const libraryUpdateIssues = $derived(
     (store.libraryUpdateIssues ?? []).filter((entry) => store.matchesRuntimeProfile(entry)),
   );
-  const libraryUpdateIssueCount = $derived(libraryUpdateIssues.length);
+  const libraryUpdateIssueCount = $derived(affectedWorkCount(libraryUpdateIssues));
   // Works with new chapters, not notices: two checks that found chapters for one work count it once. Comics that
   // got chapters since the last read count too, so the number is the works Updates lists.
   const libraryUnreadUpdateCount = $derived.by(() => {
@@ -138,7 +139,7 @@
     return categories.map((cat) => ({
       key: `comic:${cat.id}`,
       name: cat.name,
-      count: cat.mangas?.nodes?.length ?? 0,
+      count: categoryWorkCount(cat),
       active: store.libraryFilter === String(cat.id),
       open: () => openShelf(cat.id),
     }));

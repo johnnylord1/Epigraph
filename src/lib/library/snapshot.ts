@@ -84,8 +84,11 @@ function normalizeManga(value: unknown): Manga | null {
 
   return {
     id,
+    // The only trace of the source once it is not installed: `source` is null then.
+    sourceId: normalizeString(record.sourceId),
     title,
     thumbnailUrl: normalizeString(record.thumbnailUrl) ?? "",
+    thumbnailUrlLastFetched: normalizeTimeString(record.thumbnailUrlLastFetched),
     inLibrary: record.inLibrary !== false,
     downloadCount: normalizeNumber(record.downloadCount) ?? undefined,
     unreadCount: normalizeNumber(record.unreadCount) ?? undefined,

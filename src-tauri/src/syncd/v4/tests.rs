@@ -886,6 +886,135 @@ async fn final_non_comic_chunk_releases_the_accumulated_comic_restore() {
 }
 
 #[tokio::test]
+async fn a_first_upload_is_restored_part_by_part_while_it_arrives() {
+    let (_temp, state, app, token, _) = build_v4_test_env().await;
+    let work = super::hlc::canonical_work_key("100", "https://s/alpha");
+    let chapter = super::hlc::canonical_chapter_key(&work, "https://s/alpha/1");
+    let item = |kind: &str, key: &str, payload: Value| {
+        json!({"domain":"comics","entityType":kind,"entityKey":key,
+               "hlc":{"tsMs":1,"deviceId":"phone"},"payload":payload})
+    };
+    let send = |items: Value| {
+        v4_request(&app, Method::POST, "/v4/sync/bulk", &token, Some(json!({"finalBatch":false,"items":items})))
+    };
+    let mut shelf = super::suwayomi::EarlyShelf::default();
+    let plan = super::suwayomi::plan_early_shelf(&state.pool, "profile-alpha", &mut shelf).await.unwrap();
+    assert!(plan.is_none(), "nothing was uploaded yet");
+    let (status, _, _) = send(json!([
+        item("comic.work", &work, json!({"sourceId":"100","url":"https://s/alpha","title":"Alpha"})),
+        item("comic.category", "reading", json!({"name":"Reading","order":1})),
+        item("comic.category_assignment", &format!("{work}|reading"), json!({"workKey":work,"categoryKey":"reading"})),
+    ]))
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let plan = super::suwayomi::plan_early_shelf(&state.pool, "profile-alpha", &mut shelf)
+        .await
+        .unwrap()
+        .expect("the works are here");
+    assert_eq!(plan.works.len(), 1);
+    assert_eq!(plan.works[0].title, "Alpha");
+    assert_eq!(plan.works[0].category_orders, [0]);
+    assert!(plan.works[0].chapters.is_empty());
+
+    // The next part brings a chapter, and the work again with a new title.
+    let mut renamed = item("comic.work", &work, json!({"sourceId":"100","url":"https://s/alpha","title":"Alpha II"}));
+    renamed["hlc"]["tsMs"] = json!(2);
+    let (status, _, _) = send(json!([
+        renamed,
+        item("comic.chapter", &chapter, json!({"workKey":work,"url":"https://s/alpha/1","name":"1"})),
+    ]))
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let plan = super::suwayomi::plan_early_shelf(&state.pool, "profile-alpha", &mut shelf)
+        .await
+        .unwrap()
+        .expect("still the first upload");
+    assert_eq!(plan.works.len(), 1);
+    assert_eq!(plan.works[0].title, "Alpha II");
+    assert_eq!(plan.works[0].category_orders, [0], "what an earlier part brought still counts");
+    assert_eq!(plan.works[0].chapters.len(), 1);
+
+    sqlx::query("UPDATE v4_comics_projection SET applied_seq = target_seq WHERE profile_id = 'profile-alpha'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let plan = super::suwayomi::plan_early_shelf(&state.pool, "profile-alpha", &mut shelf).await.unwrap();
+    assert!(plan.is_none(), "the library already reached Suwayomi");
+}
+
+#[tokio::test]
+async fn an_opened_work_stops_waiting_when_another_opens_or_the_library_is_complete() {
+    use super::suwayomi::bring_work_first;
+    let (_temp, state, app, token, _) = build_v4_test_env().await;
+    let profile = "profile-alpha";
+    let work = |url: &str| ("100".to_owned(), url.to_owned());
+    let patience = std::time::Duration::from_secs(20);
+    let wait = |url: &str| bring_work_first(&state.pool, profile, work(url), patience);
+    assert!(!wait("/a").await.unwrap(), "nothing is arriving");
+
+    let (status, _, _) = v4_request(&app, Method::POST, "/v4/sync/bulk", &token, Some(json!({"finalBatch":false,"items":[
+        {"domain":"comics","entityType":"comic.work","entityKey":super::hlc::canonical_work_key("100", "/a"),
+         "hlc":{"tsMs":1,"deviceId":"phone"},"payload":{"sourceId":"100","url":"/a","title":"A"}}]})))
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let brief = std::time::Duration::from_millis(50);
+    assert!(!bring_work_first(&state.pool, profile, work("/a"), brief).await.unwrap(), "it never came");
+
+    let with_chapters = super::suwayomi::landed_for_tests("100", "/b");
+    let (first, second, _) = tokio::join!(wait("/a"), wait("/b"), async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        super::suwayomi::note_landed_for_tests(profile, &with_chapters);
+    });
+    assert!(!first.unwrap(), "another page was opened since");
+    assert!(second.unwrap(), "its chapters are in place");
+}
+
+#[tokio::test]
+async fn a_first_upload_read_during_a_restore_ends_up_complete() {
+    use super::suwayomi::{load_first_upload, read_during, wake_early_shelf, ArrivedComics};
+    let (_temp, state, app, token, _) = build_v4_test_env().await;
+    let send = |ts: i64, titles: &[(&str, &str)], last: bool| {
+        let items = titles
+            .iter()
+            .map(|(url, title)| {
+                json!({"domain":"comics","entityType":"comic.work",
+                       "entityKey":super::hlc::canonical_work_key("100", url),
+                       "hlc":{"tsMs":ts,"deviceId":"phone"},
+                       "payload":{"sourceId":"100","url":url,"title":title}})
+            })
+            .collect::<Vec<_>>();
+        let (app, token) = (app.clone(), token.clone());
+        async move {
+            let body = json!({"finalBatch":last,"items":items});
+            let (status, _, reply) = v4_request(&app, Method::POST, "/v4/sync/bulk", &token, Some(body)).await;
+            assert_eq!(status, StatusCode::OK);
+            reply["serverSeq"].as_i64().unwrap()
+        }
+    };
+    let titles = |records: &[super::db::V4WireRecord]| {
+        records.iter().map(|record| record.payload["title"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    let mut arrived = ArrivedComics::default();
+    let restore = async {
+        send(1, &[("/a", "A"), ("/b", "B")], false).await;
+        wake_early_shelf("profile-alpha");
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        // Written again while the restore still runs: only the new version may be left.
+        send(2, &[("/a", "A2"), ("/c", "C")], false).await;
+        wake_early_shelf("profile-alpha");
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    };
+    read_during(restore, &state.pool, "profile-alpha", &mut arrived).await;
+    let target = send(3, &[("/d", "D")], true).await;
+
+    let records = load_first_upload(&state.pool, "profile-alpha", arrived, target).await.unwrap();
+    assert_eq!(titles(&records), ["B", "A2", "C", "D"]);
+    let whole = load_first_upload(&state.pool, "profile-alpha", ArrivedComics::default(), target).await.unwrap();
+    assert_eq!(titles(&whole), titles(&records));
+}
+
+#[tokio::test]
 async fn an_interleaved_comic_write_does_not_get_lost_after_a_partial_bulk_projection() {
     let (_temp, state, app, token, _) = build_v4_test_env().await;
     let send = |method, uri, body| v4_request(&app, method, uri, &token, body);

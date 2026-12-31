@@ -1,35 +1,45 @@
-import { describe, expect, test } from "vitest";
-import { notFoundWorkTitle, notFoundWorkViews } from "./syncdNotFoundWorks";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
-describe("works this computer could not find", () => {
-  test("are titled from the last segment of the source's key", () => {
-    expect(notFoundWorkTitle("/series/return-of-the-apocalypse-class-death-knight")).toBe("Return of the apocalypse class death knight");
-    expect(notFoundWorkTitle("/manga/what-happens-inside-the-dungeon/")).toBe("What happens inside the dungeon");
-    expect(notFoundWorkTitle("/manga/some_title?id=3")).toBe("Some title");
+const { gql, store } = vi.hoisted(() => ({
+  gql: vi.fn(),
+  store: { libraryMangaSnapshot: [] as unknown[] },
+}));
+vi.mock("./client", () => ({ gql }));
+vi.mock("../store/state.svelte", () => ({ store }));
+
+import { loadNotFoundWorks } from "./syncdNotFoundWorks";
+
+const asura = "6247824327199706550";
+const missing = "7537715367149829912";
+
+describe("works waiting for a source", () => {
+  beforeEach(() => {
+    gql.mockReset().mockResolvedValue({ sources: { nodes: [{ id: asura }] } });
+    store.libraryMangaSnapshot = [];
   });
 
-  test("drop the id segments sources add to keep keys unique", () => {
-    expect(notFoundWorkTitle("/e13w8-shadow-slave")).toBe("Shadow slave");
-    expect(notFoundWorkTitle("/series/solo-leveling-a1b2c3d4")).toBe("Solo leveling");
-    expect(notFoundWorkTitle("/title/12345")).toBe("12345");
-  });
-
-  test("keep the raw key when it has no readable segment", () => {
-    expect(notFoundWorkTitle("/")).toBe("/");
-    expect(notFoundWorkTitle("x9")).toBe("X9");
-  });
-
-  test("name the installed source, or none when this computer lacks it", () => {
-    const views = notFoundWorkViews(
-      [
-        { sourceId: "6247824327199706550", mangaKey: "/series/a-title", changes: 3 },
-        { sourceId: "7537715367149829912", mangaKey: "/e13w8-shadow-slave", changes: 1 },
-      ],
-      new Map([["6247824327199706550", "Asura Scans (EN)"]]),
-    );
-    expect(views).toEqual([
-      { key: "6247824327199706550:/series/a-title", title: "A title", sourceName: "Asura Scans (EN)", changes: 3 },
-      { key: "7537715367149829912:/e13w8-shadow-slave", title: "Shadow slave", sourceName: null, changes: 1 },
+  test("are the library works whose source is not installed, by title", async () => {
+    store.libraryMangaSnapshot = [
+      { id: 1, title: "Installed", sourceId: asura, source: { id: asura } },
+      { id: 2, title: "Shadow Slave", sourceId: missing, source: null },
+      { id: 3, title: "A Lantern", source: { id: missing } },
+      { id: 4, title: "From this computer", sourceId: "0", source: null },
+    ];
+    await expect(loadNotFoundWorks()).resolves.toEqual([
+      { key: "3", title: "A Lantern" },
+      { key: "2", title: "Shadow Slave" },
     ]);
+  });
+
+  test("leave with the installation of their source", async () => {
+    store.libraryMangaSnapshot = [{ id: 2, title: "Shadow Slave", sourceId: missing, source: null }];
+    gql.mockResolvedValue({ sources: { nodes: [{ id: asura }, { id: missing }] } });
+    await expect(loadNotFoundWorks()).resolves.toEqual([]);
+  });
+
+  test("are not guessed when Suwayomi does not say what is installed", async () => {
+    store.libraryMangaSnapshot = [{ id: 2, title: "Shadow Slave", sourceId: missing, source: null }];
+    gql.mockRejectedValue(Error("unavailable"));
+    await expect(loadNotFoundWorks()).rejects.toThrow("unavailable");
   });
 });

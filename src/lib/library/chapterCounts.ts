@@ -19,6 +19,8 @@ export interface MangaChapterCounts {
   chapterCount: number;
   unreadCount: number;
   downloadCount: number;
+  /** The total the server answers with. Pages read it before chapterCount, so the two change together. */
+  chapters: { totalCount: number };
 }
 
 export function deriveMangaCountsFromChapters(chapters: Chapter[]): MangaChapterCounts {
@@ -26,6 +28,7 @@ export function deriveMangaCountsFromChapters(chapters: Chapter[]): MangaChapter
     chapterCount: chapters.length,
     unreadCount: chapters.filter((chapter) => !chapter.isRead).length,
     downloadCount: chapters.filter((chapter) => chapter.isDownloaded).length,
+    chapters: { totalCount: chapters.length },
   };
 }
 

@@ -371,14 +371,14 @@
       animation: ep-n-ping 560ms cubic-bezier(0.2, 0.7, 0.3, 1);
     }
 
-    /* an error waits for the user, breathing softly */
+    /* an error breathes a few times, then waits still: breathing on kept the whole window repainting */
     .ep-nchip.is-error .ep-nc::before {
       content: "";
       position: absolute;
       inset: 0;
       border-radius: 50%;
       pointer-events: none;
-      animation: ep-n-breathe 2800ms ease-in-out infinite;
+      animation: ep-n-breathe 2800ms ease-in-out 4;
     }
 
     .ep-nfly {

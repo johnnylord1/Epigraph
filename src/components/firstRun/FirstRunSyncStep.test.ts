@@ -266,8 +266,9 @@ describe("FirstRunSyncStep", () => {
       await waitFor(() => expect(screen.getByText("Syncing with Galaxy S23")).toBeTruthy());
       expect(screen.queryByText("Galaxy S23")).toBeNull();
       await vi.advanceTimersByTimeAsync(2000);
-      expect(document.querySelector('[data-scope="comics"]')?.getAttribute("data-state")).toBe("syncing");
-      expect(document.querySelector('[data-scope="trackers"]')?.getAttribute("data-state")).toBe("syncing");
+      for (const scope of ["comics", "books", "novels", "trackers"]) {
+        expect(document.querySelector(`[data-scope="${scope}"]`)?.getAttribute("data-state")).toBe("syncing");
+      }
       expect(continueReady()).toBe(false);
 
       sync.progress.mockResolvedValue({ pendingProjections: 0, pendingTrackerLogins: 0, pendingDetails: 0, pendingUploads: 37 });

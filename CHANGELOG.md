@@ -19,6 +19,9 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
+- Sync details lists again the works that came from another device but whose source is not installed on this computer, with their real titles. The list was always empty. Long lists start with five works.
+- During the first run, books and novels stay on "Syncing" until the phone has finished sending, like comics and trackers. They were marked as synced right after pairing.
+- A library arriving from a phone for the first time starts to show almost at once, in its shelves. Its chapters are saved while the phone is still sending, the works read last first, instead of the Library staying empty until every chapter was saved. A work opened before its chapters arrive shows them as loading and lists them once they are saved; it used to say it had none until it was opened again. Those chapters are saved ahead of the rest of the library.
 - Every list that opens from a field (language, repository type, replacement source, extension settings, reader fonts and more) now looks like the rest of Epigraph, in dark and light themes, instead of the white Windows list. The search palette and other long lists lost the Windows scrollbar with arrows too.
 - Lists in Settings are as wide as their longest option; short fields such as a time limit broke "60 s" or "Every 12 hours" into two lines. One near the bottom of the window opens upwards, and a long one, such as the source language, scrolls instead of running off the page.
 - Restoring a backup shows that it is working from the start: a spinner while the file is read, then each source by name with the real percentage. The bar moves while a step has no percentage yet, instead of standing at 0%.
@@ -26,9 +29,26 @@ All notable user-facing changes to Epigraph are documented here.
 - Opening a backup while Epigraph's server is still starting, as on a slow or busy computer, waits for it. If the server stays silent, Retry reads the same file without choosing it again; before, it failed and blamed your connection.
 - Opening Epigraph again in the middle of the first run no longer shows an empty black window while its server starts. The launch screen stays until there is something to show, and its bar moves.
 - While the sources are still being prepared in the first run, the page says so, and you can already paste a repository link. In a small window, the list of extensions no longer runs under the buttons at the bottom.
-- Covers that are still loading breathe softly, and one that cannot be loaded no longer shows the broken-image icon. The large cover on Home no longer stays on the previous work for a moment.
+- Covers in a freshly restored library arrive much sooner, and are kept on disk across restarts and library updates: only a cover that actually changed on the source is downloaded again, updating it on Home, the work page and the Library without blanking the card while the new one arrives. The ones on screen come first, and the first ones are fetched while you are still on Home. A cover whose site is gone could hold up the others for a minute; now it shows as missing within 15 seconds, opens on its icon the next time instead of waiting again, and is still looked for in the background each time Epigraph opens.
+- Works that a library update could not reach are reported in the title bar with Review, instead of beside the Library's and Home's own buttons.
+- The notice after a library update, the sidebar and Activity count the works that did not update; a source with 40 works used to count as one. Activity also says why in plain words of your language instead of the server's technical message.
+- Shelf counts in the sidebar leave out works that are no longer in the library. After a restore they could show several times too many, or stay empty until a shelf was opened.
+- The Library's large cover opens on the work you read last right after a restore, or after reading on another device, even when you have not opened Home. It used to offer the first work of the list as if it had never been read.
+- Opening a work that got new chapters updates its total everywhere at once; Home and the Library could show fewer chapters read than there were.
+- A novel's page no longer writes the chapter number twice when its source puts it in the title, as in "Chapter 1 · 1: Quicksave".
+- The notices of a download that started or finished name the chapter in your language, as the rest of Epigraph does.
+- A download started on a work's page or in the Library says when it finishes; before, that only worked after opening Downloads. Several chapters get one notice at the end instead of one each.
+- A paired device with a long name no longer runs over its own status on the Sync page.
+- Comics open again after the computer lost power or crashed while Epigraph was open. The server's settings file could come back damaged, and from then on no comic opened; now it is put back from the last automatic copy, with your repositories.
+- An error left in the title bar pulses for a few seconds and then rests; before, it pulsed until you opened it and kept the processor busy.
+- Starting a download on a work's page no longer pushes what is under the buttons down.
+- The first run waits for Continue when a repository or extension of the backup could not be installed. The reason used to vanish after a second.
+- When a library update cannot reach works whose source is not installed, Activity says so and names a work, instead of showing the source's number. The Library's source filter does the same.
+- The settings of an extension with several sources no longer show each source's language twice.
+- Covers that are still loading breathe slowly and softly, and one that cannot be loaded no longer shows the broken-image icon. The large cover on Home no longer stays on the previous work for a moment.
 - Opening an online book from Browse or search shows that it is opening, and says which source did not answer when it fails.
 - On Home and in the Library, the title beside the large cover starts level with the top of the cover instead of sitting at its foot.
+- Clicking quickly through the themes in the first run animates every one: each opens over the last instead of cutting it short and swapping at once. The page around the circle takes a deeper shade of the theme you are leaving, so the change also shows between Nocturne and Dark.
 - Double-clicking the title bar maximizes the window again; it used to go back to its size at once. A press on the bar also asks Windows to move the window only once.
 - The Library now keeps its top breathing room above the scroll edge when you scroll down, so covers are no longer clipped right against the Comics / Books header.
 - Interactive controls across the Desktop app (cards, buttons, tabs, menus, switches, sliders and selectors) now show the pointer cursor on hover, while disabled items keep the default cursor.

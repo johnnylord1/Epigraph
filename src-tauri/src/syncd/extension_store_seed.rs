@@ -95,7 +95,7 @@ pub fn ensure_extension_stores(root_dir: &Path, desired: &[String]) -> anyhow::R
         }
         format!("{trimmed}{CONF_KEY} = [\n{serialized_list}\n]\n")
     };
-    std::fs::write(&conf_path, patched)?;
+    crate::suwayomi_conf::write(&conf_path, patched.as_bytes())?;
     Ok(current)
 }
 

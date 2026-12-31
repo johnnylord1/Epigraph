@@ -1,5 +1,6 @@
 <script lang="ts">
   import { BookOpen } from "phosphor-svelte";
+  import { SERVER_READY_EVENT } from "../../lib/serverLifecycle";
 
   interface Props {
     src?: string | null;
@@ -10,10 +11,40 @@
 
   let { src = "", alt = "", size = "md", className = "" }: Props = $props();
   let failed = $state(false);
+  let askedAgain = "";
 
   $effect(() => {
     void src;
     failed = false;
+    askedAgain = "";
+  });
+
+  // The server refuses a good cover while something else asks for the same one, or may still be
+  // starting up when the page opens, so a missing cover tries again shortly after and once more when
+  // the server comes online.
+  $effect(() => {
+    const asked = src;
+    if (!failed || !asked) return;
+    let active = true;
+    let again: HTMLImageElement | null = null;
+    const retry = () => {
+      if (!active) return;
+      again = new Image();
+      again.onload = () => { if (active) failed = false; };
+      again.src = asked;
+    };
+    const timer = askedAgain === asked ? null : setTimeout(() => {
+      askedAgain = asked;
+      retry();
+    }, 1000);
+    const onServerReady = () => retry();
+    window.addEventListener(SERVER_READY_EVENT, onServerReady);
+    return () => {
+      active = false;
+      if (timer !== null) clearTimeout(timer);
+      window.removeEventListener(SERVER_READY_EVENT, onServerReady);
+      if (again) again.onload = null;
+    };
   });
 </script>
 

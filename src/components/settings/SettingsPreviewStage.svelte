@@ -18,6 +18,7 @@
   import type { SyncdPairedDeviceView } from "../../lib/syncdDesktop";
   import { resolvePerformanceSettings } from "../../lib/runtimeSettings";
   import { store } from "../../store/state.svelte";
+  import { categoryWorkCount } from "../../lib/library/categories";
   import { countBooksByCategory, sortBooksCategories } from "../../lib/library/domainCategories";
   import Cover from "../ui/Cover.svelte";
   import { setupCovers } from "../firstRun/setupCovers";
@@ -211,7 +212,7 @@
     const ownBooks = sortBooksCategories(store.settings.booksCategories).filter((category) => !hiddenBooks.includes(category.id));
     const counts = !own.length && ownBooks.length ? countBooksByCategory(store.settings.booksCategoryAssignments) : null;
     const shelves = own.length
-      ? own.slice(0, 8).map((category) => ({ id: String(category.id), name: category.name, count: category.mangas?.nodes?.length ?? 0 }))
+      ? own.slice(0, 8).map((category) => ({ id: String(category.id), name: category.name, count: categoryWorkCount(category) }))
       : ownBooks.length
       ? ownBooks.slice(0, 8).map((category) => ({ id: `b${category.id}`, name: category.name, count: counts?.get(category.id) ?? 0 }))
       : [];

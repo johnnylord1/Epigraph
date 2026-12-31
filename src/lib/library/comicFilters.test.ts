@@ -16,6 +16,12 @@ describe("comic library filters", () => {
     ]);
   });
 
+  it("does not name a source whose extension is not installed by its number", () => {
+    expect(comicSourceOptions([{ sourceId: "9", source: null }], "Local")).toEqual([
+      { id: "9", name: translate("libraryUpdate.sourceNotInstalled"), count: 1 },
+    ]);
+  });
+
   it("names the local source in the app's language and other sources as they name themselves", () => {
     expect(comicSourceName({ id: "0", displayName: "Local source" })).toBe(translate("ui_localSource"));
     expect(comicSourceName({ id: "7", name: "mangadex", displayName: "MangaDex (EN)" })).toBe("MangaDex (EN)");

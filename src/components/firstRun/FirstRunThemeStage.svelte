@@ -132,7 +132,6 @@
 
   function chooseTheme(theme: string, event: MouseEvent, fromSystem = false) {
     if (pickedTheme === theme && systemThemeActive === fromSystem) return;
-    finishThemeReveal();
     holdOffscreenPreviews();
     const choice = { theme, fromSystem };
     arriving = choice;
@@ -140,7 +139,7 @@
     revealThemeChange(() => {
       updateSettings({ theme, themeFollowsSystem: fromSystem });
       if (arriving === choice) arriving = undefined;
-    }, page && (event.clientX || event.clientY) ? { theme, page, origin: { x: event.clientX, y: event.clientY } } : undefined);
+    }, page && (event.clientX || event.clientY) ? { theme, page, origin: { x: event.clientX, y: event.clientY }, choices: ".theme-option" } : undefined);
   }
 
   function currentThemeDescription(): string {

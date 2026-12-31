@@ -98,6 +98,8 @@ export interface LibraryCardVM {
   title: string;
   subtitle?: string;
   coverSrc: string | null;
+  /** The cover was asked for and has not come yet: the frame waits instead of saying there is none. */
+  coverPending?: boolean;
   coverFit: "cover" | "contain";
   badges: LibraryCardBadgeVM[];
   sourceMetricBanner?: LibrarySourceMetricBannerVM | null;

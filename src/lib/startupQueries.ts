@@ -20,6 +20,7 @@ const LIBRARY_DETAIL_FIELDS = `
   title
   author
   thumbnailUrl
+  thumbnailUrlLastFetched
   url
   realUrl
   initialized

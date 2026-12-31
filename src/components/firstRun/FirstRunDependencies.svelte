@@ -280,18 +280,19 @@
     }
   }
 
-  /** Installs every listed dependency. Failures are shown on their rows and never stop the restore. */
-  export async function installAll() {
+  /** Installs every listed dependency. Failures are shown on their rows and never stop the restore; answers how many. */
+  export async function installAll(): Promise<number> {
     await prepare();
     report();
     for (const [key, session] of mangaSessions) {
-      if (detached) return;
+      if (detached) return 0;
       await installManga(session, key);
     }
     for (const { session, plan } of novelSessions.values()) {
-      if (detached) return;
+      if (detached) return 0;
       await installNovels(session, plan);
     }
+    return [...repositories, ...extensions, ...plugins].filter(item => item.state === "failed").length;
   }
 
   function choose(key: string, sourceId: string, value: string) {
@@ -401,7 +402,7 @@
   .dep-copy strong, .dep-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dep-copy strong { color: var(--ep-ink-1); font-size: 13px; font-weight: 500; }
   .dep-copy small { color: var(--ep-ink-3); font-size: 12px; }
-  .dep-copy .dep-reason { color: var(--ep-warn); }
+  .dep-copy .dep-reason { color: var(--ep-warn); white-space: normal; }
   .dep-item :global(.dep-state) { flex: none; }
   .dep-item :global(.dep-state--done) { color: var(--ep-ok); }
   .dep-item :global(.dep-state--failed) { color: var(--ep-danger); }

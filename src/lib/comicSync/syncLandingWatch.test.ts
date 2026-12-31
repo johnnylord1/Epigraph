@@ -557,7 +557,7 @@ describe("startSyncLandingWatch", () => {
     stop();
   });
 
-  it("keeps fast 5s checks while changes are arriving even when subscribeWake is active", async () => {
+  it("keeps checking while changes are arriving even when subscribeWake is active", async () => {
     const progress = readings(
       reading(10, [], { pendingProjections: 0 }),
       reading(11, [7], { pendingProjections: 2 }),
@@ -581,17 +581,39 @@ describe("startSyncLandingWatch", () => {
     expect(progress).toHaveBeenCalledTimes(2);
     expect(handlers.readWorks.mock.calls).toEqual([[[7]]]);
 
-    // While arriving, fast 5s checks keep running without needing another wake event.
-    await vi.advanceTimersByTimeAsync(5_000);
+    // An arrival that just began is checked every second, without needing another wake event.
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(progress).toHaveBeenCalledTimes(3);
     expect(handlers.readWorks.mock.calls).toEqual([[[7]], [[8]]]);
 
     // Once settled and 15s after the event, drops back to the 60s idle fallback.
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(progress).toHaveBeenCalledTimes(5);
-    await vi.advanceTimersByTimeAsync(50_000);
-    expect(progress).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(20_000);
+    const settled = progress.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(progress).toHaveBeenCalledTimes(settled);
 
+    stop();
+  });
+
+  it("shows a library filling up from the start, then spaces the reads of a long arrival", async () => {
+    let sequence = 10;
+    const progress = vi.mocked(syncdGetSyncProgressIfRunning);
+    progress.mockReset();
+    // Core cannot name the works of a first import, so each step asks for the whole library.
+    progress.mockImplementation(async () => {
+      sequence += 1;
+      return reading(sequence, [], { floor: sequence, catalogSequence: sequence, pendingProjections: 9, pendingCatalogProjections: 9 }) as never;
+    });
+    const { handlers, stop } = watch(() => true);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(10_000);
+    // At most two a second.
+    expect(handlers.readLibrary.mock.calls.length).toBeGreaterThanOrEqual(14);
+    expect(handlers.readLibrary.mock.calls.length).toBeLessThanOrEqual(21);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const early = handlers.readLibrary.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(handlers.readLibrary.mock.calls.length - early).toBeLessThanOrEqual(2);
     stop();
   });
 });

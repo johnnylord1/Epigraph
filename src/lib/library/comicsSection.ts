@@ -427,6 +427,7 @@ function buildComicsLibraryCardSignature(
     trackedCompletedIds?: ReadonlySet<number>;
     trackedChapterTotalsByMangaId?: ReadonlyMap<number, number>;
     coverSrcOverride?: string | null;
+    coverPending?: boolean;
     sourcesById?: ReadonlyMap<string, Source>;
   },
 ): string {
@@ -442,6 +443,7 @@ function buildComicsLibraryCardSignature(
     manga.title,
     manga.author ?? "",
     coverSrc ?? "",
+    options.coverPending ? "pending" : "",
     options.cropCovers ? "cover" : "contain",
     unreadCount,
     downloadCount,
@@ -483,6 +485,7 @@ export function buildComicsLibraryCardVm(
     sources?: Source[];
     sourcesById?: ReadonlyMap<string, Source>;
     coverSrcOverride?: string | null;
+    coverPending?: boolean;
   },
 ): LibraryCardVM {
   const unreadCount = Math.max(0, manga.unreadCount ?? 0);
@@ -515,6 +518,7 @@ export function buildComicsLibraryCardVm(
     title: manga.title,
     subtitle: manga.author ?? sourceName ?? "",
     coverSrc: hasCoverOverride ? options.coverSrcOverride ?? null : manga.thumbnailUrl ?? null,
+    coverPending: options.coverPending ?? false,
     coverFit: options.cropCovers ? "cover" as const : "contain" as const,
     badges,
     metaChips: [
@@ -560,6 +564,7 @@ export interface ComicsLibraryCardVmCache {
       trackedChapterTotalsByMangaId?: ReadonlyMap<number, number>;
       sourcesById?: ReadonlyMap<string, Source>;
       coverSrcOverride?: string | null;
+      coverPending?: boolean;
     },
   ) => LibraryCardVM;
   prune: (liveMangaIds: readonly number[]) => void;

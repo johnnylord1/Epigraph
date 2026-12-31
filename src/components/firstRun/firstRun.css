@@ -111,6 +111,21 @@ html[data-theme="light-contrast"],
   pointer-events: none;
   will-change: clip-path;
 }
+.theme-reveal-surround {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--ep-fr-leaving);
+  animation: theme-reveal-sink 250ms ease both;
+}
+.theme-reveal-surround:is([data-theme="light"], [data-theme="mist"], [data-theme="sepia"], [data-theme="light-contrast"]) {
+  --fr-leaving-depth: 0.94;
+  --fr-leaving-chroma: 1.5;
+}
+@keyframes theme-reveal-sink { from { opacity: 0; } }
+/* The page takes its new theme under the copy (themeReveal.ts): at once, since nobody sees it. */
+.theme-landing, .theme-landing *, .theme-landing *::before, .theme-landing *::after { transition: none !important; }
 /* The copy takes the rail's exact scroll position; snapping moved it by up to a card. */
 .theme-reveal .first-run-shell .theme-row { scroll-snap-type: none; scroll-behavior: auto; }
 .first-run-shell .first-run-titlebar {

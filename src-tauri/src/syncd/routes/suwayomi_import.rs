@@ -18,9 +18,15 @@ const MAX_TEXT_BYTES: usize = 2048;
 const MAX_TITLE_BYTES: usize = 512;
 const MAX_GENRES: usize = 64;
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
+/// A restore is asked about after an eighth of the time it already took, within these bounds, so
+/// a short one is not followed by a long wait.
 const RESTORE_POLL_INITIAL_INTERVAL: Duration = Duration::from_millis(50);
 const RESTORE_POLL_MAX_INTERVAL: Duration = Duration::from_millis(200);
 const RESTORE_TIMEOUT: Duration = Duration::from_secs(180);
+/// Suwayomi starts a restore after it answered the upload, and may have dropped the uploaded file
+/// by then, which fails the restore now and then. Restoring again changes nothing twice.
+const RESTORE_ATTEMPTS: usize = 3;
+const RESTORE_FAILED: &str = "SUWAYOMI_IMPORT_FAILED";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum RestorePollDecision {
@@ -88,7 +94,7 @@ struct ImportWorksVariables {
     works: Vec<ImportWork>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ImportWork {
     pub source_id: String,
@@ -123,7 +129,7 @@ pub(crate) struct ImportWork {
     pub tracking: Vec<ImportTracking>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ImportChapter {
     pub url: String,
@@ -154,7 +160,7 @@ pub(crate) struct ImportCategory {
     pub order: u64,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ImportTracking {
     pub tracker_id: u64,
     pub library_id: u64,
@@ -272,18 +278,59 @@ pub(crate) async fn restore_backup_confirmed(
         return Err(maintained());
     }
 
+    let run = retry_failed(|| run_restore(state, session, &backup, portable_relations)).await?;
+    tracing::info!(
+        work_count,
+        chapter_count,
+        category_count = categories.len(),
+        encode_gzip_ms = encode_gzip_elapsed.as_millis(),
+        start_restore_ms = run.start_elapsed.as_millis(),
+        poll_count = run.poll_count,
+        poll_ms = run.poll_elapsed.as_millis(),
+        total_ms = total_started.elapsed().as_millis(),
+        "Suwayomi backup restore completed"
+    );
+    Ok(())
+}
+
+struct RestoreRun {
+    start_elapsed: Duration,
+    poll_count: usize,
+    poll_elapsed: Duration,
+}
+
+/// Tries again at once what Suwayomi reported as failed; any other error is passed on.
+async fn retry_failed<T, F: std::future::Future<Output = Result<T, AppError>>>(
+    mut attempt: impl FnMut() -> F,
+) -> Result<T, AppError> {
+    for _ in 1..RESTORE_ATTEMPTS {
+        match attempt().await {
+            Err(AppError::ServiceUnavailable(detail)) if detail.code == RESTORE_FAILED => {
+                tracing::debug!("Suwayomi failed a restore; trying it again");
+            }
+            result => return result,
+        }
+    }
+    attempt().await
+}
+
+async fn run_restore(
+    state: &SharedAppState,
+    session: &AuthenticatedSession,
+    backup: &[u8],
+    portable_relations: bool,
+) -> Result<RestoreRun, AppError> {
     let start_restore_started = tokio::time::Instant::now();
-    let restore = start_restore(state, session, backup, portable_relations).await?;
+    let restore = start_restore(state, session, backup.to_vec(), portable_relations).await?;
     let start_restore_elapsed = start_restore_started.elapsed();
     let started = tokio::time::Instant::now();
-    let mut poll_interval = RESTORE_POLL_INITIAL_INTERVAL;
     let mut poll_count = 0usize;
     let mut poll_elapsed = Duration::ZERO;
     match initial_restore_poll_decision(restore.initial_state.as_deref()) {
         RestorePollDecision::Complete => {}
         RestorePollDecision::Failed => {
             return Err(AppError::service_unavailable(
-                "SUWAYOMI_IMPORT_FAILED",
+                RESTORE_FAILED,
                 "The comics runtime could not bring the works in.",
                 false,
             ));
@@ -306,7 +353,7 @@ pub(crate) async fn restore_backup_confirmed(
                 RestorePollDecision::Complete => break,
                 RestorePollDecision::Failed => {
                     return Err(AppError::service_unavailable(
-                        "SUWAYOMI_IMPORT_FAILED",
+                        RESTORE_FAILED,
                         "The comics runtime could not bring the works in.",
                         false,
                     ))
@@ -321,22 +368,16 @@ pub(crate) async fn restore_backup_confirmed(
                     true,
                 ));
             }
-            tokio::time::sleep(poll_interval).await;
-            poll_interval = (poll_interval * 2).min(RESTORE_POLL_MAX_INTERVAL);
+            let interval = (started.elapsed() / 8)
+                .clamp(RESTORE_POLL_INITIAL_INTERVAL, RESTORE_POLL_MAX_INTERVAL);
+            tokio::time::sleep(interval).await;
         },
     }
-    tracing::info!(
-        work_count,
-        chapter_count,
-        category_count = categories.len(),
-        encode_gzip_ms = encode_gzip_elapsed.as_millis(),
-        start_restore_ms = start_restore_elapsed.as_millis(),
+    Ok(RestoreRun {
+        start_elapsed: start_restore_elapsed,
         poll_count,
-        poll_ms = poll_elapsed.as_millis(),
-        total_ms = total_started.elapsed().as_millis(),
-        "Suwayomi backup restore completed"
-    );
-    Ok(())
+        poll_elapsed,
+    })
 }
 
 async fn start_restore(
@@ -417,7 +458,7 @@ async fn start_restore(
             .is_some_and(|errors| !errors.is_empty())
     {
         return Err(AppError::service_unavailable(
-            "SUWAYOMI_IMPORT_FAILED",
+            RESTORE_FAILED,
             "The comics runtime could not bring the works in.",
             false,
         ));
@@ -645,6 +686,29 @@ mod tests {
             initial_restore_poll_decision(Some("FAILURE")),
             RestorePollDecision::Failed
         );
+    }
+
+    #[tokio::test]
+    async fn a_restore_suwayomi_failed_is_tried_again_but_other_errors_are_not() {
+        let run = |code: &'static str, failures: usize| async move {
+            let tries = std::cell::Cell::new(0);
+            let result = retry_failed(|| {
+                tries.set(tries.get() + 1);
+                let failed = tries.get() <= failures;
+                async move {
+                    if failed {
+                        Err(AppError::service_unavailable(code, "failed", false))
+                    } else {
+                        Ok(())
+                    }
+                }
+            })
+            .await;
+            (result.is_ok(), tries.get())
+        };
+        assert_eq!(run(RESTORE_FAILED, 1).await, (true, 2));
+        assert_eq!(run(RESTORE_FAILED, 9).await, (false, RESTORE_ATTEMPTS));
+        assert_eq!(run("SUWAYOMI_IMPORT_TIMEOUT", 1).await, (false, 1));
     }
 
     #[test]

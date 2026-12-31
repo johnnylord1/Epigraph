@@ -22,6 +22,11 @@ export function comicSourceName(source: { id?: string | number | null; displayNa
   return source.displayName || source.name || "";
 }
 
+/** The name to show for a work's source. Without the extension only its number is known, which says nothing. */
+export function comicSourceLabel(manga: Pick<Manga, "source"> | null | undefined): string {
+  return comicSourceName(manga?.source) || translate("libraryUpdate.sourceNotInstalled");
+}
+
 /** The sources the works come from, the largest first; works with no known source are left out. */
 export function comicSourceOptions(mangas: readonly Pick<Manga, "sourceId" | "source">[], localName: string): ComicSourceOption[] {
   const byId = new Map<string, ComicSourceOption>();
@@ -30,7 +35,7 @@ export function comicSourceOptions(mangas: readonly Pick<Manga, "sourceId" | "so
     if (!id) continue;
     const entry = byId.get(id);
     if (entry) entry.count += 1;
-    else byId.set(id, { id, name: id === LOCAL_COMIC_SOURCE_ID ? localName : manga.source?.displayName || manga.source?.name || id, count: 1 });
+    else byId.set(id, { id, name: id === LOCAL_COMIC_SOURCE_ID ? localName : comicSourceLabel(manga), count: 1 });
   }
   return [...byId.values()].sort((left, right) => right.count - left.count || left.name.localeCompare(right.name));
 }

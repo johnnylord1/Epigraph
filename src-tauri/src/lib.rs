@@ -14,6 +14,7 @@ mod renderer_recovery;
 mod restore_commands;
 mod session_control;
 mod session_control_protocol;
+mod suwayomi_conf;
 mod suwayomi_lan;
 mod suwayomi_maintenance;
 mod suwayomi_recovery;
@@ -2004,8 +2005,8 @@ fn trim_library_cover_cache_to_limit(max_bytes: u64) -> Result<(), String> {
     Ok(())
 }
 
-// Async so the lookup runs on the async runtime, not the main thread: a library-wide cover warm
-// calls it once per title back to back, and each call on the main thread delays window input.
+// Async so the lookup runs off the main thread and off Tokio's async workers: a library-wide cover
+// warm calls it back to back, and blocking I/O on either thread delays window input or IPC.
 #[tauri::command]
 async fn get_cached_library_cover(
     profile_id: String,
@@ -2013,8 +2014,12 @@ async fn get_cached_library_cover(
     manga_id: i64,
     thumbnail_url: String,
 ) -> Result<Option<String>, String> {
-    let key = library_cover_cache_key(&profile_id, &server_url, manga_id, &thumbnail_url);
-    Ok(find_cached_library_cover_path(&key).map(|path| path.to_string_lossy().into_owned()))
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = library_cover_cache_key(&profile_id, &server_url, manga_id, &thumbnail_url);
+        find_cached_library_cover_path(&key).map(|path| path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 #[derive(serde::Deserialize)]
@@ -2071,13 +2076,18 @@ async fn cache_library_cover(
         return Ok(Some(path.to_string_lossy().into_owned()));
     }
 
-    static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
-    let _permit = DOWNLOADS.acquire().await.map_err(|err| err.to_string())?;
+    // A restored backup brings covers whose site is gone, and the server holds each of those for many
+    // seconds. They only wait, so many may wait at once: with a few places they kept every good cover
+    // behind them in the queue. The work that costs, decoding, has its own small limit below.
+    static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(32);
+    let permit = DOWNLOADS.acquire().await.map_err(|err| err.to_string())?;
     if let Some(path) = find_cached_library_cover_path(&key) {
         return Ok(Some(path.to_string_lossy().into_owned()));
     }
 
-    let mut request = library_cover_http_client()?.get(parsed_url);
+    let mut request = library_cover_http_client()?
+        .get(parsed_url)
+        .timeout(LIBRARY_COVER_DOWNLOAD_TIMEOUT);
     if let Some(header) = auth_header
         .as_deref()
         .map(str::trim)
@@ -2086,9 +2096,9 @@ async fn cache_library_cover(
         request = request.header(reqwest::header::AUTHORIZATION, header);
     }
 
-    let response = request.send().await.map_err(|err| err.to_string())?;
+    let response = request.send().await.map_err(library_cover_problem)?;
     if !response.status().is_success() {
-        return Ok(None);
+        return Err(LIBRARY_COVER_REFUSED.to_string());
     }
 
     let content_type = response
@@ -2096,10 +2106,17 @@ async fn cache_library_cover(
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .map(|value| value.to_string());
-    let bytes = response.bytes().await.map_err(|err| err.to_string())?;
-    if bytes.is_empty() || bytes.len() as u64 > LIBRARY_COVER_MAX_DOWNLOAD_BYTES {
+    let bytes = response.bytes().await.map_err(library_cover_problem)?;
+    if bytes.is_empty() {
+        return Err(LIBRARY_COVER_REFUSED.to_string());
+    }
+    if bytes.len() as u64 > LIBRARY_COVER_MAX_DOWNLOAD_BYTES {
         return Ok(None);
     }
+    drop(permit);
+
+    static DECODES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    let _decode = DECODES.acquire().await.map_err(|err| err.to_string())?;
 
     // Decoding, resizing and writing take tens of milliseconds per cover; on a blocking thread
     // they no longer hold an async worker that other commands are waiting for.
@@ -2119,9 +2136,16 @@ async fn cache_library_cover(
         }
 
         let target = root.join(format!("{key}.{ext}"));
-        let tmp = root.join(format!("{key}.{ext}.tmp"));
-        fs::write(&tmp, &cache_bytes).map_err(|err| err.to_string())?;
-        fs::rename(&tmp, &target).map_err(|err| err.to_string())?;
+        let nonce = LIBRARY_COVER_TMP_NONCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = root.join(format!("{key}.{ext}.{nonce}.tmp"));
+        if let Err(err) = fs::write(&tmp, &cache_bytes) {
+            let _ = fs::remove_file(&tmp);
+            return Err(err.to_string());
+        }
+        if let Err(err) = fs::rename(&tmp, &target) {
+            let _ = fs::remove_file(&tmp);
+            return Err(err.to_string());
+        }
         trim_library_cover_cache_when_due();
 
         Ok(Some(target.to_string_lossy().into_owned()))
@@ -2180,14 +2204,37 @@ async fn cache_synced_comic_cover(
             let _ = fs::remove_file(candidate);
         }
         let target = root.join(format!("{key}.jpg"));
-        let tmp = root.join(format!("{key}.jpg.tmp"));
-        fs::write(&tmp, cache_bytes).map_err(|err| err.to_string())?;
-        fs::rename(&tmp, &target).map_err(|err| err.to_string())?;
+        let nonce = LIBRARY_COVER_TMP_NONCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = root.join(format!("{key}.jpg.{nonce}.tmp"));
+        if let Err(err) = fs::write(&tmp, cache_bytes) {
+            let _ = fs::remove_file(&tmp);
+            return Err(err.to_string());
+        }
+        if let Err(err) = fs::rename(&tmp, &target) {
+            let _ = fs::remove_file(&tmp);
+            return Err(err.to_string());
+        }
         trim_library_cover_cache_when_due();
         Ok(Some(target.to_string_lossy().into_owned()))
     })
     .await
     .map_err(|err| err.to_string())?
+}
+
+const LIBRARY_COVER_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15);
+// What the interface tells apart when a cover does not come (coverCache.ts).
+const LIBRARY_COVER_REFUSED: &str = "library_cover_refused";
+const LIBRARY_COVER_SLOW: &str = "library_cover_slow";
+const LIBRARY_COVER_OFFLINE: &str = "library_cover_offline";
+
+fn library_cover_problem(error: reqwest::Error) -> String {
+    if error.is_connect() {
+        LIBRARY_COVER_OFFLINE.to_string()
+    } else if error.is_timeout() {
+        LIBRARY_COVER_SLOW.to_string()
+    } else {
+        error.to_string()
+    }
 }
 
 /// One client for every cover fetch, so a library-wide warm reuses its connections to the server
@@ -2212,6 +2259,8 @@ fn library_cover_http_client() -> Result<&'static reqwest::Client, String> {
 /// cache can exceed its limit by the covers written in that minute.
 const LIBRARY_COVER_TRIM_INTERVAL_SECS: u64 = 60;
 static LIBRARY_COVER_LAST_TRIM_SECS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+static LIBRARY_COVER_TMP_NONCE: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 
 fn library_cover_trim_due(last_trim_secs: u64, now_secs: u64) -> bool {
@@ -7083,6 +7132,9 @@ fn seed_server_conf(
     update_intensity: LocalServerUpdateIntensity,
 ) {
     let conf_path = data_dir.join("server.conf");
+    if let Err(e) = suwayomi_conf::heal(data_dir) {
+        eprintln!("Could not repair server.conf: {e}");
+    }
     let exposure_mode = suwayomi_lan::load_and_sanitize(data_dir, profile_key)
         .unwrap_or(suwayomi_lan::LanExposureMode::LoopbackOnly);
     let server_ip = format!("\"{}\"", suwayomi_lan::bind_host_for_mode(&exposure_mode));
@@ -7098,7 +7150,7 @@ fn seed_server_conf(
             port,
             update_intensity,
         );
-        if let Err(e) = std::fs::write(&conf_path, initial) {
+        if let Err(e) = suwayomi_conf::write(&conf_path, initial.as_bytes()) {
             eprintln!("Could not write server.conf: {e}");
         }
         return;
@@ -7110,7 +7162,7 @@ fn seed_server_conf(
 
     let patched = patch_suwayomi_runtime_conf(contents, &server_ip, port, update_intensity);
 
-    let _ = std::fs::write(&conf_path, patched);
+    let _ = suwayomi_conf::write(&conf_path, patched.as_bytes());
 }
 
 fn patch_suwayomi_runtime_conf(
@@ -8090,6 +8142,18 @@ fn spawn_server_unlocked(
         return Err(SpawnError::SpawnFailed(
             "Local server process is alive but not responding.".to_string(),
         ));
+    }
+
+    match suwayomi_conf::heal(&data_dir) {
+        Ok(suwayomi_conf::ConfHealth::Healthy) => {}
+        Ok(outcome) => do_log(
+            &mut log,
+            &format!("[spawn_server] server.conf was damaged: {outcome:?}"),
+        ),
+        Err(err) => do_log(
+            &mut log,
+            &format!("[spawn_server] server.conf repair failed: {err}"),
+        ),
     }
 
     match suwayomi_runtime::backup_local_server_files(&data_dir) {
@@ -9594,6 +9658,7 @@ pub fn run() {
             syncd_desktop::syncd_list_paired_devices,
             syncd_desktop::syncd_list_paired_devices_if_running,
             syncd_desktop::syncd_get_sync_progress_if_running,
+            syncd_desktop::syncd_bring_work_first,
             syncd_desktop::syncd_request_progress_mirror,
             syncd_desktop::syncd_stored_chapter_pages,
             syncd_desktop::syncd_publish_tracker_login,

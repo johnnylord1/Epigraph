@@ -637,8 +637,8 @@ pub struct LocalSyncProgress {
     pub applied_projections: u64,
     /// Which works changed in Suwayomi after `landedSince`, so the UI reads only those.
     pub landed: LandedWorksView,
-    /// Works a paired device synced that this desktop could not find, so the user can install
-    /// their source or migrate them. Their changes wait here without holding the sync.
+    /// Always empty, kept for desktops that still read it: V4 puts every synced work in the
+    /// library, and the window lists the ones whose source is not installed from there.
     pub not_found_works: Vec<NotFoundWork>,
 }
 
@@ -690,6 +690,41 @@ pub async fn get_local_sync_progress(
         landed: landed_works::view(query.landed_since),
         not_found_works: Vec::new(),
     }))
+}
+
+/// How long an opened work's page waits for its chapters; past it the page follows the arriving
+/// library like any other.
+const OPENED_WORK_PATIENCE: std::time::Duration = std::time::Duration::from_secs(45);
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalOpenedWorkRequest {
+    pub profile_id: String,
+    pub source_id: String,
+    pub url: String,
+}
+
+/// Restores the chapters of a work opened while its library still arrives ahead of the others, and
+/// answers once they are in Suwayomi.
+pub async fn post_local_opened_work(
+    State(state): State<SharedAppState>,
+    ConnectInfo(remote_addr): ConnectInfo<SocketAddr>,
+    Json(request): Json<LocalOpenedWorkRequest>,
+) -> Result<Json<Value>, AppError> {
+    if !remote_addr.ip().is_loopback() {
+        return Err(AppError::Forbidden(
+            "Opened works are only accepted from loopback.".to_string(),
+        ));
+    }
+    let landed = crate::syncd::v4::suwayomi::bring_work_first(
+        &state.pool,
+        &request.profile_id,
+        (request.source_id, request.url),
+        OPENED_WORK_PATIENCE,
+    )
+    .await
+    .map_err(|error| AppError::Internal(error.to_string()))?;
+    Ok(Json(json!({ "landed": landed })))
 }
 
 fn local_vault_error(error: anyhow::Error) -> AppError {

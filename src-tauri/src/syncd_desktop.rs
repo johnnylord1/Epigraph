@@ -987,9 +987,6 @@ pub struct SyncdSyncProgress {
     /// Which works changed after the requested cursor; absent from older Cores.
     #[serde(default)]
     pub landed: Option<crate::syncd::landed_works::LandedWorksView>,
-    /// Works a paired device synced that this computer could not find; absent from older Cores.
-    #[serde(default)]
-    pub not_found_works: Vec<crate::syncd::routes::local::NotFoundWork>,
 }
 
 /// What the running Core still has to apply from paired devices (works, progress, categories and
@@ -1021,6 +1018,37 @@ pub async fn syncd_get_sync_progress_if_running(
         .error_for_status()
         .map_err(|error| error.to_string())?;
     parse_json_response(response).await.map(Some)
+}
+
+/// Asks the running Core to save the chapters of a work just opened ahead of the rest of a library
+/// that is still arriving. True once they are in Suwayomi; false when there is nothing to wait for
+/// or Core is not running or older. Never starts Core.
+#[tauri::command]
+pub async fn syncd_bring_work_first(
+    app: AppHandle,
+    local_profile_id: String,
+    source_id: String,
+    url: String,
+) -> Result<bool, String> {
+    let Some(runtime) = syncd_sidecar::current_runtime_info(&app) else {
+        return Ok(false);
+    };
+    let client = insecure_local_client()?;
+    let response = send_json(
+        client
+            .post(format!("{}/v1/local/opened-work", runtime.local_base_url))
+            .timeout(Duration::from_secs(50)),
+        &json!({ "profileId": local_profile_id, "sourceId": source_id, "url": url }),
+    )
+    .await?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(false);
+    }
+    let response = response
+        .error_for_status()
+        .map_err(|error| error.to_string())?;
+    let answer: serde_json::Value = parse_json_response(response).await?;
+    Ok(answer["landed"] == true)
 }
 
 /// Asks the running Core to mirror Suwayomi reading progress now, after the desktop changed

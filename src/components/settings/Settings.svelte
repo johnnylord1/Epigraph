@@ -8738,7 +8738,7 @@
   .settings-page:not(.settings-page--first-run) .settings-sync-dev:hover > :global(svg) { color: var(--ep-ink-1); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev > :global(svg) { color: var(--ep-ink-2); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__body { min-width: 0; }
-  .settings-page:not(.settings-page--first-run) .settings-sync-dev__name { margin: 0; color: var(--ep-ink-1); font-size: 13px; font-weight: 500; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__name { margin: 0; color: var(--ep-ink-1); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__meta { margin: 2px 0 0; overflow: hidden; color: var(--ep-ink-3); font-size: 12px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
   /* What went wrong takes its own line, and the name keeps its room: when they do not fit, the actions wrap. */
   .settings-page:not(.settings-page--first-run) .settings-sync-dev.is-noted { grid-template-columns: 22px minmax(min-content, 1fr) minmax(0, auto); align-content: center; padding-block: 8px; }

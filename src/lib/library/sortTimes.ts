@@ -20,6 +20,19 @@ function epochMs(value: unknown, unit: "s" | "ms"): number {
   return unit === "s" ? number * 1000 : number;
 }
 
+/** The work read last after `since`, by the library's own dates; null when none was. */
+export function lastReadManga<T extends MangaLibraryTimeFields>(mangas: readonly T[], since = 0): T | null {
+  let newest: T | null = null;
+  let newestAt = since;
+  for (const manga of mangas) {
+    const { lastReadAt } = mangaLibraryTimes(manga);
+    if (lastReadAt <= newestAt) continue;
+    newest = manga;
+    newestAt = lastReadAt;
+  }
+  return newest;
+}
+
 /** Library dates in epoch milliseconds; 0 when Suwayomi has none. */
 export function mangaLibraryTimes(manga: MangaLibraryTimeFields): MangaLibraryTimes {
   return {

@@ -3,8 +3,13 @@ import type { Manga } from "../types";
 import {
   cacheLibraryCoverFromServer,
   findUncachedLibraryCovers,
+  forgetLibraryCoverProblems,
   getCachedLibraryCoverUrl,
+  getLibraryCoverProblem,
+  isLibraryCoverMissing,
   libraryCoverCacheKey,
+  reopenCoverProblemsForTests,
+  wasLibraryCoverMissingAtLaunch,
 } from "./coverCache";
 
 const { invokeMock } = vi.hoisted(() => ({
@@ -57,6 +62,38 @@ describe("library cover cache", () => {
     }));
   });
 
+  it("tells a refused cover from a slow one and forgets it once the cover comes", async () => {
+    const scope = { profileId: "main", serverUrl: "http://127.0.0.1:4567", coverCacheGeneration: 91 };
+    expect(getLibraryCoverProblem(scope, manga)).toBeNull();
+    invokeMock.mockRejectedValueOnce("library_cover_refused").mockRejectedValueOnce("library_cover_refused");
+    expect(await cacheLibraryCoverFromServer(scope, manga)).toBeNull();
+    expect(getLibraryCoverProblem(scope, manga)).toBe("refused");
+    invokeMock.mockRejectedValueOnce("library_cover_slow");
+    await cacheLibraryCoverFromServer(scope, manga);
+    expect(getLibraryCoverProblem(scope, manga)).toBe("slow");
+    invokeMock.mockResolvedValueOnce("C:/covers/late.jpg");
+    expect(await cacheLibraryCoverFromServer(scope, manga)).toBe("cover://C:/covers/late.jpg");
+    expect(getLibraryCoverProblem(scope, manga)).toBeNull();
+  });
+
+  it("asks once more for a cover the server refused, which it also does to two requests at the same time", async () => {
+    const scope = { profileId: "main", serverUrl: "http://127.0.0.1:4567", coverCacheGeneration: 92 };
+    invokeMock.mockRejectedValueOnce("library_cover_refused").mockResolvedValueOnce("C:/covers/shared.jpg");
+    expect(await cacheLibraryCoverFromServer(scope, manga)).toBe("cover://C:/covers/shared.jpg");
+    expect(getLibraryCoverProblem(scope, manga)).toBeNull();
+  });
+
+  it("asks for a cover again only when the server took a new one from the source", () => {
+    const scope = { profileId: "main", serverUrl: "http://127.0.0.1:4567", coverCacheGeneration: 0 };
+    const key = libraryCoverCacheKey(scope, manga);
+    // A cover never taken again keeps the address it was saved under before covers had versions.
+    expect(libraryCoverCacheKey(scope, { ...manga, thumbnailUrlLastFetched: "0" })).toBe(key);
+    const first = libraryCoverCacheKey(scope, { ...manga, thumbnailUrlLastFetched: "1798000000" });
+    expect(first).not.toBe(key);
+    expect(libraryCoverCacheKey(scope, { ...manga, unreadCount: 9, thumbnailUrlLastFetched: "1798000000" })).toBe(first);
+    expect(libraryCoverCacheKey(scope, { ...manga, thumbnailUrlLastFetched: "1798000001" })).not.toBe(first);
+  });
+
   it("reuses session cover urls without invoking the native cache lookup again", async () => {
     invokeMock.mockResolvedValue("C:/covers/session.webp");
     const scope = { profileId: "MAIN", serverUrl: "http://127.0.0.1:4567", coverCacheGeneration: 9 };
@@ -94,5 +131,65 @@ describe("library cover cache", () => {
     const scope = { profileId: "BATCH-FAIL", serverUrl: "http://127.0.0.1:4567" };
 
     await expect(findUncachedLibraryCovers(scope, [manga])).resolves.toEqual([manga]);
+  });
+
+  it("remembers across restarts which covers are missing, but still asks for them again", async () => {
+    const storeMap = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => storeMap.get(key) ?? null,
+      setItem: (key: string, value: string) => { storeMap.set(key, value); },
+      removeItem: (key: string) => { storeMap.delete(key); },
+    };
+    const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true, writable: true });
+    reopenCoverProblemsForTests();
+    try {
+      const scope = { profileId: "PERSIST", serverUrl: "http://127.0.0.1:4567", coverCacheGeneration: 0 };
+      const orphan = { ...manga, id: 101, source: null } as Manga;
+      const slowWork = { ...manga, id: 102 } as Manga;
+      const offlineWork = { ...manga, id: 103 } as Manga;
+
+      invokeMock.mockRejectedValueOnce("library_cover_refused").mockRejectedValueOnce("library_cover_refused");
+      await cacheLibraryCoverFromServer(scope, orphan);
+      invokeMock.mockRejectedValueOnce("library_cover_slow");
+      await cacheLibraryCoverFromServer(scope, slowWork);
+      invokeMock.mockRejectedValueOnce("library_cover_offline");
+      await cacheLibraryCoverFromServer(scope, offlineWork);
+
+      expect(wasLibraryCoverMissingAtLaunch(scope, orphan)).toBe(false);
+
+      // Simulate a fresh restart by clearing in-memory state and reloading from storage.
+      reopenCoverProblemsForTests();
+      expect(isLibraryCoverMissing(scope, orphan)).toBe(true);
+      expect(isLibraryCoverMissing(scope, slowWork)).toBe(true);
+      expect(isLibraryCoverMissing(scope, offlineWork)).toBe(false);
+      expect(wasLibraryCoverMissingAtLaunch(scope, slowWork)).toBe(true);
+      // Nothing asked yet since the app opened, so every page asks: the internet may be back.
+      expect(getLibraryCoverProblem(scope, orphan)).toBeNull();
+      expect(getLibraryCoverProblem(scope, slowWork)).toBeNull();
+      const raw = storeMap.get("epigraph_library_cover_problems_v1") ?? "";
+      expect(raw).not.toContain("offline");
+
+      // Installing the missing extension changes the work's source, invalidating the remembered dead cover.
+      expect(isLibraryCoverMissing(scope, { ...orphan, source: { id: "source-9", name: "src", displayName: "Src" } })).toBe(false);
+
+      // The server still starting says nothing about the cover, so its icon stays.
+      invokeMock.mockRejectedValueOnce("library_cover_offline");
+      await cacheLibraryCoverFromServer(scope, orphan);
+      expect(isLibraryCoverMissing(scope, orphan)).toBe(true);
+
+      invokeMock.mockResolvedValueOnce("C:/covers/slow.jpg");
+      expect(await cacheLibraryCoverFromServer(scope, slowWork)).toBeTruthy();
+      expect(isLibraryCoverMissing(scope, slowWork)).toBe(false);
+      expect(wasLibraryCoverMissingAtLaunch(scope, slowWork)).toBe(false);
+      forgetLibraryCoverProblems(scope, [orphan]);
+      reopenCoverProblemsForTests();
+      expect(isLibraryCoverMissing(scope, orphan)).toBe(false);
+      expect(isLibraryCoverMissing(scope, slowWork)).toBe(false);
+    } finally {
+      reopenCoverProblemsForTests();
+      if (previousDescriptor) Object.defineProperty(globalThis, "localStorage", previousDescriptor);
+      else delete (globalThis as Record<string, unknown>).localStorage;
+    }
   });
 });

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { ArrowsClockwise, Check, Warning, X } from "phosphor-svelte";
+  import { ArrowsClockwise, Check, X } from "phosphor-svelte";
   import { _, appliedAppLanguage, translate } from "../../lib/i18n/runtime";
   import { formatRelativeTime } from "../../lib/i18n/format";
   import { dateFormatter, numberFormatter } from "../../lib/i18n/intlCache";
@@ -34,6 +34,14 @@
   import { presentBook } from "../../lib/books/presentation";
   import { isBookFinished, isBookInProgress } from "../../lib/books/progress";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
+  import {
+    cacheLibraryCoverFromServer,
+    findUncachedLibraryCovers,
+    getLibraryCoverProblem,
+    getSessionLibraryCoverUrl,
+    libraryCoverCacheKey,
+    wasLibraryCoverMissingAtLaunch,
+  } from "../../lib/library/coverCache";
   import { fetchSyncedComicHistory } from "../../lib/history/syncedComicHistory";
   import { summarizeReadingWeek } from "../../lib/history/week";
   import { summarizeArchive } from "../../lib/history/archive";
@@ -58,7 +66,6 @@
   import {
     store,
     mergeSyncedHistory,
-    openActivityPanel,
     openBookReader,
     openMangaDetail,
     openReader,
@@ -171,9 +178,45 @@
   const mangaById = $derived(new Map(libraryManga.map((m) => [m.id, m] as const)));
   const libraryBooks = $derived(store.books);
   const bookProgressById = $derived(new Map(store.bookProgress.map((p) => [p.bookId, p] as const)));
+  const homeCoverScope = $derived({
+    profileId: store.runtimeResolvedLocalProfileId,
+    serverUrl: store.runtimeServerUrl,
+    coverCacheGeneration: store.libraryCoverCacheGeneration,
+  });
+  let homeCachedCovers = $state(new Map<string, string>());
+  /** Covers asked for while the server was still starting are asked for again once it answers. */
+  let homeCoverServerStarts = $state(0);
+
+  function resolveHomeMangaCover(manga: Manga | undefined, fallbackThumb = ""): string {
+    void store.libraryCoverRetry.version;
+    if (manga) {
+      const key = libraryCoverCacheKey(homeCoverScope, manga);
+      const cached = homeCachedCovers.get(key) ?? getSessionLibraryCoverUrl(homeCoverScope, manga);
+      if (cached) return cached;
+      if (wasLibraryCoverMissingAtLaunch(homeCoverScope, manga)) return "";
+      return resolveMangaCoverUrl(
+        fallbackThumb
+          ? { thumbnailUrl: fallbackThumb, thumbnailUrlLastFetched: manga.thumbnailUrlLastFetched }
+          : manga,
+        {
+          context: "home",
+          persistence: "persistent",
+          cacheGeneration: store.libraryCoverCacheGeneration,
+        },
+      );
+    }
+    return fallbackThumb
+      ? resolveMangaCoverUrl(fallbackThumb, {
+          context: "home",
+          persistence: "persistent",
+          cacheGeneration: store.libraryCoverCacheGeneration,
+        })
+      : "";
+  }
 
   onMount(() => {
     const handleServerReady = () => {
+      homeCoverServerStarts += 1;
       if (isHomeForeground()) {
         pendingLibraryReload = false;
         pendingHomeMetaReload = false;
@@ -402,9 +445,6 @@
     libraryManga.filter((manga) => (manga.unreadCount ?? 0) > 0).length,
   );
 
-  const updateIssues = $derived(
-    (store.libraryUpdateIssues ?? []).filter((entry) => store.matchesRuntimeProfile(entry)),
-  );
   const updateNotifications = $derived(
     (store.libraryUpdateNotifications ?? []).filter((entry) => store.matchesRuntimeProfile(entry)),
   );
@@ -489,11 +529,7 @@
         id: `m:${manga.id}`,
         title: manga.title,
         author: manga.author || manga.artist || "",
-        coverUrl: resolveMangaCoverUrl(entry.thumbnailUrl || manga.thumbnailUrl, {
-          context: "home",
-          persistence: "persistent",
-          cacheGeneration: store.libraryCoverCacheGeneration,
-        }),
+        coverUrl: resolveHomeMangaCover(manga, entry.thumbnailUrl || manga.thumbnailUrl),
         eyebrow: total > 0
           ? $_("home_whereYouStoppedProgress", { values: { read, total } })
           : $_("home_whereYouStopped"),
@@ -568,11 +604,7 @@
         id: `m:${firstManga.id}`,
         title: firstManga.title,
         author: firstManga.author || firstManga.artist || "",
-        coverUrl: resolveMangaCoverUrl(firstManga.thumbnailUrl, {
-          context: "home",
-          persistence: "persistent",
-          cacheGeneration: store.libraryCoverCacheGeneration,
-        }),
+        coverUrl: resolveHomeMangaCover(firstManga),
         eyebrow: total > 0
           ? $_("home_inLibraryProgress", { values: { read, total } })
           : $_("home_inYourLibrary"),
@@ -743,11 +775,7 @@
         subtitle: `${chapterLabel(notif.chapterTitles?.[0]) || notif.sourceName || $_("library_refresh_updated")} · ${formatRelativeTime(notif.createdAt)}`,
         delta: Math.max(1, notif.chapterDelta),
         arrived: true,
-        coverUrl: resolveMangaCoverUrl(notif.thumbnailUrl || manga?.thumbnailUrl || "", {
-          context: "home",
-          persistence: "persistent",
-          cacheGeneration: store.libraryCoverCacheGeneration,
-        }),
+        coverUrl: resolveHomeMangaCover(manga, notif.thumbnailUrl || manga?.thumbnailUrl || ""),
         manga,
         mangaId: notif.mangaId,
       });
@@ -768,11 +796,7 @@
           : manga.unreadCount === 1 ? $_("commandPalette.unreadOne") : $_("commandPalette.unreadMany", { count: manga.unreadCount }),
         delta: manga.unreadCount ?? 0,
         arrived: false,
-        coverUrl: resolveMangaCoverUrl(manga.thumbnailUrl, {
-          context: "home",
-          persistence: "persistent",
-          cacheGeneration: store.libraryCoverCacheGeneration,
-        }),
+        coverUrl: resolveHomeMangaCover(manga),
         manga,
         mangaId: manga.id,
       });
@@ -816,11 +840,7 @@
         subtitle: chapterLabel(continueName(continueScope, entry) ?? entry.chapterName) || $_("home_inProgress"),
         remaining: String(unread),
         remainingUnit: $_(unread === 1 ? "home_leftUnitOne" : "home_leftUnit"),
-        coverUrl: resolveMangaCoverUrl(entry.thumbnailUrl || manga.thumbnailUrl, {
-          context: "home",
-          persistence: "persistent",
-          cacheGeneration: store.libraryCoverCacheGeneration,
-        }),
+        coverUrl: resolveHomeMangaCover(manga, entry.thumbnailUrl || manga.thumbnailUrl),
         manga,
         historyEntry: entry,
       });
@@ -863,11 +883,7 @@
           subtitle: $_("detail.chapterNumber", { value: total - unread + 1 }),
           remaining: String(unread),
           remainingUnit: $_(unread === 1 ? "home_leftUnitOne" : "home_leftUnit"),
-          coverUrl: resolveMangaCoverUrl(manga.thumbnailUrl, {
-            context: "home",
-            persistence: "persistent",
-            cacheGeneration: store.libraryCoverCacheGeneration,
-          }),
+          coverUrl: resolveHomeMangaCover(manga),
           manga,
         });
         if (rows.length >= 4) break;
@@ -875,6 +891,65 @@
     }
 
     return rows;
+  });
+
+  const homeDisplayedMangas = $derived.by(() => {
+    const unique = new Map<number, Manga>();
+    const add = (manga: Manga | undefined) => {
+      if (manga?.thumbnailUrl && !unique.has(manga.id)) unique.set(manga.id, manga);
+    };
+    add(featuredWork?.manga);
+    for (const row of freshRows) add(row.manga);
+    for (const row of inProgressRows) add(row.manga);
+    return [...unique.values()];
+  });
+
+  const homeDisplayedCoverSignature = $derived(
+    `${store.libraryCoverRetry.version}::${homeCoverServerStarts}::${homeDisplayedMangas.map((manga) => libraryCoverCacheKey(homeCoverScope, manga)).join("|")}`,
+  );
+
+  // Read Home's few comic covers from the same on-disk cache as the Library so they appear even
+  // while the local server is still starting up, and save any missing ones for next launch.
+  $effect(() => {
+    const signature = homeDisplayedCoverSignature;
+    if (!signature) return;
+    const scope = untrack(() => homeCoverScope);
+    const works = untrack(() => homeDisplayedMangas);
+    let cancelled = false;
+    void findUncachedLibraryCovers(scope, works).then(async (missing) => {
+      if (cancelled) return;
+      const found = new Map<string, string>();
+      for (const manga of works) {
+        const url = getSessionLibraryCoverUrl(scope, manga);
+        if (url) found.set(libraryCoverCacheKey(scope, manga), url);
+      }
+      if (found.size) {
+        const next = new Map(untrack(() => homeCachedCovers));
+        let changed = false;
+        for (const [key, url] of found) {
+          if (next.get(key) !== url) {
+            next.set(key, url);
+            changed = true;
+          }
+        }
+        if (changed) homeCachedCovers = next;
+      }
+      // All at once: a cover whose site is gone takes a while to say so, and must not hold back the others.
+      await Promise.all(missing.map(async (manga) => {
+        const problem = getLibraryCoverProblem(scope, manga);
+        if (problem === "refused" || problem === "slow") return;
+        const cached = await cacheLibraryCoverFromServer(scope, manga, true);
+        if (cancelled || !cached) return;
+        const key = libraryCoverCacheKey(scope, manga);
+        const current = untrack(() => homeCachedCovers);
+        if (current.get(key) !== cached) {
+          const next = new Map(current);
+          next.set(key, cached);
+          homeCachedCovers = next;
+        }
+      }));
+    });
+    return () => { cancelled = true; };
   });
 
   const downloadRows = $derived(
@@ -1153,13 +1228,7 @@
               </span>
             </span>
           {:else}
-            {#if updateIssues.length > 0}
-              <button type="button" class="ep-link ep-link--danger" onclick={() => openActivityPanel("home")}>
-                <Warning size={15} weight="regular" aria-hidden="true" />
-                <span>{$_("home_didNotUpdate", { values: { count: updateIssues.length } })}</span>
-                <span class="ep-head__review">{$_("home_review")}</span>
-              </button>
-            {:else if justChecked}
+            {#if justChecked}
               <button type="button" class="ep-link ep-head__done" onclick={handleCheckUpdates}>
                 <Check size={15} weight="regular" aria-hidden="true" />
                 <span aria-live="polite">{$_("home_checkedJustNow")}</span>
@@ -1220,7 +1289,7 @@
             <div class="ep-num">
               <div class="ep-num__label">{$_("home_thisWeek")}</div>
               <strong class="ep-num__val">
-                {thisWeekChapterCount}<small>{$_("home.metrics.chapters").toLowerCase()}</small>
+                {thisWeekChapterCount}<small>{thisWeekChapterCount === 1 ? $_("downloads.chapterUnitOne") : $_("home.metrics.chapters").toLowerCase()}</small>
               </strong>
             </div>
             <div class="ep-num">
@@ -1599,11 +1668,6 @@
   @keyframes ep-home-sweep {
     from { transform: translateX(-110%); }
     to { transform: translateX(260%); }
-  }
-
-  .ep-head__review {
-    color: var(--ep-ink-2);
-    margin-left: 4px;
   }
 
   :global(.ep-spin) {

@@ -1716,7 +1716,9 @@
   .focus-secondary-actions :global(.series-action:hover:not(:disabled)) { background: transparent; }
   .focus-secondary-actions :global(.series-action:focus-visible), .focus-more-trigger:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; }
   .focus-secondary-actions :global(.dl-wrap) { position: relative; }
-  .focus-secondary-actions :global(.dl-unified-count) { min-width: 0; margin-left: 0; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-3); background: transparent; font-size: 11px; }
+  /* Beside the button without taking room, so a download that starts does not wrap the row and push the page down. */
+  .focus-secondary-actions :global(.dl-unified-btn) { position: relative; }
+  .focus-secondary-actions :global(.dl-unified-count) { position: absolute; top: 50%; left: calc(100% + 4px); transform: translateY(-50%); min-width: 0; margin-left: 0; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-3); background: transparent; font-size: 11px; }
   /* The 30px target overhangs by its padding so the dots sit where the mockup's 14px icon does. */
   .focus-more-wrap { position: relative; z-index: var(--ep-z-canvas); flex: none; margin: 0 -8px; }
   .focus-more-trigger { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; cursor: pointer; }
