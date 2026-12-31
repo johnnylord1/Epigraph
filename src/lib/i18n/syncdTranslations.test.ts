@@ -28,6 +28,8 @@ const englishCopyAllowlist = new Set([
 ]);
 const internalDetailAllowlist = new Set(["ui_https1921681254777"]);
 const preservedTechnicalTerms = ["Epigraph", "QR", "TLS", "mDNS", "URL", "ID", "TTL"];
+// Chinese names the QR code 二维码, as the phone's own button does.
+const localizedTechnicalTerms: Record<string, Record<string, string>> = { "zh-CN": { QR: "二维码" } };
 const internalDetailPattern = /(?:https?:\/\/|127\.0\.0\.1|localhost|serverId|profileId|pairingSessionId|tlsCertSha256|bootstrapBundle)/i;
 
 function placeholders(value: string): string[] {
@@ -87,7 +89,9 @@ describe("active Syncd translations", () => {
       for (const key of activeSyncdMessageKeys()) {
         for (const term of preservedTechnicalTerms) {
           if (!englishCatalog[key].includes(term)) continue;
-          expect((catalog as Record<string, string>)[key], `${locale}:${key}`).toContain(term);
+          const localized = (catalog as Record<string, string>)[key];
+          const accepted = [term, localizedTechnicalTerms[locale]?.[term]].filter(Boolean) as string[];
+          expect(accepted.some((name) => localized.includes(name)), `${locale}:${key} keeps ${term}`).toBe(true);
         }
       }
     }
