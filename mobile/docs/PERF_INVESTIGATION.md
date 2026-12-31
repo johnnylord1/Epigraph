@@ -541,7 +541,7 @@ then back up** as the page-preview view loads then disappears.
 `presenter.source.getMainSource<PagePreviewSource>()` check before
 `setContent`. If the source doesn't implement `PagePreviewSource`, set
 `isVisible = false` on the ComposeView and skip `setContent` entirely. Only
-EH/NHentai/Lanraragi etc. inflate the Compose subtree.
+Built-in gallery sources inflate the Compose subtree.
 
 ### 5. Top-bar appbar Y snap — `scrollViewWith` push-enter
 

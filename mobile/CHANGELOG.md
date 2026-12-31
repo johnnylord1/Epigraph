@@ -6,6 +6,14 @@ All notable changes to this project will be documented in this file.
 
 ## [1.11.0] - 2026-12-31
 
+### Added
+- The Comments button in the reader toolbar opens the chapter discussion in the expandable chapter sheet. Where supported, the panel shows images and GIFs inline and keeps writing a comment behind a separate control. If the discussion cannot be located, the public source page remains available.
+- The Comments button shows how many comments the chapter has, where the site makes it public.
+
+### Changes
+- Android help opens Epigraph's support and migration pages or shows instructions in the app. Download and WebView messages now use the Epigraph name.
+- The links in About open Epigraph's own pages.
+
 ### Fixes
 - Completed Spanish, Japanese, Simplified Chinese and Brazilian Portuguese translations across the
   app, including Epigraph Core pairing, book reader settings, text-to-speech controls and notices,
@@ -33,8 +41,7 @@ All notable changes to this project will be documented in this file.
 - A novel that arrives from another device shows its source's name when that plugin is not installed
   on the phone, and opening it says which one to install. Before, it showed a long number and said
   the source was still loading.
-- Comics from sources such as MANGA Plus, whose addresses differ only after the `#`, sync as
-  separate works. Before, they shared one record: only one arrived, and removing one could remove
+- Comics from sources whose addresses differ only after the `#` sync as separate works. Before, they shared one record: only one arrived, and removing one could remove
   another. Works already mixed up are separated on the first sync. The computer needs the update
   too; until then these works stay on each device.
 - Removing a comic from the library keeps its read chapters, bookmarks and history on the phone and
@@ -50,6 +57,10 @@ All notable changes to this project will be documented in this file.
   chapters no longer takes the computer back too, and Continue opens at the furthest place; picking
   an earlier chapter still opens it. Marking the book or its chapters as unread is how to go back,
   and now takes every device back. Update the computer too.
+- Opening a book file from the phone shows the file's real name, and no longer holds the screen
+  while the name is read.
+- Rotating the phone while importing a shared library keeps the works and categories you had chosen.
+- A book synced later than it was read keeps the time you actually read it.
 
 ## [1.10.5] - 2026-12-06
 
@@ -101,14 +112,12 @@ All notable changes to this project will be documented in this file.
 - Sync V4 pages large snapshots (`afterSeq`/`limit`) when the Core advertises `supportsPagedSnapshot`, so libraries too big for one response can finish syncing. Older Cores keep the single full request.
 - Sync V4 reading progress and chapter state for a comic upload only that work's changes, with a full pass one minute later as a safety net. Library, category and removal edits still use the full pass.
 - Removed the legacy V1/V2/V3 Core sync engine (and Suwayomi catalog/mutation sync) and slimmed `CoreOutboxSyncRunner`, `CoreLiveEventSupervisor`, `CoreSessionTransportFactory`, and `epigraphSyncModule` to Sync V4-only (with `CoreSyncReleaseLog` release logging).
-- The Comments button in the reader toolbar opens the chapter discussion in the expandable chapter sheet. Where supported, the panel shows images and GIFs inline and keeps writing a comment behind a separate control. If the discussion cannot be located, the public source page remains available.
 - Discover is now a bottom navigation tab: Library · Discover · Recents · Browse. It has two sub-tabs, For you (picks from the library and trackers) and Catalog (everything the installed extensions list, with tracker score badges), each for comics or novels. The For you cards at the top of Browse and Recents are gone.
 - Content-type switches are one compact pill in the same place on every screen: the top bar, right before the ⋮ menu (or at the end of the actions when there is none). Library (Comics / Books, replacing the swap button), Discover (Comics / Novels), Browse (Manga / Novel), the Extensions sheet and Repositories (Manga / Novels), Upcoming (All / Manga / Novels) and Reader settings (Manga / Novel / Books). The tab strips they replace are gone, and the Extensions sheet drops its title (the selected tab below already says Extensions) to make room.
-- Settings: the main list has one entry per area. Security moved into General, Recents and Books (EPUB/PDF) into Library, E-Hentai into Browse, and Translation stays inside Reader › Novel. The tab gestures (long and double tap) are only in General › Navigation instead of also in Appearance. Settings search still finds every screen.
+- Settings: the main list has one entry per area. Security moved into General, Recents and Books (EPUB/PDF) into Library, gallery sources into Browse, and Translation stays inside Reader › Novel. The tab gestures (long and double tap) are only in General › Navigation instead of also in Appearance. Settings search still finds every screen.
 - Sync V4 local-edit passes upload only items whose content digest changed since the last baseline, instead of every local item. Migration `68.sqm` (68 → 69) adds the `v4_local_digest` table.
 
 ### Fixes
-- Android help opens Epigraph's support and migration pages or shows instructions in the app. Download and WebView messages now use the Epigraph name.
 - Library categories sync for comics, novels and books. A folder used by several libraries keeps one desktop category per library. A rename, reorder or delete of the folder reaches all of them, and books no longer take over the comic category.
 - A desktop category with the same name as an existing folder joins that folder instead of creating a duplicate, in every library.
 - Removing a comic from the library on the phone removes it from the desktop library too, whatever desktop folder it was in (Default and Completed included), and adding it back restores it on both sides. This also covers comics the desktop sent, which previously did not start a sync.
@@ -178,7 +187,7 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
 ### Additions
 - Add **Library display onboarding step** during setup that lets users choose between continuous or tabbed library view modes with visual preview cards
 - Add **Library update report screen** that displays structured results from library updates, including per-title errors, skipped entries, and reasons, accessible from Library settings and Recents. Report can be accessed via notification or viewed in-app with option to open full log file
-- Add **NHentai tag assets** (artist, character, group, parody, tag, language) with prebuilt JSON lists for local filtering and search without external API calls
+- Add **gallery tag assets** (artist, character, group, parody, tag, language) with prebuilt JSON lists for local filtering and search without external API calls
 - Add **Reduce motion support** throughout the app: process-wide ValueAnimator duration scale toggle (Settings → Appearance → Motion) that disables Conductor transitions, Compose animations, Coil image crossfades, and per-Activity transitions when enabled. Reflection fallback for hidden API; per-site fallbacks where unavailable
 - Add **Novel reader accessibility & UX improvements**:
   - Previous-chapter infinite-scroll with JS bridge, static top card, and automatic scroll-past to prevent duplicates
@@ -200,11 +209,11 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
 - Add **Tabbed library view** as a second display mode in Settings → Library → Display. The continuous (single scroll, headers between categories) layout stays the default; tabbed renders each category on its own swipeable page with a pinned top tab strip and a per-tab item-count badge. Each tab opens at the top of its own content, the appbar collapses with per-tab scroll like the regular library, and pull-to-refresh updates only the active tab's category — refreshing the whole library moved into a new "Update library" entry in the toolbar overflow (3-dots). Custom `HorizontalAwareSwipeRefreshLayout` keeps SwipeRefreshLayout from stealing horizontal swipes, and the presenter ignores the continuous-mode collapsed-categories flag in tabbed mode so every category gets a tab. New `HorizontalEagerViewPager` lowers the pager's internal `mTouchSlop` to `scaledTouchSlop` so horizontal swipes activate at the same threshold as the inner recycler's vertical claim — matching Compose `HorizontalPager` responsiveness.
 - Add **novel reader regex find-and-replace** with a full editor in the in-reader settings sheet's Advanced tab. Each rule has a title, pattern, replacement, regex-vs-literal toggle, and a live test field that previews the result against arbitrary sample input. Rules are applied in order and persisted as JSON in `pref_novel_regex_replacements`. Ships with four prefilled (disabled-by-default) rules covering common scraped-text artifacts: zero-width characters, repeated promotional URLs, "Read more at …" footers, and mid-paragraph site watermarks.
 - Add **novel reader text normalization** under the regex editor, with two switches:
-  - **Normalize text** (default on): runs each chapter through Java's `Normalizer.Form.NFKC`, strips combining marks (`\p{M}+`) and zero-width chars (`U+200B`–`U+200D`, `U+2060`, `U+FEFF`), then folds a hand-curated table of 14 lowercase Cyrillic/Greek homoglyphs (`а→a`, `е→e`, `ο→o`, `ν→v`, …) to their Latin counterparts. Catches obfuscated promotional text like `frеewebnovel.com` (Cyrillic `е`) that survives plain regex matching.
+  - **Normalize text** (default on): runs each chapter through Java's `Normalizer.Form.NFKC`, strips combining marks (`\p{M}+`) and zero-width chars (`U+200B`–`U+200D`, `U+2060`, `U+FEFF`), then folds a hand-curated table of 14 lowercase Cyrillic/Greek homoglyphs (`а→a`, `е→e`, `ο→o`, `ν→v`, …) to their Latin counterparts. Catches obfuscated promotional text written with look-alike letters that survives plain regex matching.
   - **Aggressive cleanup** (default off): additionally drops every non-ASCII codepoint after normalization. Off by default because it deletes legitimate non-Latin content; surfaced for users reading purely English-translated novels heavily polluted with non-Latin obfuscation.
 - Add per-tab category-count badge to the tabbed library's tab strip (`library_tab_with_count.xml`) and reorganize the toolbar overflow to surface "Update library" only in single-category / tabbed contexts where pull-to-refresh is per-category.
 - Add **Reduce motion** toggle in Settings → Appearance → Motion. Disables Conductor controller transitions, Compose animations (skeleton shimmers etc.), Coil image crossfade, and per-Activity open/close transitions in one switch — aimed at low-end devices, motion-sensitive users, and battery saver. Single source of truth (`ReducedMotion.isEnabled()` / `LocalReducedMotion`); call sites stay clean.
-- Add E-Hentai / ExHentai **category badges** to the browse list and grid (Doujinshi / Manga / Image Set / Artist CG / Cosplay / Game CG / Western / Non-H / Asian Porn / Misc), color-coded.
+- Add **category badges** for gallery sources to the browse list and grid (Doujinshi / Manga / Image Set / Artist CG / Cosplay / Game CG / Western / Non-H / Asian Porn / Misc), color-coded.
 - Add LNReader `parsePage` support for novel sources that paginate chapter listings (rewayatclub, lnmtl, sunovels, lightnoveltranslation, …) — full chapter list is now fetched, not just page 1.
 - Add source navigation from recommendation card headers (tap a source header to open `BrowseRecommendsScreen` for that source)
 - Add `MetadataMangasPage` and Compose-based genre tags on manga details
@@ -246,7 +255,7 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
 - Improve NovelList/Supabase session cookie parsing: handle chunked cookies split across novellist, novellist.0, novellist.1, ... and decode Base64-prefixed payloads
 - NovelUpdates recommendations: detect linked tracker URL and prioritize it
 - AniList/MyAnimeList recommendations: detect viewer's seriesType and filter recommendations to avoid mixing manga/novel results
-- EHentai gallery parsing: ignore optional favorite-color border div, prefer class-based category selection
+- Gallery parsing: ignore optional favorite-color border div, prefer class-based category selection
 
 ### Fixes
 - **Fix library update report page always showing empty.** `createFileInCacheDir` writes to `externalCacheDir` but `read()` was reading from `cacheDir` — the JSON was saved but never found. `save()` now writes directly to `cacheDir` (matching `read()`), and `errorLogFile()`/`skippedLogFile()` now read from `externalCacheDir` to match where `writeErrorFile()` puts the `.txt` logs
@@ -261,7 +270,7 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
 - **Fix i18n restore_duration string AAPT errors.** Multiple non-positional substitutions invalid; converted all 52 locales to positional format `%1$` and `%2$`
 - **Fix chapter transition card missing download state indicators.** Add per-row download lookup (isChapterDownloadedSafe) mirroring manga reader; render check-circle or cloud icon depending on state
 - **Fix recommendation sources not disambiguating MangaUpdates vs NovelUpdates.** Thread content type through recommendation paging sources and parser logic so novels bias toward NovelUpdates
-- **Fix EHentai gallery description parsing.** Ignore optional favorite-color border div that was breaking category extraction
+- **Fix gallery description parsing.** Ignore optional favorite-color border div that was breaking category extraction
 - **Fix tabbed library flashing the continuous-mode layout when opening a manga.** `mAdapter` (the continuous-mode adapter that backs `libraryGridRecycler.recycler`) was being populated with the full library data even when the user was in tabbed mode. Its view was set to `View.GONE`, but conductor's hardware-accelerated push transition was occasionally compositing the populated content through. Root-cause fix: `onNextLibraryUpdate` now passes `emptyList()` to `mAdapter` whenever `binding.libraryPager.isVisible` (i.e. the per-tab pager is the active surface), and `setupTabbedView` clears `mAdapter` immediately on entering tabbed mode so the next library update can't beat the visibility flip. `teardownTabbedView` repopulates from `presenter.libraryItemsToDisplay` when going back to continuous, so flatten-on-search and other code paths that toggle teardown without firing a fresh library update don't leave the recycler empty. `binding.libraryPager.isVisible` (rather than `isTabbedMode`) is used so sub-class picker mode (`forceShowAllCategories=true` → tabbed view torn down even when the pref is on) keeps populating `mAdapter` correctly.
 - **Fix tabbed library briefly rendering "old continuous category headers" on tab switch.** `LibraryPagerAdapter.bindCategoryItems` was passing the presenter's per-category list (which embeds `LibraryHeaderItem` at index 0 for continuous-mode rendering) straight to the per-tab adapter, then calling `hideAllHeaders()`. Flexible-adapter rendered the header item for one frame before the hide took effect. Now the header items are filtered out before `setItems`, so they never enter the page's data set.
 - **Fix tabbed library appbar not collapsing on scroll.** The bar was pinned via `appBar.lockYPos = true` so only the per-tab recycler scrolled; combined with a bg-color toggle as the elevation cue, this produced visible flickering on small libraries where scroll deltas just barely crossed the elevated/non-elevated threshold. `applyTabbedAppBarMode` no longer locks `lockYPos`, and `onPageRecyclerScrolled` / `onPageRecyclerScrollIdle` now mirror `scrollViewWith.onScrolled` / `onScrollIdle` (move `appBar.y` by `dy`, call `updateAppBarAfterY`, then `snapAppBarY` on idle). `onPageSelected` resets `appBar.y = 0f` when switching tabs so the new tab's content lines up directly under a fully-expanded bar.
@@ -279,16 +288,16 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
   - `NovelSource.ensureRuntime()` and `destroy()` are guarded by a `Mutex` so racing coroutines (browse + reader prefetch, etc.) can't double-initialize and leak QuickJS contexts or close a runtime mid-init.
   - `NovelPluginManager` now uses a `ConcurrentHashMap` + `installMutex` for all installed-source mutations, `SupervisorJob` so one failing plugin can't kill the manager scope, and caches the system UA at construction (calling `WebSettings.getDefaultUserAgent` from IO threads threw on some Android versions).
   - New `timers_shim.js` overrides the polyfill `setTimeout` / `setInterval` with async-aware versions backed by `__bridge.sleep` — the polyfill's sync impl silently fired callbacks immediately under the new async bridge, breaking every plugin that throttles via `await new Promise(r => setTimeout(r, ms))`.
-  - `fetchProto` is now implemented entirely in JS using the bundled protobufjs (mirrors `lnreader-plugins/src/lib/fetch.ts:fetchProto`, gRPC-Web framing included). The Kotlin stub that returned `{}` is gone, so WuxiaWorld and other proto-based plugins actually work now.
+  - `fetchProto` is now implemented entirely in JS using the bundled protobufjs (mirrors `lnreader-plugins/src/lib/fetch.ts:fetchProto`, gRPC-Web framing included). The Kotlin stub that returned `{}` is gone, so proto-based plugins actually work now.
   - Default headers synced with LNReader's `makeInit` (drop `Cache-Control: max-age=0`, add `Accept-Encoding: gzip, deflate`); only auto-managed encoding values are stripped on the Kotlin side so plugins can still pass `identity` etc. through.
   - `LocalStorage` / `SessionStorage` shims now match LNReader's per-instance dict semantics instead of returning a single SharedPreferences blob, which silently broke any plugin that tried to read individual keys off the result.
   - Added `@/types/constants` to `require_impl.js` so plugins like novelfire that import path-aliased modules from the LNReader build resolve at runtime (tsc preserves these aliases verbatim in compiled output).
   - Bundled 7 additional runtime libraries (buffer, fetch-globals, text-encoding, htmlparser2, crypto-js, pako, protobufjs) needed by the full LNReader plugin surface (~1.3 MB total).
 - Fix `MergedSource` and other entries in `BlacklistedSources.HIDDEN_SOURCES` leaking into global search, the migration target list, and the per-language source toggle. Centralized via new `SourceManager.getVisibleCatalogueSources()` / `getVisibleOnlineSources()` helpers (mirrors TachiyomiSY's `AndroidSourceManager` pattern); call sites switched over.
 - Fix the browse-page extension filter screen sometimes rendering permanently blank when opened before the bottom-sheet ever loaded available extensions/plugins. `ExtensionFilterController` now kicks `findAvailableExtensions()` / `refreshAvailablePlugins()` if either flow is empty, and re-renders whenever either emits.
-- Fix metadata enrichment, namespace search, and page previews silently not firing for Pururin / Tsumino / MangaDex / HBrowse / 8Muses / LANraragi extensions: the EXH `DELEGATED_SOURCES` table only had NHentai. Restored the other six entries (matches TachiyomiSY); installed extensions now get wrapped with `EnhancedHttpSource`. `exh.source.handleSourceLibrary()` (previously a no-op stub) now recomputes `metadataDelegatedSourceIds`, `nHentaiSourceIds`, `mangaDexSourceIds`, `lanraragiSourceIds`, and `LIBRARY_UPDATE_EXCLUDED_SOURCES` whenever a source delegates.
-- Fix `LibraryUpdateJob` running Pururin / NHentai delegated sources through the standard library updater (likely producing 429s or wrong chapter data) — replaced the hardcoded `EH_SOURCE_ID || EXH_SOURCE_ID` check with `LIBRARY_UPDATE_EXCLUDED_SOURCES`, which is now correctly populated.
-- Fix the eHentai extension showing as installable in browse and counting toward update-badges. `ExtensionApi` now filters `BlacklistedSources.BLACKLISTED_EXTENSIONS` at the parse step.
+- Fix metadata enrichment, namespace search, and page previews silently not firing for six extensions: the `DELEGATED_SOURCES` table only had one. Restored the other six entries (matches TachiyomiSY); installed extensions now get wrapped with `EnhancedHttpSource`. `exh.source.handleSourceLibrary()` (previously a no-op stub) now recomputes the delegated source ids and `LIBRARY_UPDATE_EXCLUDED_SOURCES` whenever a source delegates.
+- Fix `LibraryUpdateJob` running delegated gallery sources through the standard library updater (likely producing 429s or wrong chapter data) — replaced the hardcoded `EH_SOURCE_ID || EXH_SOURCE_ID` check with `LIBRARY_UPDATE_EXCLUDED_SOURCES`, which is now correctly populated.
+- Fix the built-in gallery extension showing as installable in browse and counting toward update-badges. `ExtensionApi` now filters `BlacklistedSources.BLACKLISTED_EXTENSIONS` at the parse step.
 - Fix `ExtensionManager.updatedInstalledExtensionsStatuses` pinning an extension to `isObsolete = true` forever once flagged, even after it returned to the available list (inverted condition rewrote the same value back).
 - Fix novel chapter downloads silently sticking at `DOWNLOADING` forever and blocking the queue — replaced the brittle `download.source is TextSource && is NovelSource` / `is HttpSource` else-if chain with a typed `when()` that errors on unknown source types.
 - Fix `.nomedia` not being created in download chapter directories on devices using SAF — `UniFile.renameTo` invalidates the `DocumentFile` handle on many devices, so the post-rename create silently no-op'd. Now writes `.nomedia` before the rename. CBZ branch correctly skips.
@@ -300,7 +309,7 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
 - Add Gradle sticky-disk cache (separate cache keys for PR vs release builds for untrusted fork code)
 - Pin R8 to 8.13.19 to parse Kotlin 2.3 metadata (AGP 8.12 ships an older R8 that spams warnings)
 - Update repository URLs from ig4e to HayaiApp organization (tracker user-agents, AppUpdateChecker, nightly release target, GitHub links)
-- Add scraped NHentai tags JSON assets and scrape_nhtags.py tool script
+- Add gallery tags JSON assets and the script that updates them
 - Separate splash and notification icon drawables: splash uses 288dp at 0.72 scale, notification uses 24dp at 0.92 scale for status bar visibility
 - Performance optimizations from perf-optimizations branch:
   - BrowseSourcePresenter: cheap sourceManager.get() before awaitCatalogueSource; load saved searches async
@@ -330,10 +339,10 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
 - Harden EXH recommendation sources and config parsing against crashes
 - Harden general crash handling and extension loading
 - Handle source popups as separate WebView instances (#608)
-- Fix E-Hentai previews and description layout
+- Fix gallery previews and description layout
 - Fix namespace tag position/style, page preview, and description state
 - Fix preview images, popular pagination, and manga detail UX
-- Manga detail and EHentai miscellaneous fixes
+- Manga detail and gallery miscellaneous fixes
 
 ### Other
 - Speed up CI builds with Gradle caching and parallelism
@@ -346,23 +355,23 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Additions
 - Add first-class hentai source support (ported from TachiyomiSY)
-  - E-Hentai / ExHentai: full browsing, login, metadata, favorites sync, auto-update, gallery import
-  - NHentai, 8Muses, HBrowse, Pururin, Tsumino, LANraragi built-in sources
-  - MangaDex enhanced: OAuth login, follows sync, similar manga, API metadata
+  - Gallery sources: full browsing, login, metadata, favorites sync, auto-update, gallery import
+  - Six more built-in gallery sources
+  - Enhanced source: OAuth login, follows sync, similar manga, API metadata
   - MergedSource for combining chapters from multiple sources
 - Add metadata system with namespaced tags, database storage, and per-source detail screens
 - Add smart search engine with fuzzy title matching
-- Add recommendations system (AniList, MyAnimeList, MangaUpdates, Comick, MangaDex)
+- Add recommendations system (AniList, MyAnimeList, MangaUpdates and comic sources)
 - Add page preview system for gallery thumbnails
 - Add Data Saver with 4 modes: Off, wsrv.nl, Custom Server, Proxy (wsrv.nl via custom)
   - Full image processing: quality, format, resize, fit modes, brightness, contrast, saturation, sharpen, blur, filters
   - Support for custom hayai-image-proxy server
-- Add E-Hentai tag autocomplete with 136,000+ tags loaded from JSON assets
-- Add deep link handling for 7 domains (e-hentai.org, exhentai.org, nhentai.net, mangadex.org, etc.)
-- Add EH/ExH and MangaDex source logos
+- Add gallery tag autocomplete with 136,000+ tags loaded from JSON assets
+- Add deep link handling for 7 source domains
+- Add logos for the built-in sources
 
 ### Changes
-- E-Hentai alt server retry now supported (Page.url changed to mutable)
+- Gallery alt server retry now supported (Page.url changed to mutable)
 - Metadata automatically persists to database via MetadataSource interface
 - Genre chips now have dark mode color variants
 - Rating display now color-coded (red → orange → yellow → green)
@@ -371,9 +380,9 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Fixes
 - Fix ComikeyHandler NPE on missing href field
-- Fix HBrowse empty error messages for missing table sections
+- Fix a gallery source's empty error messages for missing table sections
 - Fix recommendation screen navigation (clicking manga now opens details)
-- Fix MangaDex OAuth token persistence (uses PreferenceStore instead of missing MdList tracker)
+- Fix OAuth token persistence (uses PreferenceStore instead of a missing tracker)
 - Fix smart search engine missing async import
 - Fix Manga type mismatches across recommendation system
 
@@ -384,17 +393,17 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
 - Add proper loading and empty states to all EXH screens
 - Consolidate preference duplication (useJapaneseTitle)
 - Wire MetadataSource DI with 3 interactor implementations
-- Refactor E-Hentai tags from 28K lines of Kotlin to JSON assets (2.9 MB, runtime loading with cache)
+- Refactor gallery tags from 28K lines of Kotlin to JSON assets (2.9 MB, runtime loading with cache)
 
 ## [1.15.0]
 
 ### Additions
 - Add configurable preload-ahead slider in reader settings (1–20 pages, applies immediately while reading)
 - Add Compose-based metadata and continue/start-reading UI on manga details
-- Add Compose-based filter UI, E-Hentai settings, and source icons
+- Add Compose-based filter UI, gallery settings, and source icons
 - Allow sharing crash logs directly from the crash screen
-- Add "Refresh igneous cookie" option in E-Hentai advanced login settings
-- Add custom igneous cookie dialog in E-Hentai login
+- Add "Refresh cookie" option in the gallery source's advanced login settings
+- Add custom cookie dialog in the gallery source login
 - Add random library sort
 - Add the ability to save search queries
 - Add toggle to enable/disable hide source on swipe (@Hiirbaf)
@@ -438,10 +447,10 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
 - Fix crashes caused by RecyclerView stable id (@MuhamadSyabitHidayattulloh)
 - Fix paused download notification is not shown (@MuhamadSyabitHidayattulloh)
 - Disable auto refresh entry from Local Source (@lalalasupa0)
-- Fix E-Hentai/ExHentai igneous cookie "mystery" being stored as valid (now rejected with error)
-- Fix E-Hentai page loading and retry (retry now re-fetches image URL with nl= server switch)
-- Fix ExHentai 509 quota exceeded detection
-- Fix E-Hentai chapter list NPE on missing/malformed gallery data
+- Fix gallery login cookie "mystery" being stored as valid (now rejected with error)
+- Fix gallery page loading and retry (retry now re-fetches image URL with nl= server switch)
+- Fix gallery 509 quota exceeded detection
+- Fix gallery chapter list NPE on missing/malformed gallery data
 - Fix Data Saver not applied in reader and downloads
 - Fix extension download stuck on pending state
 - Only solve Cloudflare with WebView if it's not geoblock (@AwkwardPeak7)
@@ -1247,7 +1256,7 @@ The format is simplified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Changes
 - Rename project to Yōkai (Z)
-- Replace Tachiyomi's purged extensions with Keiyoushi extensions (Temporary solution until I ported custom extension repo feature) (Z)
+- Replace Tachiyomi's purged extensions with a community repository (Temporary solution until I ported custom extension repo feature) (Z)
 - Unread count now respect scanlator filter (J2K)
 
 ### Fixes

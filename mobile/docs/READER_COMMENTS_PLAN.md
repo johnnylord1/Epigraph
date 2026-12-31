@@ -40,8 +40,8 @@ livros locais (EPUB/PDF não têm site), desktop.
 - Os sites não inventam sistemas próprios na maioria: usam Disqus, os comentários nativos do
   WordPress (com ou sem wpDiscuz) ou, mais raro, comentários do Facebook. Temas de mangá em
   WordPress (Madara, MangaThemesia) oferecem essas opções na configuração do tema.
-- MangaDex: a API só dá o id do tópico e o número de respostas via `/statistics`; o texto fica no
-  fórum ([docs](https://api.mangadex.org/docs/01-concepts/comments)).
+- Source A: a API só dá o id do tópico e o número de respostas via `/statistics`; o texto fica no
+  fórum.
 
 ### Verificado na prática (2026-10-25)
 
@@ -56,7 +56,7 @@ livros locais (EPUB/PDF não têm site), desktop.
   `isDeletedByAuthor`, `isEdited`, `isSpam`, `isApproved`, `isFlagged`; e `author` com `name`,
   `username`, `avatar`, `isAnonymous`, `profileUrl`.
 - Em sites WordPress com o plugin do Disqus, o identificador do tópico vem como
-  `"<post_id> <guid>"` (visto em threads reais de MangaThemesia e mangakakalot).
+  `"<post_id> <guid>"` (visto em threads reais de MangaThemesia e Source G).
 - `curl` direto nas páginas de capítulo voltou 403/página de desafio: **todo acesso ao site precisa
   passar pelo cliente com Cloudflare do app**. Um dos sites testados redirecionava para um domínio de
   tráfego suspeito, então as fixtures devem ser capturadas pelo próprio app (§9), nunca navegando.
@@ -74,7 +74,7 @@ mede isso antes de escrever parser.
 | Facebook | `fb-comments`, `connect.facebook.net` | não suportado (exige SDK/login) → "Abrir no site" | — | — |
 | Desconhecido | nada acima | "Abrir no site" | — | — |
 
-Adaptadores por site (MangaDex fórum, Webtoons, Asura, Bato) ficam para depois e só entram se a
+Adaptadores por site (Source A fórum, Source D, Source C) ficam para depois e só entram se a
 fase 0 mostrar que valem a pena.
 
 ## 4. Arquitetura (mobile)

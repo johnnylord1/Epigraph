@@ -2,7 +2,7 @@
 
 ## Cause
 
-A comic extension setting chosen on the phone, such as Mangakakalot's preferred mirror, never reached the
+A comic extension setting chosen on the phone, such as Source G's preferred mirror, never reached the
 desktop. The desktop's copy of the extension kept its default mirror, which now redirects to a site it
 cannot parse, so the same source worked on one device and failed on the other.
 

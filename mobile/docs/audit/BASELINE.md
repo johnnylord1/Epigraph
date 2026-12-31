@@ -293,7 +293,7 @@ tests directly:
 | Test | Result |
 |---|---|
 | Synthetic LNReader plugin through QuickJS/bridge | Passed |
-| Pinned Royal Road plugin from the official LNReader repository through the production broker | Passed |
+| Pinned Novel source A plugin from the official LNReader repository through the production broker | Passed |
 | Instrumentation total | **2/2 passed** |
 
 The live plugin is fetched from the exact tagged LNReader file via jsDelivr. This

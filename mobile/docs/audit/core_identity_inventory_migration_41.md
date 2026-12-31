@@ -23,7 +23,7 @@ Core. The later unpaired-retention correction supersedes the original
 last-known-good metadata with `initialized = true`. Opening a title while
 unpaired therefore renders its persisted metadata and existing local chapters
 without first requiring Core credentials. While paired, explicit refreshes and
-missing chapter data still use the authenticated Core source. An Asura Scans
+missing chapter data still use the authenticated Core source. An Source C
 title loaded 25 chapters and a real reader page. A separate source which no
 longer provides pages returned the same upstream error through direct Suwayomi
 GraphQL, so it was not classified as a mobile or Core regression.

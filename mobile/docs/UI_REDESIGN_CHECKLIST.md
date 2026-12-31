@@ -155,7 +155,7 @@ Tipo: tela · sub · sheet · dialog · menu · popup · hud · momento · globa
 | Pré-migração + sheet | `PreMigrationController.kt`, `MigrationBottomSheetDialog.kt` | V | migração | sub | feito* |
 | Lista de migração + diálogos (3) | `MigrationListController.kt` | V | pré-migração | sub | feito |
 | Busca de migração | `ui/migration/SearchController.kt` | V | migração | sub | feito* |
-| Smart search / batch add / follows MangaDex | `exh/ui/smartsearch`, `exh/ui/batchadd`, `exh/md/follows` | C | Browse | sub | feito |
+| Smart search / batch add / follows Source A | `exh/ui/smartsearch`, `exh/ui/batchadd`, `exh/md/follows` | C | Browse | sub | feito |
 | Intercept (links) | `exh/ui/intercept/InterceptActivity.kt` + diálogos (2) | V | link externo | tela | feito* |
 
 ## F6 — Configurações
@@ -184,7 +184,7 @@ Tipo: tela · sub · sheet · dialog · menu · popup · hud · momento · globa
 | Avançado legado + diálogos (6) | `legacy/SettingsAdvancedLegacyController.kt` | V | Avançado | sub | feito* |
 | Epigraph Core (sync) | `SettingsepigraphCoreController.kt`, `SettingsepigraphCoreScreen.kt` | C | Configurações | sub | feito* |
 | Pareamento com o Core | `epigraph/sync/core/pairing/epigraphCorePairingController.kt` | V | Epigraph Core | sub | feito* |
-| E-Hentai / MangaDex | `SettingsEhController.kt`, `exh/ui/settings/*` | C | Configurações | sub | feito* |
+| Galerias / Source A | `SettingsEhController.kt`, `exh/ui/settings/*` | C | Configurações | sub | feito* |
 | Limpar banco + diálogo | `database/ClearDatabaseController.kt` | V | Avançado | sub | feito* |
 | Debug / workers / schema de backup | `debug/*` | V | Avançado | sub | feito* |
 | Storybook | `settings/screen/advanced/StoryBookScreen.kt` | C | Debug | sub | feito* |
@@ -204,7 +204,7 @@ Tipo: tela · sub · sheet · dialog · menu · popup · hud · momento · globa
 | Reconciliação de extensões (sync) | `epigraph/sync/core/extensions/ExtensionReconciliationActivity.kt` | C | sync | tela | feito |
 | Dependência LNReader | `epigraph/sync/core/novels/LnReaderDependencyActivity.kt` | V | sync | tela | feito |
 | Instalação de extensão | `extension/util/ExtensionInstallBroadcast.kt` | V | instalar | tela | limitação — por contrato: Package Installer visível do sistema (AGENTS.md), fora do alcance do tema |
-| Logins EH / MangaDex | `exh/ui/login/*`, `exh/md/MangaDexLoginActivity.kt` | V+C | Config. | tela | feito |
+| Logins EH / Source A | `exh/ui/login/*`, `exh/md/MangaDexLoginActivity.kt` | V+C | Config. | tela | feito |
 | Momento: importação concluída | `SettingsDataScreen.kt` / restore | C | restaurar backup | momento | feito — restauração não disparada; importação de livro verificada (`f8-moment-import-*`) |
 | Momento: backup concluído | `SettingsDataScreen.kt` / create | C | criar backup | momento | feito — não disparado no emulador |
 

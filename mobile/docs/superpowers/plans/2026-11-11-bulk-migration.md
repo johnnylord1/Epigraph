@@ -8,7 +8,7 @@
 
 **Tech Stack:** Kotlin, coroutines, JUnit Jupiter, existing Material3 components.
 
-**Spec:** User request of 2026-11-11: unreliable automatic/manual matching (including Bleach and Mangakakalot); migration entry point in update error/skipped report.
+**Spec:** User request of 2026-11-11: unreliable automatic/manual matching (including Bleach and Source G); migration entry point in update error/skipped report.
 
 ## Constraints
 
@@ -49,5 +49,5 @@ Files: report-target helper/test, `LibraryUpdateReportScreenModel.kt`, `LibraryU
 - Latest targeted unit-test results: 34 tests, zero failures or errors; covers search, matching, migration flags, source selection, migration adapter and report targets.
 - `:app:lintDevDebug` passed with zero errors before the final catalogue-title persistence correction. The final correction passed the focused tests and `:app:assembleDevLocal`.
 - API 36 emulator with an isolated `devLocal` install verified that the Errors tab started a single migration from three report entries, omitting a duplicate and a removed title. The Skipped tab started a migration only for Naruto. The report stayed open when no eligible works remained.
-- Mangakakalot 1.6.24 found Bleach automatically from a work with a custom display title. Manual search ranked Bleach before Bleach (Colored). The initial search took longer while the source presented a Cloudflare challenge.
+- Source G 1.6.24 found Bleach automatically from a work with a custom display title. Manual search ranked Bleach before Bleach (Colored). The initial search took longer while the source presented a Cloudflare challenge.
 - Emulator migration exposed an existing overwrite of the destination catalogue title by the display title. A failing adapter test reproduced it. After the correction, an emulator database check confirmed that only Bleach migrated and that its catalogue title and custom display title stayed separate. The isolated test database and report were restored afterward.
