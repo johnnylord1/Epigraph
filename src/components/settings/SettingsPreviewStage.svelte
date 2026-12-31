@@ -245,11 +245,11 @@
         </div>
       {:else}
         <div class="ep-spv__home" aria-hidden="true">
-          <Cover src={featured.src} size="sm" className="ep-spv__home-cover" />
+          <Cover src={featured.src} size="sm" className="ep-spv__home-cover" read={0.4} />
           <div class="ep-spv__home-copy">
             <span class="ep-spv__home-title ep-trunc">{featured.title}</span>
-            <span>{$_("detail_chapterNumber", { value: 12 })}</span>
-            <span class="ep-spv__home-go">{$_("home_continueReading")}</span>
+            <span class="ep-spv__home-go">{$_("home.continueChapter", { number: 12 })}</span>
+            <span class="ep-spv__home-far">{$_("home_inLibraryProgress", { read: 12, total: 30 })}</span>
           </div>
         </div>
       {/if}
@@ -571,10 +571,14 @@
     font: 500 17px/20px var(--ep-font-display);
   }
 
+  .ep-spv__home-far {
+    color: var(--ep-ink-3);
+  }
+
   .ep-spv__home-go {
     margin-top: 6px;
     color: var(--ep-accent);
-    font: 500 15px/18px var(--ep-font-display);
+    font: 600 13px/18px var(--ep-font-ui);
   }
 
   .ep-spv__wall {

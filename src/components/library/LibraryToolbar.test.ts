@@ -230,7 +230,7 @@ describe("LibraryToolbar", () => {
         onDetails: vi.fn(),
       },
     });
-    expect(screen.queryByText("Continue reading")).toBeNull();
+    expect(screen.queryByText(/^Continue/)).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
     expect(onResume).toHaveBeenCalledTimes(1);
   });
@@ -244,7 +244,7 @@ describe("LibraryToolbar", () => {
         title: "The Lantern Keeper",
         author: "Mira Sol",
         coverSrc: null,
-        eyebrow: "Where you stopped · Chapter 88 of 140",
+        eyebrow: "87 of 140 read",
         detail: "Chapter 88 · Night Ledger",
         alsoReading: [],
         onResume,
@@ -253,7 +253,7 @@ describe("LibraryToolbar", () => {
       },
     });
 
-    await fireEvent.click(screen.getByRole("button", { name: /Continue reading/ }));
+    await fireEvent.click(screen.getByRole("button", { name: "Continue from chapter 88" }));
     await fireEvent.click(screen.getByRole("button", { name: "Open details: The Lantern Keeper" }));
     expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "More for The Lantern Keeper" }));
@@ -270,7 +270,7 @@ describe("LibraryToolbar", () => {
         title: "Salt and Static",
         author: "",
         coverSrc: null,
-        eyebrow: "Where you stopped",
+        eyebrow: "1 of 12 read",
         detail: "Chapter 1",
         alsoReading: [],
         onResume: vi.fn(),

@@ -520,15 +520,14 @@
     forgetRow = prepareChapterSoon(chapter, PREPARE_ROW_MS);
   }
 
-  // The ribbon says where you stopped; an untitled chapter leaves room for the page as well.
+  // The ribbon names the chapter; an untitled one leaves room for the page as well.
   const resumeEyebrow = $derived.by(() => {
     const ch = continueChapter?.chapter;
     const lastPage = ch?.lastPageRead ?? 0;
-    if (!ch || lastPage <= 0 || mangaChapterSecondaryLabel(ch)) return $_("home_whereYouStopped");
-    const where = ch.pageCount > 0
+    if (!ch || lastPage <= 0 || mangaChapterSecondaryLabel(ch)) return "";
+    return ch.pageCount > 0
       ? $_("detail_ribbon_pageOf", { page: lastPage + 1, total: ch.pageCount })
       : $_("detail_ribbon_page", { page: lastPage + 1 });
-    return `${$_("home_whereYouStopped")} · ${where}`;
   });
 
   const statusLabel     = $derived.by(() => manga?.status && manga.status.toUpperCase() !== "UNKNOWN" ? formatWorkStatus(manga.status) : null);
@@ -1175,7 +1174,8 @@
     onTagClick={(g) => { openSearchBrowseFeatured(g); setActiveManga(null); }}
     continueEyebrow={peekNotInLibrary
       ? peekSourceName ? $_("detail.ribbon.notInLibrary", { source: peekSourceName }) : $_("detail.ribbon.notInLibraryPlain")
-      : continueChapter?.type === "continue" ? resumeEyebrow : continueChapter?.type === "reread" ? $_("detail.actions.readAgain") : $_("library_status_notStarted")}
+      : continueChapter?.type === "continue" ? resumeEyebrow : ""}
+    continueResuming={!peekNotInLibrary && continueChapter?.type === "continue"}
     continueDetail={continueChapter ? mangaChapterTitle(continueChapter.chapter) : ""}
     continueActionLabel={continueChapter
       ? continueChapter.type === "continue"
@@ -1416,7 +1416,7 @@
               <span class="grid-cell-title">{mangaChapterPrimaryLabel(ch)}</span>
               {#if secondaryLabel}<span class="grid-cell-sub">{secondaryLabel}</span>{/if}
               <span class="chapter-progress" class:is-empty={gridProgress <= 0}><span class="chapter-progress__fill" style={`width: ${gridProgress}%`}></span></span>
-              {#if ch.isDownloaded}<span class="grid-cell-dl" title={$_("detail.stats.downloaded")}></span>{/if}
+              {#if ch.isDownloaded}<span class="grid-cell-dl" title={$_("detail_stats_downloadedOne")}></span>{/if}
               {#if ch.isRead}<span class="grid-cell-dot"></span>{/if}
               {#if enqueueing.has(ch.id)}<span class="grid-cell-spinner"><CircleNotch size={10} weight="light" class="anim-spin" /></span>{/if}
             </button>
@@ -1440,7 +1440,7 @@
                 {ch.lastPageRead && ch.lastPageRead > 0 && !ch.isRead ? $_("detail_pageNumber", { value: ch.lastPageRead + 1 }) : effectiveScanlator(ch, sourceScanlatorFallback)}
               </span>
               <span class="ch-pages">{(ch.pageCount ?? 0) > 0 ? $_("bookDetail_pageCount", { count: ch.pageCount }) : ""}</span>
-              <span class="ch-date">{ch.uploadDate ? formatDate(ch.uploadDate) : ""}</span>
+              <span class="ch-date">{Number(ch.uploadDate) > 0 ? formatDate(ch.uploadDate) : ""}</span>
               <div class="ch-status" class:ch-status-downloaded-row={ch.isDownloaded} class:ch-status-downloading-row={isDownloading} class:ch-status-read-row={ch.isRead}>
                 <span class="ch-status-read">
                   {#if ch.isRead}
@@ -1454,7 +1454,7 @@
                     {:else if isDownloading}
                       <CircleNotch size={14} weight="regular" class="anim-spin enqueue-icon" />
                     {:else if ch.isDownloaded}
-                      <DownloadSimple size={14} weight="fill" class="ch-check-dl" title={$_("detail.stats.downloaded")} />
+                      <DownloadSimple size={14} weight="fill" class="ch-check-dl" title={$_("detail_stats_downloadedOne")} />
                     {/if}
                   </span>
                   <span class="ch-status-hover">

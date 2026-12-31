@@ -65,7 +65,7 @@ test("marking a book unread takes it back to the start and offers to start it", 
     expect(saved?.progressPercent).toBe(0);
     expect(saved?.resetAt).toBeGreaterThan(0);
     await expect.poll(ribbonAction).toContain("Start reading");
-    expect(ribbonAction()).not.toContain("Continue reading");
+    expect(ribbonAction()).not.toContain("Continue");
   } finally {
     cleanup();
     store.activeBookId = previousId;

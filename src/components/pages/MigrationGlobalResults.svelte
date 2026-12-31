@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { readableErrorText } from "../../lib/i18n/networkErrorText";
   import type { MigrationResultOption } from "./MigrationResultList.svelte";
 
   export interface MigrationSourceGroup {
@@ -98,7 +99,7 @@
 {/if}
 
 {#if error}
-  <p class="mg-note is-warn" role="alert">{error}</p>
+  <p class="mg-note is-warn" role="alert">{readableErrorText(error)}</p>
 {/if}
 
 <div class="mg-list">

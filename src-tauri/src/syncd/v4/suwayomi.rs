@@ -1946,7 +1946,7 @@ pub(super) async fn capture_comic_library_baseline(
             read_nodes(
                 state,
                 &session,
-                COMIC_CHAPTERS_QUERY,
+                COMIC_BASELINE_CHAPTERS_QUERY,
                 "chapters",
                 CHAPTER_PAGE_SIZE,
                 json!({ "ids": ids }),
@@ -2209,6 +2209,10 @@ fn plan_comic_library_baseline(
         }
     }
 
+    let mut chapters_per_work = HashMap::<i64, i64>::new();
+    for id in chapters.iter().filter_map(|chapter| chapter["mangaId"].as_i64()) {
+        *chapters_per_work.entry(id).or_default() += 1;
+    }
     for chapter in chapters {
         let Some(work_key) = chapter["mangaId"]
             .as_i64()
@@ -2227,7 +2231,8 @@ fn plan_comic_library_baseline(
             continue;
         }
         let key = canonical_chapter_key(work_key, url);
-        let progress = match stored_record("comic.chapter", &key) {
+        let stored_chapter = stored_record("comic.chapter", &key);
+        let progress = match stored_chapter {
             None => desktop,
             Some(record) => {
                 // A tombstone or an explicit reset is Core's decision, which the baseline never
@@ -2245,20 +2250,36 @@ fn plan_comic_library_baseline(
                 merged
             }
         };
-        out.push((
-            "comic.chapter",
-            key,
-            json!({
-                "workKey": work_key,
-                "url": url,
-                "name": chapter["name"],
-                "chapterNumber": chapter["chapterNumber"],
-                "scanlator": chapter["scanlator"],
-                "isRead": progress.read,
-                "isBookmarked": progress.bookmarked,
-                "lastPageRead": progress.page,
-            }),
-        ));
+        let mut payload = json!({
+            "workKey": work_key,
+            "url": url,
+            "name": chapter["name"],
+            "chapterNumber": chapter["chapterNumber"],
+            "scanlator": chapter["scanlator"],
+            "isRead": progress.read,
+            "isBookmarked": progress.bookmarked,
+            "lastPageRead": progress.page,
+        });
+        // A chapter Core already has keeps the place and dates its own device gave it.
+        if stored_chapter.is_none() {
+            let count = chapter["mangaId"]
+                .as_i64()
+                .and_then(|id| chapters_per_work.get(&id))
+                .copied()
+                .unwrap_or_default();
+            // Suwayomi counts from the oldest chapter, starting at 1; phones and backups count from
+            // the newest, starting at 0.
+            if let Some(place) = whole_number(&chapter["sourceOrder"]) {
+                payload["sourceOrder"] = json!((count - place).max(0));
+            }
+            if let Some(seconds) = whole_number(&chapter["fetchedAt"]).filter(|at| *at > 0) {
+                payload["dateFetch"] = json!(seconds.saturating_mul(1000));
+            }
+            if let Some(at) = whole_number(&chapter["uploadDate"]).filter(|at| *at > 0) {
+                payload["dateUpload"] = json!(at);
+            }
+        }
+        out.push(("comic.chapter", key, payload));
     }
     out
 }
@@ -2574,6 +2595,16 @@ const COMIC_CHAPTERS_QUERY: &str = r#"
   query EpigraphV4ComicChapters($ids: [Int!]!, $first: Int!, $offset: Int!) {
     chapters(filter: { mangaId: { in: $ids } }, orderBy: ID, orderByType: ASC, first: $first, offset: $offset) {
       nodes { id mangaId url name chapterNumber scanlator isRead isBookmarked lastPageRead pageCount }
+      pageInfo { hasNextPage }
+    }
+  }
+"#;
+
+/// Chapters as another device needs them to list a work it has never opened: with their place and dates.
+const COMIC_BASELINE_CHAPTERS_QUERY: &str = r#"
+  query EpigraphV4ComicBaselineChapters($ids: [Int!]!, $first: Int!, $offset: Int!) {
+    chapters(filter: { mangaId: { in: $ids } }, orderBy: ID, orderByType: ASC, first: $first, offset: $offset) {
+      nodes { id mangaId url name chapterNumber scanlator isRead isBookmarked lastPageRead sourceOrder fetchedAt uploadDate }
       pageInfo { hasNextPage }
     }
   }
@@ -2987,6 +3018,13 @@ fn scalar_text(value: &Value) -> Option<String> {
         Value::Number(value) => Some(value.to_string()),
         _ => None,
     }
+}
+
+/// Suwayomi sends 64-bit numbers as text.
+fn whole_number(value: &Value) -> Option<i64> {
+    value
+        .as_i64()
+        .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
 }
 
 async fn read_nodes(
@@ -4063,6 +4101,44 @@ mod baseline_plan_tests {
         assert!(of_type(&planned, "comic.work").is_empty());
         assert_eq!(of_type(&planned, "comic.category").len(), 1);
         assert_eq!(of_type(&planned, "comic.category_assignment").len(), 1);
+    }
+
+    #[test]
+    fn a_new_chapter_carries_its_place_and_dates_the_way_phones_count_them() {
+        let library = vec![work(1, "https://s/a", "Alpha", true)];
+        let mut chapters = Vec::new();
+        for place in 1..=3 {
+            let read = place != 2;
+            let mut row = chapter(place, 1, &format!("https://s/a/{place}"), read, false, 0);
+            row["sourceOrder"] = json!(place);
+            row["fetchedAt"] = json!("1700000000");
+            row["uploadDate"] = json!("1690000000000");
+            chapters.push(row);
+        }
+        let planned = plan_comic_library_baseline(&library, &chapters, &[], &BTreeMap::new());
+        let sent = of_type(&planned, "comic.chapter");
+        // The unread one stays home, but still counts for the places of the others.
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].2["name"], "Chapter 1");
+        assert_eq!(sent[0].2["sourceOrder"], 2);
+        assert_eq!(sent[1].2["name"], "Chapter 3");
+        assert_eq!(sent[1].2["sourceOrder"], 0);
+        assert_eq!(sent[0].2["dateFetch"], 1_700_000_000_000_i64);
+        assert_eq!(sent[0].2["dateUpload"], 1_690_000_000_000_i64);
+
+        // Known already and read further here: only the progress goes out.
+        let mut stored = store(&planned);
+        for record in stored.values_mut() {
+            if record.payload.get("isRead").is_some() {
+                record.payload["isRead"] = json!(false);
+            }
+        }
+        let again = plan_comic_library_baseline(&library, &chapters, &[], &stored);
+        let again = of_type(&again, "comic.chapter");
+        assert_eq!(again.len(), 2);
+        assert!(again.iter().all(|(_, _, payload)| payload["isRead"] == true
+            && payload.get("sourceOrder").is_none()
+            && payload.get("dateFetch").is_none()));
     }
 
     #[test]

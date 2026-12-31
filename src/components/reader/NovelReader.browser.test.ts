@@ -132,10 +132,9 @@ describe("novel reader progress lifecycle", () => {
     return state;
   }
 
-  /** The detail page's continue ribbon: the chapter on its line, then "Continue reading". */
-  async function continueRibbonAt(chapter: string) {
-    await waitFor(() => expect(document.querySelector(".ep-rib__at")?.textContent).toContain(chapter));
-    return screen.getByRole("button", { name: "Continue reading" });
+  /** The detail page's continue ribbon: the action that names the chapter. */
+  function continueRibbonAt(chapter: number) {
+    return screen.findByRole("button", { name: `Continue from chapter ${chapter}` });
   }
 
   test("refreshes the Continue button and opens the latest position after sync", async () => {
@@ -149,7 +148,7 @@ describe("novel reader progress lifecycle", () => {
       novelId: "novel", chapterId: "chapter-107", chapterTitle: "Chapter 107", chapterProgress: 0.4, updatedAt: 2,
     });
     render(NovelDetail);
-    await continueRibbonAt("Chapter 107");
+    await continueRibbonAt(107);
 
     disk.state = updateNovelReadingProgress(disk.state, {
       novelId: "novel", chapterId: "chapter-148", chapterTitle: "Chapter 148", chapterProgress: 0.85, updatedAt: 3,
@@ -157,14 +156,14 @@ describe("novel reader progress lifecycle", () => {
     await reloadNovelLibraryState({ profileId: "test" });
     store.bumpContentSetupVersion();
 
-    await fireEvent.click(await continueRibbonAt("Chapter 148"));
+    await fireEvent.click(await continueRibbonAt(148));
     expect(store.activeNovelReader?.chapterId).toBe("chapter-148");
   });
 
   test("resumes from synced partial chapter progress past an earlier unread gap", async () => {
     seedDetailWithUnreadGap();
     const detail = render(NovelDetail);
-    await fireEvent.click(await continueRibbonAt("Chapter 148"));
+    await fireEvent.click(await continueRibbonAt(148));
     expect(store.activeNovelReader?.chapterId).toBe("chapter-148");
     detail.unmount();
 

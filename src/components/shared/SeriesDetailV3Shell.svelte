@@ -33,7 +33,10 @@
     progressPercent?: number;
     progressCaption?: string | null;
     chapterHeading?: string;
+    /** How far the reader is, in a few words; empty when the header beside it already says it all. */
     continueEyebrow?: string;
+    /** The reader goes back to a place, so the action names its chapter. */
+    continueResuming?: boolean;
     continueDetail?: string;
     continueQuote?: string;
     continueActionLabel?: string;
@@ -72,7 +75,8 @@
     progressPercent = 0,
     progressCaption,
     chapterHeading = translate("detail.stats.chapters"),
-    continueEyebrow = translate("home_continue_resume"),
+    continueEyebrow = "",
+    continueResuming = false,
     continueDetail = "",
     continueQuote = "",
     continueActionLabel = translate("home_continue_resume"),
@@ -243,6 +247,7 @@
             {#if onContinue}
               <ContinueRibbon
                 eyebrow={continueEyebrow}
+                resuming={continueResuming}
                 detail={continueDetail}
                 quote={continueQuote}
                 actionLabel={continueActionLabel}
@@ -1701,8 +1706,9 @@
   .focus-source { margin: 12px 0 0; color: var(--ep-ink-2); font-size: 12px; line-height: 18px; white-space: pre-line; }
   /* The 30px hit targets centre their icons; pulled up 4px so the icons sit where the mockup's 18px links put them. */
   .focus-action-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin: 12px 0 0; }
-  .focus-work-copy :global(.focus-ribbon) { --ep-rib-pad: 20px; --ep-rib-go-gap: 11px; --ep-rib-go-size: 17.5px; min-width: 0; margin-top: 38px; }
-  /* As in the mockup, a long "Chapter 243 · title" wraps to a second line instead of trailing off. */
+  .focus-work-copy :global(.focus-ribbon) { min-width: 0; margin-top: 38px; }
+  /* The narrow column gives a long chapter title a second line of its own, and how far below it. */
+  .focus-work-copy :global(.focus-ribbon .ep-rib__more) { flex-direction: column; gap: 0; }
   .focus-work-copy :global(.focus-ribbon .ep-rib__at) { display: -webkit-box; overflow: hidden; white-space: normal; text-wrap: pretty; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   /* Keep actions on one row at 1280px across locales; longer labels still wrap cleanly without colliding with More. */
   .focus-secondary-actions { display: flex; flex: 1 1 auto; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }

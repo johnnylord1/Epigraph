@@ -1698,7 +1698,7 @@ async fn open_tracker_oauth_window(
                 &label,
                 tauri::WebviewUrl::External(parsed),
             )
-            .title("Tracker Login")
+            .title("Epigraph")
             .on_navigation(move |next_url| {
                 if is_tracker_oauth_callback(next_url) {
                     let callback_url = next_url.to_string();

@@ -19,3 +19,15 @@ export function chapterLabelParts(name: string | null | undefined, number?: numb
 export function chapterLabel(name: string | null | undefined, number?: number | null): string {
   return chapterHeadingLine(chapterLabelParts(name, number));
 }
+
+/** Reads a line made by `chapterLabel` back into its number and title; null when it does not start with a number. */
+export function splitChapterLabel(line: string): { number: string; title: string } | null {
+  const [before, after] = translate("detail.chapterNumber", { value: "\n" }).split("\n");
+  if (!line.startsWith(before)) return null;
+  const rest = line.slice(before.length);
+  const number = /^\d+(?:\.\d+)?/.exec(rest)?.[0];
+  if (!number || !rest.startsWith(after, number.length)) return null;
+  const title = rest.slice(number.length + after.length);
+  if (!title) return { number, title: "" };
+  return title.startsWith(" · ") ? { number, title: title.slice(3) } : null;
+}

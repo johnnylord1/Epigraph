@@ -471,6 +471,26 @@ async fn start_restore(
     Ok(StartedRestore { id, initial_state })
 }
 
+/// Chapter places, counted from the newest. A device that never knew them sends every chapter at the
+/// same place, which would leave the next and the furthest chapter to chance; their numbers decide then.
+fn chapter_places(chapters: &[ImportChapter]) -> Vec<i64> {
+    let given = || chapters.iter().map(|chapter| chapter.source_order);
+    if chapters.len() < 2 || given().any(|place| place != chapters[0].source_order) {
+        return given().collect();
+    }
+    let mut newest_first: Vec<usize> = (0..chapters.len()).collect();
+    newest_first.sort_by(|a, b| {
+        chapters[*b]
+            .chapter_number
+            .total_cmp(&chapters[*a].chapter_number)
+    });
+    let mut places = vec![0; chapters.len()];
+    for (place, index) in newest_first.into_iter().enumerate() {
+        places[index] = place as i64;
+    }
+    places
+}
+
 /// A Mihon backup holding works, chapters and any supplied portable relations.
 fn encode_backup(works: &[ImportWork], categories: &[ImportCategory]) -> Vec<u8> {
     let total_chapters: usize = works.iter().map(|w| w.chapters.len()).sum();
@@ -500,7 +520,7 @@ fn encode_backup(works: &[ImportWork], categories: &[ImportCategory]) -> Vec<u8>
             .map_or(0, |(_, n)| *n);
         put_varint_field(&mut manga, 8, status as u64);
         put_varint_field(&mut manga, 13, work.date_added.max(0) as u64);
-        for chapter in &work.chapters {
+        for (chapter, place) in work.chapters.iter().zip(chapter_places(&work.chapters)) {
             encoded.clear();
             put_bytes_field(&mut encoded, 1, chapter.url.as_bytes());
             put_bytes_field(&mut encoded, 2, chapter.name.as_bytes());
@@ -515,7 +535,7 @@ fn encode_backup(works: &[ImportWork], categories: &[ImportCategory]) -> Vec<u8>
             put_varint_field(&mut encoded, 7, chapter.fetched_at.max(0) as u64);
             put_varint_field(&mut encoded, 8, chapter.upload_date.max(0) as u64);
             put_float_field(&mut encoded, 9, chapter.chapter_number);
-            put_varint_field(&mut encoded, 10, chapter.source_order.max(0) as u64);
+            put_varint_field(&mut encoded, 10, place.max(0) as u64);
             put_bytes_field(&mut manga, 16, &encoded);
         }
         for order in &work.category_orders {
@@ -756,6 +776,24 @@ mod tests {
         let mut varint = Vec::new();
         put_varint(&mut varint, u64::MAX);
         assert_eq!(varint.len(), 10);
+    }
+
+    #[test]
+    fn chapters_sent_without_a_place_are_put_in_order_by_number() {
+        let places = |chapters: Value| {
+            let variables = normalized_import(work(chapters)).unwrap();
+            let parsed: ImportWorksVariables = serde_json::from_value(variables).unwrap();
+            chapter_places(&parsed.works[0].chapters)
+        };
+        let chapter = |number: f64, place: i64| json!({ "url": format!("/c/{number}"),
+            "name": "C", "chapterNumber": number, "sourceOrder": place });
+        assert_eq!(
+            places(json!([chapter(2.0, 0), chapter(10.5, 0), chapter(1.0, 0)])),
+            [1, 0, 2]
+        );
+        // Places that were known stay, whatever the numbers say.
+        assert_eq!(places(json!([chapter(2.0, 0), chapter(10.5, 1)])), [0, 1]);
+        assert_eq!(places(json!([chapter(2.0, 7)])), [7]);
     }
 
     #[test]

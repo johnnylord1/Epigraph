@@ -358,6 +358,7 @@ async function readChapters(side: ComicSide, mangaIds: number[]): Promise<Map<nu
 
 function toImportWork(node: WorkDetailsNode): MihonImportWork {
   const ms = (value: string | number | null | undefined) => Number(value ?? 0) || 0;
+  const chapters = node.chapters?.nodes ?? [];
   return {
     sourceId: String(node.sourceId),
     url: node.url,
@@ -367,7 +368,7 @@ function toImportWork(node: WorkDetailsNode): MihonImportWork {
     genre: (node.genre ?? []).filter((genre) => typeof genre === "string" && genre.length > 0),
     status: node.status ?? null,
     dateAdded: ms(node.inLibraryAt) * 1000,
-    chapters: (node.chapters?.nodes ?? []).map((chapter) => ({
+    chapters: chapters.map((chapter) => ({
       url: chapter.url,
       name: chapter.name ?? "",
       scanlator: chapter.scanlator ?? null,
@@ -377,7 +378,8 @@ function toImportWork(node: WorkDetailsNode): MihonImportWork {
       fetchedAt: ms(chapter.fetchedAt) * 1000,
       uploadDate: ms(chapter.uploadDate),
       chapterNumber: Number.isFinite(chapter.chapterNumber) ? chapter.chapterNumber! : 0,
-      sourceOrder: Math.max(0, Math.trunc(chapter.sourceOrder ?? 0)),
+      // Suwayomi counts from the oldest chapter, starting at 1; a backup counts from the newest, starting at 0.
+      sourceOrder: Math.max(0, chapters.length - Math.trunc(chapter.sourceOrder ?? 0)),
     })),
   };
 }

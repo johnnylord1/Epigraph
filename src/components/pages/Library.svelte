@@ -185,6 +185,7 @@
   import { fetchSyncedComicHistory } from "../../lib/history/syncedComicHistory";
   import { chapterLabel } from "../../lib/library/chapterLabel";
   import { continueName, keepContinueNames } from "../../lib/library/continueNames.svelte";
+  import { loadSynopsis, plainSynopsis, synopsisOf } from "../../lib/library/synopses.svelte";
   import { latestHistoryEntry, resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
   import { prepareResumeSoon } from "../../lib/reader/chapterReadahead";
   import { naturalSortDir } from "../../lib/library/sortOrder";
@@ -1628,10 +1629,10 @@
           onOpen: () => openMangaDetail(candidate),
         };
       });
-    // The chapter's name is the line below, so the eyebrow says how far that is, as on Home.
+    // The ribbon names the chapter, so this says only how far that is, as on Home.
     const total = manga.chapterCount ?? manga.chapters?.totalCount ?? 0;
     const read = Math.max(0, total - (manga.unreadCount ?? 0));
-    const stopped = total > 0 ? $_("home_whereYouStoppedProgress", { values: { read, total } }) : $_("home_whereYouStopped");
+    const stopped = total > 0 ? $_("home_inLibraryProgress", { values: { read, total } }) : "";
     const started = Boolean(history) || read > 0;
     return {
       id: manga.id,
@@ -1639,7 +1640,10 @@
       author: manga.author ?? manga.artist ?? "",
       coverSrc: featuredCoverSrc(manga),
       eyebrow: started ? stopped : $_("home.inYourLibrary"),
+      progress: total > 0 ? read / total : null,
       detail: chapterLabel(continueName(continueScope, history) ?? history?.chapterName),
+      genres: manga.genre ?? [],
+      synopsis: synopsisOf(continueScope, manga.id),
       started,
       alsoReading,
       onResume: () => void resumeComic(manga),
@@ -1738,14 +1742,17 @@
     if (novel && (!local || novelAt > localAt)) {
       const chapter = getNovelResumeChapter(novelsLibraryState, novel.id);
       const { total = 0, read = 0 } = novelsShelf.cardContext.readCounts.get(novel.id) ?? {};
-      const stopped = total > 0 ? $_("home_whereYouStoppedProgress", { values: { read, total } }) : $_("home_whereYouStopped");
+      const stopped = total > 0 ? $_("home_inLibraryProgress", { values: { read, total } }) : "";
       return {
         id: novel.id,
         title: novel.title,
         author: novel.author ?? "",
         coverSrc: novel.coverUrl,
         eyebrow: novelAt > 0 ? stopped : $_("home.inYourLibrary"),
+        progress: total > 0 ? read / total : null,
         detail: novelAt > 0 ? chapterLabel(chapter?.title) : "",
+        genres: novel.tags ?? [],
+        synopsis: plainSynopsis(novel.description),
         started: novelAt > 0,
         alsoReading: buildAlsoReading(null, novel.id),
         onResume: () => resumeNovel(novel.id),
@@ -1754,13 +1761,20 @@
       };
     }
     if (!local) return null;
+    const localProgress = bookProgressByBookId.get(local.id);
+    const localRead = localProgress?.progressPercent ?? 0;
+    // Without a section or a page, the place itself is already the percentage.
+    const localPlaced = Boolean(localProgress?.sectionLabel || localProgress?.pageIndex);
     return {
       id: local.id,
       title: local.title,
       author: local.author ?? "",
       coverSrc: BookAssetResolver.resolveCoverSrc(local),
-      eyebrow: localAt > 0 ? $_("home_whereYouStopped") : $_("home.inYourLibrary"),
+      eyebrow: localAt <= 0 ? $_("home.inYourLibrary") : localPlaced ? $_("books_percentRead", { values: { percent: `${Math.round(localRead * 100)}%` } }) : "",
+      progress: localRead,
       detail: localAt > 0 ? bookPlaceLabel(local) : "",
+      genres: local.genres ?? [],
+      synopsis: plainSynopsis(local.description),
       started: localAt > 0,
       alsoReading: buildAlsoReading(local.id, null),
       onResume: () => { setActiveBookId(local.id); store.openBookReader(local.id); },
@@ -1770,6 +1784,13 @@
   });
 
   const featuredWork = $derived(visualLibrarySection === "books" ? featuredBook : featuredComic);
+
+  const featuredComicId = $derived(featuredComic?.id ?? null);
+  $effect(() => {
+    if (!libraryRuntimeReady || store.frontPage !== "library" || featuredComicId === null) return;
+    // Without the server, the one kept from last time stays.
+    void loadSynopsis(continueScope, featuredComicId).catch(() => {});
+  });
   const entireLibraryEmpty = $derived(allManga.length === 0 && store.books.length === 0 && novelsLibraryState.entries.length === 0);
 
   // A library already read at startup never loads its sources here, and the empty page names them.
@@ -3025,6 +3046,9 @@
               author={featuredWork.author}
               coverSrc={featuredWork.coverSrc}
               eyebrow={featuredWork.eyebrow}
+              progress={featuredWork.progress}
+              genres={featuredWork.genres}
+              synopsis={featuredWork.synopsis}
               detail={featuredWork.detail}
               started={featuredWork.started}
               alsoReading={featuredWork.alsoReading}

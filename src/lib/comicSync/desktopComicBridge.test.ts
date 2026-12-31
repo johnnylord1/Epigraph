@@ -65,6 +65,18 @@ describe("fillChapters", () => {
   const side = (name: "local" | "remote", answer: object, importWorks = vi.fn(async () => true)) =>
     ({ name, query: vi.fn(async () => answer), importWorks, fetchChapters: vi.fn(async () => {}) }) as any;
 
+  test("hands over the chapters in the order a backup counts them, newest first", async () => {
+    const nodes = [1, 2, 3].map((n) => ({ url: `/c/${n}`, name: `Chapter ${n}`, isRead: true, isBookmarked: false, lastPageRead: 0, chapterNumber: n, sourceOrder: n }));
+    const from = side("remote", details(7, { chapters: { nodes } }));
+    const to = side("local", details(9, {}));
+
+    await fillChapters(from, to, [{ key: comicKey("1", "/manga/a"), source: comic(7), target: comic(9) }], 0);
+
+    const [[batch]] = to.importWorks.mock.calls;
+    expect(batch[0].chapters.map((chapter: { url: string; sourceOrder: number }) => [chapter.url, chapter.sourceOrder]))
+      .toEqual([["/c/1", 2], ["/c/2", 1], ["/c/3", 0]]);
+  });
+
   test("copies the chapters and keeps the target's own details", async () => {
     const chapter = { url: "/c/1", name: "Chapter 1", isRead: true, isBookmarked: false, lastPageRead: 3, chapterNumber: 1, sourceOrder: 0 };
     const from = side("remote", details(7, { author: null, status: "UNKNOWN", inLibraryAt: 1, chapters: { nodes: [chapter] } }));

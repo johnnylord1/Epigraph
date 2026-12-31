@@ -2406,10 +2406,6 @@
   --ep-ib-size: 30px;
   --ep-rail-item: 40px;
   --ep-canvas-gap: 8px;
-  --ep-rib-pad: 20px;
-  --ep-rib-detail-size: 17px;
-  --ep-rib-go-size: 19.5px;
-  --ep-rib-go-gap: 12px;
   --ep-glow-blend: screen;
   --ep-glow-opacity: 0.30;
 }
@@ -2420,10 +2416,6 @@
     --ep-caption-w: 38px;
     --ep-ib-size: 26px;
     --ep-rail-item: 34px;
-    --ep-rib-pad: 14px;
-    --ep-rib-detail-size: 14px;
-    --ep-rib-go-size: 15.5px;
-    --ep-rib-go-gap: 8px;
   }
 }
 

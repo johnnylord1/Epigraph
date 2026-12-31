@@ -26,6 +26,7 @@
   import { comicSourceName } from "../../lib/library/comicFilters";
   import { chapterLabel } from "../../lib/library/chapterLabel";
   import { continueName, keepContinueNames } from "../../lib/library/continueNames.svelte";
+  import { loadSynopsis, plainSynopsis, synopsisOf } from "../../lib/library/synopses.svelte";
   import { resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
   import { prepareResumeSoon } from "../../lib/reader/chapterReadahead";
   import { isCompletedCategory, keepKnownCategoryMembers, normalizeCategories } from "../../lib/library/categories";
@@ -91,6 +92,7 @@
   import Cover from "../ui/Cover.svelte";
   import CoverLight from "../ui/CoverLight.svelte";
   import ContinueRibbon from "../ui/ContinueRibbon.svelte";
+  import WorkAbout from "../ui/WorkAbout.svelte";
   import { peekCoverHue, resolveCoverHue } from "../../lib/ui/coverHue";
 
   interface Props {
@@ -503,8 +505,13 @@
     author: string;
     coverUrl: string;
     eyebrow: string;
+    /** Share read, 0 to 1; null while the work has no chapters to count. */
+    progress: number | null;
     chapterLabel: string;
     actionLabel: string;
+    genres: readonly string[];
+    /** A comic's comes apart, from `synopsisOf`. */
+    synopsis?: string;
     ts: number;
     manga?: Manga;
     historyEntry?: HistoryEntry;
@@ -530,11 +537,11 @@
         title: manga.title,
         author: manga.author || manga.artist || "",
         coverUrl: resolveHomeMangaCover(manga, entry.thumbnailUrl || manga.thumbnailUrl),
-        eyebrow: total > 0
-          ? $_("home_whereYouStoppedProgress", { values: { read, total } })
-          : $_("home_whereYouStopped"),
+        eyebrow: total > 0 ? $_("home_inLibraryProgress", { values: { read, total } }) : "",
+        progress: total > 0 ? read / total : null,
         chapterLabel: chapterLabel(entry.chapterName),
         actionLabel: $_("home_continueReading"),
+        genres: manga.genre ?? [],
         ts: entry.readAt,
         manga,
         historyEntry: entry,
@@ -552,12 +559,15 @@
         title: presented.title,
         author: presented.authorLabel || "",
         coverUrl: presented.coverSrc ?? "",
-        eyebrow: `${$_("home_whereYouStopped")} · ${Math.round(presented.readPercent * 100)}%`,
+        eyebrow: $_("books_percentRead", { values: { percent: `${Math.round(presented.readPercent * 100)}%` } }),
+        progress: presented.readPercent,
         // The same place the Library hero names: the page of a PDF, else the section the reader is in.
         chapterLabel: book.subtype === "pdf" && progress.pageIndex && progress.totalPages
           ? $_("detail_progress_pageOf", { page: progress.pageIndex, total: progress.totalPages })
           : progress.sectionLabel || presented.progressSummary || presented.title,
         actionLabel: $_("home_continueReading"),
+        genres: book.genres ?? [],
+        synopsis: plainSynopsis(book.description),
         ts: progress.lastReadAt || book.updatedAt || book.createdAt,
         book,
         bookProgress: progress,
@@ -579,11 +589,12 @@
               cacheGeneration: store.libraryCoverCacheGeneration,
             })
           : "",
-        eyebrow: chapters.length > 0
-          ? $_("home_whereYouStoppedProgress", { values: { read, total: chapters.length } })
-          : $_("home_whereYouStopped"),
+        eyebrow: chapters.length > 0 ? $_("home_inLibraryProgress", { values: { read, total: chapters.length } }) : "",
+        progress: chapters.length > 0 ? read / chapters.length : null,
         chapterLabel: chapterLabel((novelLibraryState && getNovelResumeChapter(novelLibraryState, item.novel.id)?.title) || item.entry.chapterTitle),
         actionLabel: $_("home_continueReading"),
+        genres: item.novel.tags ?? [],
+        synopsis: plainSynopsis(item.novel.description),
         ts: item.entry.readAt,
         novelId: item.novel.id,
       });
@@ -608,8 +619,10 @@
         eyebrow: total > 0
           ? $_("home_inLibraryProgress", { values: { read, total } })
           : $_("home_inYourLibrary"),
+        progress: total > 0 ? read / total : null,
         chapterLabel: firstManga.unreadCount ? $_("home_summary_newMany", { values: { count: firstManga.unreadCount } }) : "",
         actionLabel: $_("home_startReading"),
+        genres: firstManga.genre ?? [],
         ts: 0,
         manga: firstManga,
       };
@@ -1042,6 +1055,13 @@
     if (entry) return prepareResumeSoon(async () => (await resumeTarget(entry)).target);
   });
 
+  const featuredComicId = $derived(featuredWork?.manga?.id ?? null);
+  $effect(() => {
+    if (!libraryAnswered || store.frontPage !== "home" || featuredComicId === null) return;
+    // Without the server, the one kept from last time stays.
+    void loadSynopsis(continueScope, featuredComicId).catch(() => {});
+  });
+
   // After a look at another chapter, the hero and the rows name the one they open instead.
   const continueLabel = $derived(chapterLabel(continueName(continueScope, continueEntry)) || featuredWork?.chapterLabel);
   const continueShown = $derived(
@@ -1258,6 +1278,7 @@
                 alt={featuredWork.title}
                 size="hero"
                 className="ep-cont__cover"
+                read={featuredWork.progress}
               />
             </button>
             <div class="ep-cont__meta">
@@ -1265,8 +1286,13 @@
               {#if featuredWork.author}
                 <div class="ep-author-italic ep-cont__who">{featuredWork.author}</div>
               {/if}
+              <WorkAbout
+                genres={featuredWork.genres}
+                synopsis={featuredWork.manga ? synopsisOf(continueScope, featuredWork.manga.id) : featuredWork.synopsis}
+              />
               <ContinueRibbon
                 eyebrow={featuredWork.eyebrow}
+                resuming={featuredWork.ts > 0}
                 detail={continueLabel}
                 actionLabel={featuredWork.actionLabel}
                 onAction={() => openFeatured(featuredWork)}
@@ -1717,8 +1743,11 @@
   }
 
   .ep-cont__meta {
+    display: flex;
     min-width: 0;
     flex: 1;
+    flex-direction: column;
+    align-self: stretch;
   }
 
   .ep-cont__title {
@@ -1743,28 +1772,23 @@
     line-height: 20px;
   }
 
-  /* the mockup's ribbon: 12px eyebrow, 17px chapter, 19.5px serif action */
   .ep-cont :global(.ep-cont__rib) {
-    --ep-rib-detail-size: 17px;
-    --ep-rib-go-size: 19.5px;
-    --ep-rib-go-gap: 12px;
     margin-top: 22px;
   }
 
-  .ep-cont :global(.ep-cont__rib .ep-rib__eyebrow) {
-    font-size: 12px;
-    line-height: 16px;
+  /* As in the Library: with a synopsis, the title sits at the cover's top and the way back in at its foot. */
+  .ep-cont__meta:has(:global(.ep-about__text)) :global(.ep-cont__rib) {
+    margin-top: auto;
+    padding-top: 14px;
   }
 
-  .ep-cont :global(.ep-cont__rib .ep-rib__at) {
-    margin-top: 8px;
-    line-height: 22px;
+  /* The cover grows with the window, and the synopsis with it. */
+  @media (min-height: 860px) {
+    .ep-cont__meta { --ep-about-lines: 4; }
   }
 
-  .ep-cont :global(.ep-cont__rib .ep-rib__go) {
-    gap: 9px;
-    padding-bottom: 9px;
-    line-height: 24px;
+  @media (min-height: 1000px) {
+    .ep-cont__meta { --ep-about-lines: 5; }
   }
 
   .ep-cont__empty {

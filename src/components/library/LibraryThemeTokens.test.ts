@@ -97,7 +97,7 @@ describe("Library theme token contract", () => {
     expect(hero).toContain("gap: 32px;");
     expect(hero).toContain("font-size: 38px;");
     expect(hero).toContain("line-height: 42px;");
-    expect(hero).toContain("gap: 22px;");
+    expect(hero).toContain("margin-top: 22px;");
   });
 
   it("keeps the display popover on shared track, stop slider, and switch primitives", () => {

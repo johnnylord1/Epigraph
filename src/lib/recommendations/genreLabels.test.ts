@@ -27,14 +27,23 @@ describe("taste tags across languages", () => {
     expect(tasteTagLabel("shounen", "pt-BR")).toBe("Shounen");
   });
 
-  it("turns genre slugs from sources into words and leaves real names alone", () => {
+  it("shows a source's genre names and slugs in the app language", () => {
+    expect(genreDisplayLabel("Action", "pt-BR")).toBe("Ação");
+    expect(genreDisplayLabel("Sci-Fi", "es")).toBe("Ciencia ficción");
+    expect(genreDisplayLabel("Martial Arts", "ja")).toBe("武術");
+    expect(genreDisplayLabel("Romance", "zh-CN")).toBe("恋爱");
+    expect(genreDisplayLabel("Ação", "ja")).toBe("アクション");
     expect(genreDisplayLabel("slice_of_life", "pt-BR")).toBe("Cotidiano");
+    expect(genreDisplayLabel("full_color", "pt-BR")).toBe("Colorido");
+  });
+
+  it("keeps names the app does not know, and English ones in English", () => {
+    expect(genreDisplayLabel("Sci-Fi", "en")).toBe("Sci-Fi");
+    expect(genreDisplayLabel("Slice of Life", "en")).toBe("Slice of Life");
     expect(genreDisplayLabel("martial_arts", "en")).toBe("Martial Arts");
-    expect(genreDisplayLabel("full_color", "pt-BR")).toBe("Full Color");
     expect(genreDisplayLabel("Non_human", "en")).toBe("Non Human");
     expect(genreDisplayLabel("time-travel", "en")).toBe("Time Travel");
-    expect(genreDisplayLabel("Ação", "pt-BR")).toBe("Ação");
-    expect(genreDisplayLabel("Sci-Fi", "pt-BR")).toBe("Sci-Fi");
-    expect(genreDisplayLabel("action", "pt-BR")).toBe("action");
+    expect(genreDisplayLabel("Iyashikei", "pt-BR")).toBe("Iyashikei");
+    expect(genreDisplayLabel("Romantic Comedy", "pt-BR")).toBe("Romantic Comedy");
   });
 });

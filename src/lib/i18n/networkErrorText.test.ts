@@ -47,3 +47,34 @@ describe("source errors relayed by the comics server", () => {
     expect(readableErrorText(`${fetching}java.lang.Object`)).toBe(generic);
   });
 });
+
+describe("Epigraph's own errors", () => {
+  afterEach(() => applyAppLanguage("en"));
+
+  it("are shown in the app language", async () => {
+    applyAppLanguage("pt-BR");
+    await messagesReady();
+    expect(readableErrorText("Connect Hardcover in Settings first.")).toBe("Conecte o Hardcover nas Configurações primeiro.");
+    expect(readableErrorText("Error: Novel source is not installed, enabled, and trusted."))
+      .toBe("Esta fonte de novels não está instalada ou está desligada. Confira em Fontes.");
+    expect(readableErrorText("The source and target are linked to different Hardcover editions."))
+      .toBe("As duas obras estão vinculadas a livros diferentes no Hardcover. Desvincule uma delas primeiro.");
+    expect(readableErrorText("Migration links or folders changed after migration; undo requires manual recovery."))
+      .toBe("Sua biblioteca mudou durante a migração, e essas mudanças foram mantidas. Confira a obra e tente de novo.");
+  });
+
+  it("keep what the site answered when a novel extension fails", async () => {
+    applyAppLanguage("pt-BR");
+    await messagesReady();
+    expect(readableErrorText('Plugin royalroad searchNovels failed for "mage: reborn" page 1: HTTP 503'))
+      .toMatch(/^O Epigraph não conseguiu concluir esta operação da fonte de novels\. .*HTTP 503$/);
+    expect(readableErrorText("Plugin royalroad parseChapter failed for /fiction/1: Failed to fetch"))
+      .toBe("Não foi possível acessar o serviço. Verifique sua conexão e tente novamente.");
+  });
+
+  it("never replace a work whose title looks like one of them", () => {
+    for (const title of ["Migration to Another World", "Plugin Boy", "Hardcover", "Target Manga", "Mass Migration"]) {
+      expect(readableErrorText(title)).toBe(title);
+    }
+  });
+});

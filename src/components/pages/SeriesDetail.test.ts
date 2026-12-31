@@ -246,7 +246,7 @@ describe("SeriesDetail reading progress", () => {
   test("counts the page a chapter stopped at from one, like the reader does", async () => {
     render(SeriesDetail);
 
-    expect(await screen.findByRole("button", { name: "Continue reading" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^Continue/ })).toBeTruthy();
     expect(await screen.findByText("Page 5")).toBeTruthy();
   });
 
@@ -254,7 +254,7 @@ describe("SeriesDetail reading progress", () => {
     chapterList = [chapter(1, "Arrival", true), { ...chapter(2, "Chapter 2"), lastPageRead: 11, pageCount: 34 }];
     render(SeriesDetail);
 
-    expect(await screen.findByText("Where you stopped · page 12 of 34")).toBeTruthy();
+    expect(await screen.findByText("page 12 of 34")).toBeTruthy();
   });
 
   test("shows named chapters in a number column and marks the current resume row", async () => {
@@ -278,7 +278,7 @@ describe("SeriesDetail reading progress", () => {
   test("reads the chapters again when a reader window of its own closes", async () => {
     chapterList = [chapter(1, "Arrival", true), chapter(2, "Departure")];
     render(SeriesDetail);
-    expect(await screen.findByRole("button", { name: "Continue reading" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^Continue/ })).toBeTruthy();
     expect(screen.queryByText("Page 5")).toBeNull();
 
     // The window saved its progress to Suwayomi before closing; this page never saw the reader.

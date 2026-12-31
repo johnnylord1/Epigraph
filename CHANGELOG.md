@@ -16,9 +16,14 @@ All notable user-facing changes to Epigraph are documented here.
 - A source that fails with only an internal name says so in plain words in search and Browse.
 - FlareSolverr settings offer Epigraph's built-in solver by name instead of showing it as a custom address.
 - Restoring a backup in Settings opens the file picker right away, and the APK install dialog says when a file is not an APK or not an extension.
+- The Continue reading block on Home, in the Library and on the pages of comics, novels and books is now a single line that names the chapter, such as "Continue from chapter 72", with how much you have read below it. The side rule, the arrow and the loose dash are gone, and on Home and in the Library the cover shows the same progress line as the shelves. There, the featured work also shows its genres and the start of its synopsis.
 
 ### Fixed
 
+- Genres are shown in the app's language even when the source writes them in English, in the Library, on work pages and in Browse. Names Epigraph does not know stay as the source wrote them.
+- Errors from Epigraph itself, about Hardcover, novel extensions, repositories, downloads and migrations, are written in the app's language instead of English.
+- Epigraph recognizes its own comics server again when it checks whether one is still running. With one library open, another could be taken for running after a crash and not start.
+- A library sent from this computer to a phone, or to another computer, keeps its chapters in order. Every chapter arrived at the same place, or in reverse on another computer, so lists were jumbled and Continue reading could open the first chapter of a work already read to the end. A library that a phone received that way is put in order by chapter number when it comes back. Upload dates travel too, and a chapter without one shows no date instead of December 31, 1969.
 - Sync details lists again the works that came from another device but whose source is not installed on this computer, with their real titles. The list was always empty. Long lists start with five works.
 - During the first run, books and novels stay on "Syncing" until the phone has finished sending, like comics and trackers. They were marked as synced right after pairing.
 - A library arriving from a phone for the first time starts to show almost at once, in its shelves. Its chapters are saved while the phone is still sending, the works read last first, instead of the Library staying empty until every chapter was saved. A work opened before its chapters arrive shows them as loading and lists them once they are saved; it used to say it had none until it was opened again. Those chapters are saved ahead of the rest of the library.

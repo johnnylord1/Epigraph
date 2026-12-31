@@ -847,7 +847,8 @@
       : null}
     continueEyebrow={peekNotInLibrary
       ? peekSourceName ? $_("detail.ribbon.notInLibrary", { source: peekSourceName }) : $_("detail.ribbon.notInLibraryPlain")
-      : hasReadingProgress ? $_("home_whereYouStopped") : $_("library_status_notStarted")}
+      : ""}
+    continueResuming={!peekNotInLibrary && hasReadingProgress}
     continueDetail={resumeChapter
       ? chapterSecondaryLabel(resumeChapter)
         ? `${chapterPrimaryLabel(resumeChapter)} · ${chapterSecondaryLabel(resumeChapter)}`
@@ -1055,7 +1056,7 @@
                 <span class="grid-cell-title">{chapterPrimaryLabel(chapter)}</span>
                 {#if secondaryTitle}<span class="grid-cell-sub">{secondaryTitle}</span>{/if}
                 <span class="chapter-progress" class:is-empty={chapter.unread}><span class="chapter-progress__fill" style={`width: ${chapter.unread ? 0 : 100}%`}></span></span>
-                {#if downloadingIds.has(chapter.id)}<span class="grid-cell-spinner"><CircleNotch size={10} weight="light" class="anim-spin" /></span>{:else if isChapterDownloaded(chapter)}<span class="grid-cell-dl" title={$_("detail.stats.downloaded")}></span>{/if}
+                {#if downloadingIds.has(chapter.id)}<span class="grid-cell-spinner"><CircleNotch size={10} weight="light" class="anim-spin" /></span>{:else if isChapterDownloaded(chapter)}<span class="grid-cell-dl" title={$_("detail_stats_downloadedOne")}></span>{/if}
                 {#if isCurrent}<span class="grid-cell-mark novel-current-dot" title={$_("bookDetail_filter_current")}></span>{/if}
                 {#if isBookmarked}<span class="grid-cell-dot" title={$_("bookDetail_filter_bookmarked")}></span>{/if}
               </button>
@@ -1093,7 +1094,7 @@
                       {#if downloadingIds.has(chapter.id)}
                         <CircleNotch size={14} weight="regular" class="anim-spin enqueue-icon" />
                       {:else if isDownloaded}
-                        <DownloadSimple size={14} weight="fill" class="ch-check-dl" title={$_("detail.stats.downloaded")} />
+                        <DownloadSimple size={14} weight="fill" class="ch-check-dl" title={$_("detail_stats_downloadedOne")} />
                       {/if}
                     </span>
                     <span class="ch-status-hover">

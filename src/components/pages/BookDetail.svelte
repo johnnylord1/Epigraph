@@ -816,7 +816,7 @@
     summaryLabel={displaySectionCount > 0 ? activePresentation?.sectionCountLabel ?? null : null}
     chapterHeading={usesPagesLabel ? $_("bookDetail.pages") : $_("detail_contents")}
     {progressCaption}
-    continueEyebrow={readingStarted ? $_("home_whereYouStopped") : $_("library_status_notStarted")}
+    continueResuming={readingStarted}
     continueDetail={ribbonSection
       ? ribbonSectionLabel(ribbonSection)
       : activeBook.subtype === "pdf" && activeProgress?.pageIndex ? $_("bookDetail_pageNumber", { number: activeProgress.pageIndex }) : ""}

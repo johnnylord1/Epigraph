@@ -1,11 +1,16 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { ArrowRight } from "phosphor-svelte";
+  import { _ } from "../../lib/i18n/runtime";
+  import { splitChapterLabel } from "../../lib/library/chapterLabel";
 
   interface Props {
-    eyebrow: string;
+    /** How far the reader is: "12 of 40 read", "page 12 of 34". */
+    eyebrow?: string;
+    /** The place the action opens, as `chapterLabel` writes it, or a book's section or page. */
     detail?: string;
     quote?: string;
+    /** The reader goes back to a place, so the action can name it. */
+    resuming?: boolean;
     actionLabel: string;
     onAction: () => void;
     className?: string;
@@ -13,68 +18,92 @@
   }
 
   let {
-    eyebrow,
+    eyebrow = "",
     detail = "",
     quote = "",
+    resuming = false,
     actionLabel,
     onAction,
     className = "",
     afterAction,
   }: Props = $props();
+
+  // "Continue from chapter 72" says both what it does and where; only a place without a number needs its own line.
+  const chapter = $derived(resuming ? splitChapterLabel(detail) : null);
+  const label = $derived(chapter ? $_("home.continueChapter", { number: chapter.number }) : actionLabel);
+  const place = $derived(chapter ? chapter.title : detail);
 </script>
 
 <div class={`ep-rib ${className}`.trim()}>
-  <div class="ep-rib__eyebrow">{eyebrow}</div>
-  {#if quote}
-    <blockquote class="ep-rib__quote">{quote}</blockquote>
-  {:else if detail}
-    <div class="ep-rib__at">{detail}</div>
-  {/if}
-  {#if afterAction}
-    <div class="ep-rib__foot">
-      <button type="button" class="ep-rib__go" onclick={onAction}>
-        <span>{actionLabel}</span>
-        <ArrowRight size={17} weight="regular" aria-hidden="true" />
-      </button>
-      {@render afterAction()}
+  <div class="ep-rib__row">
+    <button type="button" class="ep-rib__go" onclick={onAction}>{label}</button>
+    {@render afterAction?.()}
+  </div>
+  {#if quote}<blockquote class="ep-rib__quote">{quote}</blockquote>{/if}
+  {#if place || eyebrow}
+    <div class="ep-rib__more">
+      {#if place}<span class="ep-rib__at" title={place}>{place}</span>{/if}
+      {#if eyebrow}<span class="ep-rib__status">{eyebrow}</span>{/if}
     </div>
-  {:else}
-    <button type="button" class="ep-rib__go" onclick={onAction}>
-      <span>{actionLabel}</span>
-      <ArrowRight size={17} weight="regular" aria-hidden="true" />
-    </button>
   {/if}
 </div>
 
 <style>
+  /* One action in words, with what is worth knowing about it below. Nothing is drawn around or beside it. */
   .ep-rib {
-    position: relative;
-    padding: 0 0 2px var(--ep-rib-pad, 20px);
-  }
-
-  .ep-rib::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 2px;
-    bottom: 0;
-    width: 2px;
-    border-radius: 2px;
-    background: var(--ep-accent);
-    opacity: 0.75;
-  }
-
-  /* Sizes are the mockups' shared `.rib` (docs/mockups/redesign/src/shell.css). */
-  .ep-rib__eyebrow {
+    min-width: 0;
     font-family: var(--ep-font-ui);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 16px;
-    color: var(--ep-ink-3);
+  }
+
+  .ep-rib__row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 30px;
+  }
+
+  .ep-rib__go {
+    min-width: 0;
+    padding: 3px 0;
+    font-weight: 600;
+    font-size: 17px;
+    line-height: 24px;
+    text-align: left;
+    color: var(--ep-accent);
+    background: transparent;
+    transition: color 140ms var(--ep-ease-out);
+  }
+
+  .ep-rib__go:hover {
+    color: var(--ep-accent-hover);
+  }
+
+  .ep-rib__go:active {
+    color: var(--ep-accent-deep);
+  }
+
+  .ep-rib__go:focus-visible {
+    outline: 2px solid var(--ep-accent);
+    outline-offset: 4px;
+    border-radius: 4px;
+  }
+
+  .ep-rib__more {
+    display: flex;
+    gap: 12px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .ep-rib__at {
+    overflow: hidden;
+    color: var(--ep-ink-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .ep-rib__quote {
-    margin: 10px 0 0;
+    margin: 4px 0;
     font-family: var(--ep-font-display);
     font-style: italic;
     font-weight: 400;
@@ -84,84 +113,9 @@
     text-wrap: pretty;
   }
 
-  .ep-rib__at {
-    margin-top: 8px;
-    font-family: var(--ep-font-ui);
-    font-weight: 600;
-    font-size: var(--ep-rib-detail-size, 17px);
-    line-height: 22px;
-    color: var(--ep-ink-1);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .ep-rib__foot {
-    display: flex;
-    align-items: center;
-    gap: var(--ep-rib-foot-gap, 22px);
-    margin-top: var(--ep-rib-go-gap, 12px);
-  }
-
-  .ep-rib__foot .ep-rib__go {
-    margin-top: 0;
-  }
-
-  .ep-rib__go {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 9px;
-    margin-top: var(--ep-rib-go-gap, 14px);
-    padding: 0 0 9px;
-    white-space: nowrap;
-    font-family: var(--ep-font-display);
-    font-weight: 500;
-    font-size: var(--ep-rib-go-size, 19.5px);
-    line-height: 24px;
-    letter-spacing: -0.005em;
-    color: var(--ep-accent);
-    background: transparent;
-    transition: color 140ms var(--ep-ease-out);
-  }
-
-  .ep-rib__at + .ep-rib__go {
-    margin-top: var(--ep-rib-go-gap, 12px);
-  }
-
-  .ep-rib__go:hover {
-    color: var(--ep-ink-1);
-  }
-
-  .ep-rib__go:focus-visible {
-    outline: 2px solid var(--ep-accent);
-    outline-offset: 4px;
-    border-radius: 4px;
-  }
-
-  .ep-rib__go :global(svg) {
+  .ep-rib__status {
     flex: none;
-    transform: translateY(1px);
-    transition: transform 160ms var(--ep-ease-out);
-  }
-
-  .ep-rib__go:hover :global(svg) {
-    transform: translate(3px, 1px);
-  }
-
-  .ep-rib__go::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    width: 44px;
-    height: 2px;
-    border-radius: 2px;
-    background: linear-gradient(90deg, var(--ep-accent), color-mix(in oklch, var(--ep-accent) 70%, transparent) 40%, transparent);
-    transition: width 180ms var(--ep-ease-out);
-  }
-
-  .ep-rib__go:hover::after {
-    width: 64px;
+    color: var(--ep-ink-3);
+    font-variant-numeric: tabular-nums;
   }
 </style>

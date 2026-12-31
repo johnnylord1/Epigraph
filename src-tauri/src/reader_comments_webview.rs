@@ -472,7 +472,7 @@ impl SignIn {
             &label,
             WebviewUrl::External(Url::parse("about:blank").unwrap()),
         )
-        .title("Sign in")
+        .title("Epigraph")
         .inner_size(500.0, 680.0)
         .min_inner_size(360.0, 420.0)
         .center()

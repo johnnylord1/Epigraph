@@ -3332,7 +3332,7 @@ async fn fake_suwayomi_library_with_category(alpha_category: &str) -> String {
                 ],
                 "pageInfo": {"hasNextPage": false}
             }})
-        } else if query.contains("EpigraphV4ComicChapters") {
+        } else if query.contains("EpigraphV4ComicBaselineChapters") {
             json!({"chapters": {
                 "nodes": [
                     {"id": 11, "mangaId": 1, "url": "https://s/alpha/1", "name": "One", "chapterNumber": 1, "scanlator": null, "isRead": true, "isBookmarked": false, "lastPageRead": 0},

@@ -240,7 +240,7 @@ pub(crate) fn java_process_snapshot() -> sysinfo::System {
     let java = system
         .processes()
         .values()
-        .filter(|process| process.name().to_string_lossy().to_ascii_lowercase().contains("java"))
+        .filter(|process| crate::syncd::suwayomi_process::is_suwayomi_java_name(process.name()))
         .map(|process| process.pid())
         .collect::<Vec<_>>();
     refresh_command_lines(&mut system, &java);
@@ -1004,6 +1004,39 @@ mod tests {
         assert!(has_confirmed_stop(&path));
         assert_eq!(std::fs::read(&path).unwrap(), torn, "evidence is retained");
         assert!(!confirm_abandoned_owner(&dir.path().join("missing.json")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_server_under_epigraphs_own_name_counts_only_for_its_root() {
+        use std::os::windows::process::CommandExt;
+        let _java = java_processes();
+        let dir = tempfile::tempdir().unwrap();
+        let launcher = dir
+            .path()
+            .join(format!("{}.exe", crate::syncd::suwayomi_process::SUWAYOMI_LAUNCHER_STEM));
+        std::fs::copy(std::path::Path::new(&std::env::var("ComSpec").unwrap()), &launcher).unwrap();
+        let root = dir.path().join("served");
+        let mut server = std::process::Command::new(&launcher)
+            .args(["/d", "/c", "ping", "-n", "30", "127.0.0.1", ">nul", "&", "rem"])
+            .arg(format!("{ROOT_DIR_FLAG}{}", root.display()))
+            .creation_flags(0x08000000)
+            .spawn()
+            .unwrap();
+        // A process this young may not show its command line yet.
+        let listed = (0..50).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            java_process_snapshot()
+                .process(sysinfo::Pid::from_u32(server.id()))
+                .is_some_and(|process| !process.cmd().is_empty())
+        });
+        let served = suwayomi_may_run_for_root(&root, None);
+        let elsewhere = suwayomi_may_run_for_root(&dir.path().join("other"), None);
+        let _ = server.kill();
+        let _ = server.wait();
+        assert!(listed, "its command line is read");
+        assert!(served);
+        assert!(!elsewhere);
     }
 
     #[cfg(windows)]

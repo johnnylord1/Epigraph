@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { translate } from "../i18n/runtime";
-import { chapterLabel, chapterLabelParts } from "./chapterLabel";
+import { chapterLabel, chapterLabelParts, splitChapterLabel } from "./chapterLabel";
 
 // The number follows the app's language, whichever one the test run uses.
 const numbered = (value: number) => translate("detail.chapterNumber", { value });
@@ -21,5 +21,12 @@ describe("chapterLabel", () => {
   test("a name without a number is kept", () => {
     expect(chapterLabel("Epilogue")).toBe("Epilogue");
     expect(chapterLabel(null)).toBe("");
+  });
+
+  test("a line reads back into its number and title", () => {
+    expect(splitChapterLabel(chapterLabel("Chapter 12.5"))).toEqual({ number: "12.5", title: "" });
+    expect(splitChapterLabel(chapterLabel("Chapter 7: Salt"))).toEqual({ number: "7", title: "Salt" });
+    expect(splitChapterLabel("Epilogue")).toBeNull();
+    expect(splitChapterLabel(`${numbered(7)} and a half`)).toBeNull();
   });
 });

@@ -16,6 +16,7 @@
   import Cover from "../ui/Cover.svelte";
   import CoverLight from "../ui/CoverLight.svelte";
   import ContinueRibbon from "../ui/ContinueRibbon.svelte";
+  import WorkAbout from "../ui/WorkAbout.svelte";
   import { peekCoverHue, resolveCoverHue } from "../../lib/ui/coverHue";
 
   type Props = {
@@ -24,6 +25,10 @@
     coverSrc: string | null;
     started?: boolean;
     eyebrow: string;
+    /** Share read, 0 to 1; null when there is nothing to count. */
+    progress?: number | null;
+    genres?: readonly string[];
+    synopsis?: string;
     detail: string;
     alsoReading: LibraryAlsoReadingItem[];
     onResume: () => void;
@@ -32,7 +37,7 @@
     moreItems?: MenuEntry[];
   };
 
-  let { title, author, coverSrc, started = true, eyebrow, detail, alsoReading, onResume, onDetails, moreItems = [] }: Props = $props();
+  let { title, author, coverSrc, started = true, eyebrow, progress = null, genres = [], synopsis = "", detail, alsoReading, onResume, onDetails, moreItems = [] }: Props = $props();
   const readLabel = $derived(started ? $_("home_continueReading") : $_("detail_actions_startReading"));
   // The work's ⋯ opens the shared library menu, so it reads like the cover's own.
   let moreTrigger = $state<HTMLButtonElement>();
@@ -75,15 +80,16 @@
   <CoverLight src={coverSrc ?? ""} target={heroCoverEl} container={heroSectionEl} />
   <div class="feature-cover-wrap" bind:this={heroCoverEl}>
     <button type="button" class="feature-cover-open" aria-label={`${$_("browse_preview_openDetails")}: ${title}`} title={$_("browse_preview_openDetails")} onclick={onDetails}>
-      <Cover src={coverSrc} alt="" size="hero" className="feature-cover" />
+      <Cover src={coverSrc} alt="" size="hero" className="feature-cover" read={progress} />
     </button>
   </div>
 
   <div class="feature-info">
     <h1>{title}</h1>
     {#if author}<p class="feature-author">{author}</p>{/if}
+    <WorkAbout {genres} {synopsis} />
     <div class="feature-action-row">
-      <ContinueRibbon {eyebrow} {detail} actionLabel={readLabel} onAction={onResume}>
+      <ContinueRibbon {eyebrow} {detail} resuming={started} actionLabel={readLabel} onAction={onResume}>
         {#snippet afterAction()}
           {#if moreItems.length > 0}
             <div class="feature-links">
@@ -162,8 +168,11 @@
   .feature-info {
     position: relative;
     z-index: 1;
+    display: flex;
     min-width: 0;
+    min-height: 228px;
     flex: 1 1 auto;
+    flex-direction: column;
   }
 
   .feature-info h1 {
@@ -191,29 +200,24 @@
     line-height: 22px;
   }
 
-  /* library.html keeps the full-size ribbon at every window size, so the hero pins it here
-     instead of taking the smaller root tokens used below 960x680. */
   .feature-action-row {
-    --ep-rib-pad: 20px;
-    --ep-rib-detail-size: 17px;
-    --ep-rib-go-size: 19.5px;
-    --ep-rib-go-gap: 12px;
-    display: flex;
-    align-items: flex-end;
-    justify-content: flex-start;
-    gap: 22px;
     margin-top: 22px;
   }
 
-  .feature-action-row :global(.ep-rib) {
-    min-width: 0;
+  /* With a synopsis the column is as tall as the cover: the title at its top, the way back in at its foot. */
+  .feature-info:has(:global(.ep-about__text)) .feature-action-row {
+    margin-top: auto;
+    padding-top: 14px;
   }
 
-  /* More centers on the action's text: the action has a 9px underline band below it. */
+  /* Here most titles take two lines. */
+  @container canvas (max-width: 1100px) {
+    .feature-info { --ep-about-lines: 2; }
+  }
+
   .feature-links {
     display: inline-flex;
     flex: none;
-    padding-bottom: 9px;
     position: relative;
   }
 
@@ -296,6 +300,5 @@
     .feature-cover-wrap { flex-basis: 88px; width: 88px; height: 132px; }
     .feature-info h1 { font-size: 26px; line-height: 30px; }
     .feature-action-row { align-items: flex-start; flex-direction: column; gap: 3px; }
-    .feature-links { padding-left: 14px; }
   }
 </style>

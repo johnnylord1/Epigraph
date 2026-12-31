@@ -7,9 +7,11 @@
     alt?: string;
     size?: "sm" | "md" | "hero";
     className?: string;
+    /** Share read, 0 to 1. Draws the shelves' line along the bottom while the work is in progress. */
+    read?: number | null;
   }
 
-  let { src = "", alt = "", size = "md", className = "" }: Props = $props();
+  let { src = "", alt = "", size = "md", className = "", read = null }: Props = $props();
   let failed = $state(false);
   let askedAgain = "";
 
@@ -69,6 +71,9 @@
       <BookOpen size={size === "hero" ? 28 : size === "sm" ? 13 : 18} weight="thin" />
     </span>
   {/if}
+  {#if read !== null && read > 0 && read < 0.995}
+    <span class="ep-cover__read" style:--read={`${read * 100}%`} aria-hidden="true"></span>
+  {/if}
 </span>
 
 <style>
@@ -103,6 +108,21 @@
     border-radius: inherit;
     box-shadow: inset 0 0 0 1px var(--ep-cover-ring);
     pointer-events: none;
+  }
+
+  .ep-cover__read {
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    background: var(--component-library-card-progress-track-bg);
+  }
+
+  .ep-cover__read::before {
+    content: "";
+    display: block;
+    width: max(5px, var(--read));
+    height: 100%;
+    background: var(--component-library-card-progress-fill-bg);
   }
 
   .ep-cover__fallback {
