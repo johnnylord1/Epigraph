@@ -15,8 +15,9 @@ fun <T> Flow<T>.cancellable() = onEach {
 /**
  * Emits the first value at once, then at most one value per [periodMillis], always the latest.
  * A sync writes the database many times a second; a screen only needs its newest state.
+ * A value that [holds] rejects, such as an empty one, lets the next follow at once.
  */
-fun <T> Flow<T>.throttleLatest(periodMillis: Long): Flow<T> = conflate().transform {
+fun <T> Flow<T>.throttleLatest(periodMillis: Long, holds: (T) -> Boolean = { true }): Flow<T> = conflate().transform {
     emit(it)
-    delay(periodMillis)
+    if (holds(it)) delay(periodMillis)
 }

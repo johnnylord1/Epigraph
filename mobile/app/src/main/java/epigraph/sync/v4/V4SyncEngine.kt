@@ -903,37 +903,22 @@ internal class V4SyncEngine(
 
         // Captured before the export: a local edit made during the merge must keep its baseline gap.
         val mergeGeneration = localEditGeneration()
-        // A legacy row has no edit clock. Stage it below V4 edits and tombstones.
-        // On recovery the outbox carries the actual local edits made since pairing.
-        val exportStart = System.nanoTime()
-        val exportPass = if (initialState.initialSyncCompleted) {
-            null
-        } else {
-            bridge.exportAndDigest(serverId, profileId, clock)
-        }
-        val exportMs = (System.nanoTime() - exportStart) / 1_000_000
-        val localItems = if (exportPass == null) emptyList() else enabled(exportPass.outgoing)
+        val nothingQueued = store.countPendingOutbox(serverId, profileId, domainPolicy) == 0L
         // A conditional upload into an empty profile verifies the only applied
         // records are already in our local database. Avoid sending them back.
         var seededThrough = capabilities.serverSeq.takeIf {
-            capabilities.supportsConditionalBulk && it == 0L && !initialState.initialSyncCompleted &&
-                localItems.isNotEmpty() && store.countPendingOutbox(serverId, profileId, domainPolicy) == 0L &&
-                localItems.distinctBy { item -> item.entityType to item.entityKey }.size == localItems.size
+            capabilities.supportsConditionalBulk && it == 0L && !initialState.initialSyncCompleted && nothingQueued
         }
         var uploadedCount = 0
         // Receipts are "clean" when every uploaded record was a new write and the sequence advanced
         // exactly by the accepted count. Only then can the Core's extra records be fetched alone.
-        var cleanUpload = localItems.isNotEmpty()
+        var cleanUpload = true
         var receiptHead = capabilities.serverSeq
-        val bulkStart = System.nanoTime()
-        val chunkCount = (localItems.size + BULK_CHUNK_SIZE - 1) / BULK_CHUNK_SIZE
-        for (index in 0 until chunkCount) {
-            val start = index * BULK_CHUNK_SIZE
-            val end = minOf(start + BULK_CHUNK_SIZE, localItems.size)
-            // A view avoids chunked() copying references to every record into a second full snapshot.
-            val chunk = localItems.subList(start, end)
+
+        suspend fun upload(chunk: List<V4OutgoingItem>, final: Boolean): V4SyncRunResult.Failed? {
+            // A legacy row has no edit clock. Stage it below V4 edits and tombstones.
+            // On recovery the outbox carries the actual local edits made since pairing.
             val baseline = chunk.map { it.copy(hlc = it.hlc.copy(tsMs = 1L, counter = 0L)) }
-            val final = index == chunkCount - 1
             var reply = http.syncBulk(accessToken, baseline, seededThrough, final)
             if (seededThrough != null && reply is CoreHttpResult.Failure && reply.statusCode == 409) {
                 seededThrough = null
@@ -943,7 +928,6 @@ internal class V4SyncEngine(
                 is CoreHttpResult.Success -> {
                     val summary = bulkRes.value
                     if (summary.rejected.isNotEmpty()) {
-                        persistClock(initialState, clock)
                         return V4SyncRunResult.Failed(
                             reason = "Core rejected ${summary.rejected.size} records from the local snapshot",
                             retryable = false,
@@ -961,15 +945,54 @@ internal class V4SyncEngine(
                         seededThrough != null && summary.acceptedCount == baseline.size &&
                             summary.mergedCount == 0 && summary.noopCount == 0
                     }
+                    return null
                 }
-                is CoreHttpResult.Failure -> {
-                    persistClock(initialState, clock)
-                    return V4SyncRunResult.Failed(
-                        reason = bulkRes.errorEnvelope?.error?.message ?: "HTTP ${bulkRes.statusCode}",
-                        statusCode = bulkRes.statusCode,
-                        retryable = bulkRes.statusCode >= 500 || bulkRes.statusCode == 429,
-                    )
+                is CoreHttpResult.Failure -> return V4SyncRunResult.Failed(
+                    reason = bulkRes.errorEnvelope?.error?.message ?: "HTTP ${bulkRes.statusCode}",
+                    statusCode = bulkRes.statusCode,
+                    retryable = bulkRes.statusCode >= 500 || bulkRes.statusCode == 429,
+                )
+            }
+        }
+
+        val exportStart = System.nanoTime()
+        // An empty Core gets the works ahead of the chapters, which take most of the time to read and send.
+        // The last one goes with the chapters: only a final batch tells the Core that the library is complete.
+        val shelf = if (seededThrough != null) enabled(bridge.shelfDrafts().stamp(clock)).dropLast(1) else emptyList()
+        var shelfFailure: V4SyncRunResult.Failed? = null
+        val exportPass = if (initialState.initialSyncCompleted) {
+            null
+        } else {
+            coroutineScope {
+                val exporting = async { bridge.exportAndDigest(serverId, profileId, clock) }
+                if (shelf.isNotEmpty()) {
+                    shelfFailure = upload(shelf, final = false)
+                    logger.i { "v4 first upload: ${shelf.size} works and folders ahead in ${msSince(exportStart)} ms" }
                 }
+                if (shelfFailure != null) exporting.cancel()
+                if (shelfFailure == null) exporting.await() else null
+            }
+        }
+        shelfFailure?.let {
+            persistClock(initialState, clock)
+            return it
+        }
+        val exportMs = msSince(exportStart)
+        val localItems = if (exportPass == null) emptyList() else enabled(exportPass.outgoing)
+        if (localItems.isEmpty()) cleanUpload = false
+        if (localItems.isEmpty() || localItems.distinctBy { it.digestKey }.size != localItems.size) seededThrough = null
+        // A work edited since is refused below with the rest of a stale baseline, so what went ahead is current.
+        val sentAhead = shelf.mapTo(HashSet(shelf.size)) { it.digestKey }
+        val remaining = if (sentAhead.isEmpty()) localItems else localItems.filter { it.digestKey !in sentAhead }
+        val bulkStart = System.nanoTime()
+        val chunkCount = (remaining.size + BULK_CHUNK_SIZE - 1) / BULK_CHUNK_SIZE
+        for (index in 0 until chunkCount) {
+            val start = index * BULK_CHUNK_SIZE
+            // A view avoids chunked() copying references to every record into a second full snapshot.
+            val chunk = remaining.subList(start, minOf(start + BULK_CHUNK_SIZE, remaining.size))
+            upload(chunk, final = index == chunkCount - 1)?.let {
+                persistClock(initialState, clock)
+                return it
             }
         }
         val bulkUploadMs = (System.nanoTime() - bulkStart) / 1_000_000
@@ -987,12 +1010,13 @@ internal class V4SyncEngine(
         outboxRes as V4SyncRunResult.Synced
         uploadedCount += outboxRes.uploadedCount
         val pending = store.countPendingOutbox(serverId, profileId, domainPolicy)
-        if (seededThrough != null && outboxRes.uploadedCount == 0 && pending == 0L) {
+        val seededTo = seededThrough
+        if (seededTo != null && outboxRes.uploadedCount == 0 && pending == 0L) {
             // The baseline goes first: if it is refused, the flag stays unset and the merge is redone.
             if (!seedExportedBaselineLocked(exportPass, mergeGeneration)) return staleBaselineFailure()
             val state = persistClock(
                 initialState.copy(
-                    serverSeq = seededThrough,
+                    serverSeq = seededTo,
                     minReplayableSeq = capabilities.minReplayableSeq,
                     initialSyncCompleted = true,
                 ),
@@ -1163,6 +1187,8 @@ internal class V4SyncEngine(
             accessToken = accessToken,
             pageLimit = pageLimit,
             missingReason = "Core returned no first-sync snapshot",
+            // The works come first, so a short first page puts them on screen before the chapters.
+            firstPageLimit = minOf(pageLimit, FIRST_PAGE_ITEMS),
             onPage = { page ->
                 page.maxOfOrNull { it.hlc }?.let(clock::observe)
                 applyHere(splitAgainstLocal(enabled(page)))
@@ -1360,6 +1386,7 @@ internal class V4SyncEngine(
         accessToken: String,
         pageLimit: Long?,
         missingReason: String,
+        firstPageLimit: Long? = pageLimit,
         onPage: suspend (List<V4WireRecord>) -> Unit,
     ): SnapshotStream {
         if (pageLimit == null) {
@@ -1386,7 +1413,7 @@ internal class V4SyncEngine(
                 while (true) {
                     val fetchStart = System.nanoTime()
                     val response = when {
-                        requestCursor.first -> http.snapshot(accessToken, limit = pageLimit, order = "dependency")
+                        requestCursor.first -> http.snapshot(accessToken, limit = firstPageLimit, order = "dependency")
                         requestCursor.cursor != null -> http.snapshot(
                             accessToken, limit = pageLimit, asOfSeq = snapshotAsOfSeq,
                             order = "dependency", cursor = requestCursor.cursor,
@@ -1607,6 +1634,7 @@ internal class V4SyncEngine(
 
     companion object {
         private const val BULK_CHUNK_SIZE = 20_000
+        private const val FIRST_PAGE_ITEMS = 1_000L
         private const val DELTA_BATCH_SIZE = 250
         private const val CHANGES_PAGE_SIZE = 2_000
         private const val DEFAULT_SNAPSHOT_PAGE_ITEMS = 5_000

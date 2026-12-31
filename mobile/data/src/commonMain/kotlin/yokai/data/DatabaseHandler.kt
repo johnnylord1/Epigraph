@@ -51,7 +51,8 @@ interface DatabaseHandler {
     /**
      * Like [subscribeToList], but while its tables keep changing the query runs at most once per
      * [periodMillis], always for the newest state. For large queries that a bulk write, such as a
-     * restore or a sync, would otherwise run again for every row it writes.
+     * restore or a sync, would otherwise run again for every row it writes. An empty result does not
+     * hold the next one back, so the first rows of an empty table show at once.
      */
     fun <T : Any> subscribeToListThrottled(periodMillis: Long, block: Database.() -> Query<T>): Flow<List<T>>
 

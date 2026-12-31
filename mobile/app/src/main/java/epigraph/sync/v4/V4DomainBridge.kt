@@ -35,6 +35,12 @@ internal interface V4DomainBridge {
     suspend fun furtherThan(serverId: String, profileId: String, records: List<V4WireRecord>): List<V4ItemDraft> =
         emptyList()
 
+    /**
+     * The works, folders and folder assignments alone, read without stamping or enqueuing anything. A first
+     * upload sends them ahead, so the other device shows the library while its chapters are still being read.
+     */
+    suspend fun shelfDrafts(): List<V4ItemDraft> = emptyList()
+
     /** A sync-scoped apply adapter. Implementations may retain small indexes across page transactions. */
     fun remoteApplySession(serverId: String, profileId: String): V4RemoteApplySession =
         V4RemoteApplySession { records ->
@@ -158,6 +164,8 @@ internal class CompositeV4DomainBridge(private vararg val bridges: V4DomainBridg
 
     override suspend fun furtherThan(serverId: String, profileId: String, records: List<V4WireRecord>) =
         bridges.flatMap { it.furtherThan(serverId, profileId, records) }
+
+    override suspend fun shelfDrafts() = bridges.flatMap { it.shelfDrafts() }
 
     override fun remoteApplySession(serverId: String, profileId: String): V4RemoteApplySession {
         val sessions = bridges.map { it.remoteApplySession(serverId, profileId) }

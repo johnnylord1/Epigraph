@@ -20,6 +20,8 @@ import kotlinx.coroutines.withContext
 import yokai.data.util.executeAsFirstOrNull
 import yokai.data.util.mapToFirstOrNull
 
+private const val EMPTY_RESULT_PAUSE_MILLIS = 50L
+
 class AndroidDatabaseHandler(
     val db: Database,
     override val driver: SqlDriver,
@@ -90,8 +92,9 @@ class AndroidDatabaseHandler(
         return block(db).asFlow()
             .conflate()
             .transform { query ->
-                emit(withContext(queryDispatcher) { query.executeAsList() })
-                delay(periodMillis)
+                val rows = withContext(queryDispatcher) { query.executeAsList() }
+                emit(rows)
+                delay(if (rows.isEmpty()) minOf(periodMillis, EMPTY_RESULT_PAUSE_MILLIS) else periodMillis)
             }
     }
 

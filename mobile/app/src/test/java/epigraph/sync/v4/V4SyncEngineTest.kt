@@ -15,6 +15,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.buffer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -630,6 +631,59 @@ class V4SyncEngineTest {
         assertEquals(7L, result.serverSeq)
         assertEquals(1, result.uploadedCount)
         assertEquals(0, result.appliedCount)
+        assertTrue(store.loadState("srv-1", "main").initialSyncCompleted)
+    }
+
+    @Test
+    fun `a first upload sends the works before the chapters are read and every record once`() = runTest {
+        val store = SqlDelightV4SyncStore(createInMemoryDatabase())
+        val shelfArrived = CompletableDeferred<Unit>()
+        val batches = mutableListOf<Pair<List<String>, Boolean>>()
+        var coreSequence = 0L
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                when (request.url.encodedPath) {
+                    "/v4/capabilities" -> jsonResponse(
+                        request, 200,
+                        """{"protocolVersion":4,"profileId":"main","deviceId":"android-1","serverSeq":0,"minReplayableSeq":0,"serverTimeMs":2000000,"supportsPagedSnapshot":true,"supportsConditionalBulk":true}""",
+                    )
+                    "/v4/sync/bulk" -> {
+                        val raw = okio.Buffer().also { request.body!!.writeTo(it) }
+                        val body = if (request.header("Content-Encoding") == "gzip") okio.GzipSource(raw).buffer().readUtf8() else raw.readUtf8()
+                        val keys = Regex(""""entityKey":"([^"]+)"""").findAll(body).map { it.groupValues[1] }.toList()
+                        assertTrue(""""expectedServerSeq":$coreSequence""" in body, body)
+                        batches += keys to (""""finalBatch":false""" !in body)
+                        coreSequence += keys.size
+                        shelfArrived.complete(Unit)
+                        jsonResponse(request, 200, """{"serverSeq":$coreSequence,"serverTimeMs":2000000,"acceptedCount":${keys.size},"mergedCount":0,"deduplicatedCount":0,"noopCount":0,"rejected":[]}""")
+                    }
+                    "/v4/changes" -> jsonResponse(request, 200, """{"protocolVersion":4,"profileId":"main","serverSeq":$coreSequence,"minReplayableSeq":0,"nextSeq":$coreSequence,"hasMore":false,"serverTimeMs":2000000,"changes":[]}""")
+                    else -> error("Unexpected call: ${request.url.encodedPath}")
+                }
+            }
+            .build()
+        val works = listOf("1:/a", "1:/b").map { V4ItemDraft("comics", "comic.work", it, buildJsonObject { put("title", JsonPrimitive(it)) }) }
+        val chapters = listOf("1:/a|/1", "1:/b|/1").map { V4ItemDraft("comics", "comic.chapter", it, buildJsonObject { put("url", JsonPrimitive(it)) }) }
+        val bridge = object : V4DomainBridge {
+            override suspend fun shelfDrafts() = works
+            override suspend fun exportLocalSnapshot(serverId: String, profileId: String, clock: V4HlcClock) = (works + chapters).stamp(clock)
+            override suspend fun exportAndDigest(serverId: String, profileId: String, clock: V4HlcClock): V4ExportPass {
+                shelfArrived.await()
+                return V4ExportPass((works + chapters).stamp(clock), (works + chapters).digested())
+            }
+            override suspend fun digestSnapshot(serverId: String, profileId: String) = (works + chapters).digested()
+            override suspend fun applyRemoteRecords(serverId: String, profileId: String, records: List<V4WireRecord>) = error("nothing to apply")
+        }
+        val url = "https://127.0.0.1:4777/".toHttpUrl()
+        val engine = V4SyncEngine("srv-1", "main", "android-1", store, V4CoreHttpClient(client, url, "0.1.0"), V4SseClient(client, url, "0.1.0"), bridge)
+
+        val result = engine.syncOnce("tok") as V4SyncRunResult.Synced
+
+        // The last of the shelf waits for the chapters, so that a final batch always follows.
+        assertEquals(listOf(listOf("1:/a") to false, listOf("1:/b", "1:/a|/1", "1:/b|/1") to true), batches)
+        assertEquals(4, result.uploadedCount)
+        assertEquals(4L, result.serverSeq)
         assertTrue(store.loadState("srv-1", "main").initialSyncCompleted)
     }
 

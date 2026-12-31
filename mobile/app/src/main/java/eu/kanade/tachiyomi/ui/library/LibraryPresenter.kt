@@ -299,8 +299,11 @@ class LibraryPresenter(
                     downloadCache.changes,
                 ) { data, _ -> data }
                     // A sync writes works one at a time; redrawing the whole library for each
-                    // write makes it flicker and stalls navigation.
-                    .throttleLatest(LIBRARY_REFRESH_MILLIS)
+                    // write makes it flicker and stalls navigation. A library without works yet has
+                    // nothing to flicker, and the first ones to arrive should show at once.
+                    .throttleLatest(LIBRARY_REFRESH_MILLIS) { data ->
+                        data.items.values.any { items -> items.any { it !is LibraryPlaceholderItem } }
+                    }
                     .collectLatest { data ->
                     categories = data.categories
                     allCategories = data.allCategories

@@ -65,6 +65,9 @@ internal class V4ComicDomainBridge(
         exportAndRetract(serverId, profileId, clock, buildComicDrafts(scope = null))
     }
 
+    override suspend fun shelfDrafts(): List<V4ItemDraft> =
+        handler.await(inTransaction = true) { buildComicDrafts(scope = null, shelfOnly = true) }.drafts
+
     /** One build feeds both the stamped export and the digests, so a pass reads the library once. */
     override suspend fun exportAndDigest(serverId: String, profileId: String, clock: V4HlcClock): V4ExportPass {
         val buildStart = System.nanoTime()
@@ -339,9 +342,10 @@ internal class V4ComicDomainBridge(
 
     /**
      * Pure read of the local comics library, or of the part [scope] names (null = whole library).
-     * Stamps no clocks and enqueues nothing.
+     * Stamps no clocks and enqueues nothing. [shelfOnly] leaves out what hangs below the works: chapters,
+     * history and trackers.
      */
-    private fun Database.buildComicDrafts(scope: ComicScope?): ComicBuild {
+    private fun Database.buildComicDrafts(scope: ComicScope?, shelfOnly: Boolean = false): ComicBuild {
         val favorites = v4_syncQueries.selectV4ComicWorks(favoritesOnly = 1).executeAsList()
         // The desktop names a folder by its lowercase name, so a rename is a new key there too.
         val workKeys = favorites.associate { it._id to V4PortableUrl.canonicalWorkKey(it.source.toString(), it.url) }
@@ -352,7 +356,9 @@ internal class V4ComicDomainBridge(
         } else {
             works.filter { workKeys.getValue(it._id) in scope.chapterWorkKeys }.map { it._id }
         }
-        val chapterRows = if (workIds == null) {
+        val chapterRows = if (shelfOnly) {
+            emptyList()
+        } else if (workIds == null) {
             loadFavoriteChaptersPaged()
         } else {
             chapterWorkIds.flatMap { v4_syncQueries.selectV4FavoriteChaptersForManga(it).executeAsList() }
@@ -362,12 +368,16 @@ internal class V4ComicDomainBridge(
         } else {
             workIds.flatMap { v4_syncQueries.selectV4FavoriteCategoryAssignmentsForManga(it).executeAsList() }
         }
-        val historyRows = if (workIds == null) {
+        val historyRows = if (shelfOnly) {
+            emptyList()
+        } else if (workIds == null) {
             v4_syncQueries.selectV4FavoriteHistory().executeAsList()
         } else {
             chapterWorkIds.flatMap { v4_syncQueries.selectV4FavoriteHistoryForManga(it).executeAsList() }
         }
-        val trackRows = if (workIds == null) {
+        val trackRows = if (shelfOnly) {
+            emptyList()
+        } else if (workIds == null) {
             manga_syncQueries.getAll().executeAsList()
         } else {
             workIds.flatMap { manga_syncQueries.getAllByMangaId(it).executeAsList() }
