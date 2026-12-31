@@ -554,6 +554,8 @@ pub async fn post_sync_bulk(
 
     if request.final_batch && summary.server_seq > 0 {
         super::suwayomi::wake_projection();
+    } else if summary.accepted_count > 0 {
+        super::suwayomi::wake_early_shelf(&session.profile_id);
     }
     // Every committed sequence must reach subscribers before later direct deltas.
     // The final-chunk marker gates the Suwayomi restore, not change visibility.

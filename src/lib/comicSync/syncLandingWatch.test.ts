@@ -607,7 +607,9 @@ describe("startSyncLandingWatch", () => {
     const { handlers, stop } = watch(() => true);
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(handlers.readLibrary).toHaveBeenCalledTimes(4);
+    // At most two a second.
+    expect(handlers.readLibrary.mock.calls.length).toBeGreaterThanOrEqual(14);
+    expect(handlers.readLibrary.mock.calls.length).toBeLessThanOrEqual(21);
     await vi.advanceTimersByTimeAsync(10_000);
     const early = handlers.readLibrary.mock.calls.length;
     await vi.advanceTimersByTimeAsync(40_000);

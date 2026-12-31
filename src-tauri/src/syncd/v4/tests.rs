@@ -886,6 +886,45 @@ async fn final_non_comic_chunk_releases_the_accumulated_comic_restore() {
 }
 
 #[tokio::test]
+async fn the_works_of_a_first_upload_can_be_shown_before_its_chapters_arrive() {
+    let (_temp, state, app, token, _) = build_v4_test_env().await;
+    let work = super::hlc::canonical_work_key("100", "https://s/alpha");
+    let chapter = super::hlc::canonical_chapter_key(&work, "https://s/alpha/1");
+    let item = |kind: &str, key: &str, payload: Value| {
+        json!({"domain":"comics","entityType":kind,"entityKey":key,
+               "hlc":{"tsMs":1,"deviceId":"phone"},"payload":payload})
+    };
+    let shelf = || super::suwayomi::plan_early_shelf(&state.pool, "profile-alpha");
+    assert!(shelf().await.unwrap().is_none(), "nothing was uploaded yet");
+    let (status, _, _) = v4_request(
+        &app,
+        Method::POST,
+        "/v4/sync/bulk",
+        &token,
+        Some(json!({"finalBatch":false,"items":[
+            item("comic.work", &work, json!({"sourceId":"100","url":"https://s/alpha","title":"Alpha"})),
+            item("comic.category", "reading", json!({"name":"Reading","order":1})),
+            item("comic.category_assignment", &format!("{work}|reading"), json!({"workKey":work,"categoryKey":"reading"})),
+            item("comic.chapter", &chapter, json!({"workKey":work,"url":"https://s/alpha/1","name":"1"})),
+        ]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let plan = shelf().await.unwrap().expect("the works are here");
+    assert_eq!(plan.works.len(), 1);
+    assert_eq!(plan.works[0].title, "Alpha");
+    assert_eq!(plan.works[0].category_orders, [0]);
+    assert!(plan.works[0].chapters.is_empty(), "chapters follow with the whole library");
+
+    sqlx::query("UPDATE v4_comics_projection SET applied_seq = target_seq WHERE profile_id = 'profile-alpha'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    assert!(shelf().await.unwrap().is_none(), "the library already reached Suwayomi");
+}
+
+#[tokio::test]
 async fn an_interleaved_comic_write_does_not_get_lost_after_a_partial_bulk_projection() {
     let (_temp, state, app, token, _) = build_v4_test_env().await;
     let send = |method, uri, body| v4_request(&app, method, uri, &token, body);

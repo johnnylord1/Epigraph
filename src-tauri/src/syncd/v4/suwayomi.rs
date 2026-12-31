@@ -637,6 +637,79 @@ pub(super) fn wake_projection() {
     projection_wake().notify_one();
 }
 
+/// The first upload of a library, still coming in: which profiles have works to show already, and
+/// how many works of each are on the shelf.
+#[derive(Default)]
+struct EarlyShelves {
+    due: BTreeSet<String>,
+    shown: HashMap<String, usize>,
+}
+
+fn early_shelves() -> std::sync::MutexGuard<'static, EarlyShelves> {
+    static SHELVES: OnceLock<Mutex<EarlyShelves>> = OnceLock::new();
+    SHELVES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Called for each part of a bulk upload but the last.
+pub(super) fn wake_early_shelf(profile_id: &str) {
+    early_shelves().due.insert(profile_id.to_owned());
+    projection_wake().notify_one();
+}
+
+/// Puts the works of a first upload on the shelf while their chapters are still on the way. The
+/// projection cursor stays where it is: the last part of the upload restores everything, these
+/// works included, so a failure here costs nothing but the early view.
+async fn show_early_shelves(state: &SharedAppState) {
+    let due = std::mem::take(&mut early_shelves().due);
+    for profile in due {
+        if let Err(error) = show_early_shelf(state, &profile).await {
+            tracing::debug!(%profile, error = %error, "V4 early comic shelf skipped");
+        }
+    }
+}
+
+async fn show_early_shelf(state: &SharedAppState, profile: &str) -> anyhow::Result<()> {
+    let Some(plan) = plan_early_shelf(&state.pool, profile).await? else {
+        return Ok(());
+    };
+    if early_shelves().shown.get(profile) == Some(&plan.works.len()) {
+        return Ok(());
+    }
+    restore_visibly(state, &projection_session(profile), &plan.works, &plan.categories).await?;
+    early_shelves().shown.insert(profile.to_owned(), plan.works.len());
+    landed_works::record_projection(profile, "UpdateManga", &json!({}));
+    Ok(())
+}
+
+/// What of a first upload can be shown already; nothing once a restore reached Suwayomi, since
+/// from then on changes are applied one by one.
+pub(super) async fn plan_early_shelf(
+    pool: &sqlx::SqlitePool,
+    profile: &str,
+) -> anyhow::Result<Option<ComicRestore>> {
+    let first_upload = load_projection_progress(pool, profile)
+        .await?
+        .is_some_and(|progress| progress.applied == 0 && progress.target > 0);
+    if !first_upload {
+        return Ok(None);
+    }
+    let plan = prepare_restore(&db::load_comic_shelf(pool, profile).await?)?;
+    Ok((!plan.works.is_empty()).then_some(plan))
+}
+
+fn projection_session(profile: &str) -> AuthenticatedSession {
+    AuthenticatedSession {
+        profile_id: profile.to_owned(),
+        token_id: COMIC_PROJECTION_TOKEN.to_owned(),
+        device_id: "epigraph-core".to_owned(),
+        scopes: BTreeSet::from([format!("comics:profile:{profile}")]),
+        mutation_receipt: None,
+    }
+}
+
 pub(in crate::syncd) fn spawn_projection(
     state: SharedAppState,
     runtime: Arc<V4Runtime>,
@@ -650,6 +723,10 @@ pub(in crate::syncd) fn spawn_projection(
                 _ = wait_for_shutdown_request(&mut shutdown) => break,
                 _ = projection_wake().notified() => {},
                 _ = retry_tick.tick() => {},
+            }
+            tokio::select! {
+                _ = wait_for_shutdown_request(&mut shutdown) => break,
+                _ = show_early_shelves(&state) => {},
             }
             tokio::select! {
                 _ = wait_for_shutdown_request(&mut shutdown) => break,
@@ -1980,13 +2057,7 @@ pub(super) async fn drain_projection_once(state: &SharedAppState) -> anyhow::Res
     .fetch_all(&state.pool)
     .await?;
     for (profile, applied, target) in ready {
-        let session = AuthenticatedSession {
-            profile_id: profile.clone(),
-            token_id: COMIC_PROJECTION_TOKEN.to_owned(),
-            device_id: "epigraph-core".to_owned(),
-            scopes: BTreeSet::from([format!("comics:profile:{profile}")]),
-            mutation_receipt: None,
-        };
+        let session = projection_session(&profile);
         let result = async {
             suwayomi_proxy::resolve_upstream_base(state, &profile).map_err(anyhow::Error::msg)?;
             let changes = db::load_changed_comics(&state.pool, &profile, applied, target).await?;
@@ -2107,8 +2178,8 @@ async fn project_comic_changes(
     Ok(())
 }
 
-const RESTORE_SHOW_AFTER: Duration = Duration::from_millis(700);
-const RESTORE_SHOW_INTERVAL: Duration = Duration::from_secs(2);
+const RESTORE_SHOW_AFTER: Duration = Duration::from_millis(250);
+const RESTORE_SHOW_INTERVAL: Duration = Duration::from_millis(700);
 /// From this many chapters on, writing them takes long enough that the works go in first.
 const RESTORE_WORKS_FIRST_CHAPTERS: usize = 5_000;
 
@@ -2751,7 +2822,8 @@ pub(super) async fn restore_comic_snapshot(
 ) -> anyhow::Result<()> {
     let plan = prepare_restore(records)?;
     let chapters: usize = plan.works.iter().map(|work| work.chapters.len()).sum();
-    if chapters >= RESTORE_WORKS_FIRST_CHAPTERS {
+    let on_shelf = early_shelves().shown.remove(&session.profile_id) == Some(plan.works.len());
+    if chapters >= RESTORE_WORKS_FIRST_CHAPTERS && !on_shelf {
         restore_visibly(state, session, &shelf_only(&plan.works), &plan.categories).await?;
         landed_works::record_projection(&session.profile_id, "UpdateManga", &json!({}));
     }
