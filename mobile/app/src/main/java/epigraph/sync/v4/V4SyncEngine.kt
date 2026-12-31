@@ -959,15 +959,27 @@ internal class V4SyncEngine(
         // An empty Core gets the works ahead of the chapters, which take most of the time to read and send.
         // The last one goes with the chapters: only a final batch tells the Core that the library is complete.
         val shelf = if (seededThrough != null) enabled(bridge.shelfDrafts().stamp(clock)).dropLast(1) else emptyList()
+        // Then the chapters of the works read last, so those can be opened while the rest is on its way.
+        var recent = emptyList<V4OutgoingItem>()
         var shelfFailure: V4SyncRunResult.Failed? = null
         val exportPass = if (initialState.initialSyncCompleted) {
             null
         } else {
             coroutineScope {
-                val exporting = async { bridge.exportAndDigest(serverId, profileId, clock) }
+                // The database serves one reader at a time, so the short read goes before the whole library.
+                val reading = async { if (shelf.isEmpty()) emptyList() else enabled(bridge.recentDrafts().stamp(clock)) }
+                val exporting = async {
+                    reading.join()
+                    bridge.exportAndDigest(serverId, profileId, clock)
+                }
                 if (shelf.isNotEmpty()) {
                     shelfFailure = upload(shelf, final = false)
                     logger.i { "v4 first upload: ${shelf.size} works and folders ahead in ${msSince(exportStart)} ms" }
+                }
+                recent = reading.await()
+                if (shelfFailure == null && recent.isNotEmpty()) {
+                    shelfFailure = upload(recent, final = false)
+                    logger.i { "v4 first upload: ${recent.size} records of the last read works in ${msSince(exportStart)} ms" }
                 }
                 if (shelfFailure != null) exporting.cancel()
                 if (shelfFailure == null) exporting.await() else null
@@ -982,14 +994,16 @@ internal class V4SyncEngine(
         if (localItems.isEmpty()) cleanUpload = false
         if (localItems.isEmpty() || localItems.distinctBy { it.digestKey }.size != localItems.size) seededThrough = null
         // A work edited since is refused below with the rest of a stale baseline, so what went ahead is current.
-        val sentAhead = shelf.mapTo(HashSet(shelf.size)) { it.digestKey }
+        val sentAhead = (shelf + recent).mapTo(HashSet()) { it.digestKey }
         val remaining = if (sentAhead.isEmpty()) localItems else localItems.filter { it.digestKey !in sentAhead }
         val bulkStart = System.nanoTime()
-        val chunkCount = (remaining.size + BULK_CHUNK_SIZE - 1) / BULK_CHUNK_SIZE
+        // The Core puts each part of a first upload in place as it arrives, so smaller ones keep it busy.
+        val chunkSize = if (sentAhead.isEmpty()) BULK_CHUNK_SIZE else FIRST_UPLOAD_CHUNK_SIZE
+        val chunkCount = (remaining.size + chunkSize - 1) / chunkSize
         for (index in 0 until chunkCount) {
-            val start = index * BULK_CHUNK_SIZE
+            val start = index * chunkSize
             // A view avoids chunked() copying references to every record into a second full snapshot.
-            val chunk = remaining.subList(start, minOf(start + BULK_CHUNK_SIZE, remaining.size))
+            val chunk = remaining.subList(start, minOf(start + chunkSize, remaining.size))
             upload(chunk, final = index == chunkCount - 1)?.let {
                 persistClock(initialState, clock)
                 return it
@@ -1634,6 +1648,7 @@ internal class V4SyncEngine(
 
     companion object {
         private const val BULK_CHUNK_SIZE = 20_000
+        private const val FIRST_UPLOAD_CHUNK_SIZE = 6_000
         private const val FIRST_PAGE_ITEMS = 1_000L
         private const val DELTA_BATCH_SIZE = 250
         private const val CHANGES_PAGE_SIZE = 2_000

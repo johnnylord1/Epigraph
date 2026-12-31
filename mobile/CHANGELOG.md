@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixes
 - The first sync with a computer takes seconds, in either direction. The works show up
-  first, in their categories, almost at once, while the chapters are still arriving. Two devices that already hold
+  first, in their categories, almost at once, while the chapters are still arriving, the works read last first. Two devices that already hold
   the same library only compare it: nothing is sent or saved again, which used to take over a minute.
 - The phone no longer keeps a processor core busy while one part of the app waits for another to finish
   saving, such as during a sync or a restore.

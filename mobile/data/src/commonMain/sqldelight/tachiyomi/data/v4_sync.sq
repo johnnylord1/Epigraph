@@ -220,6 +220,15 @@ JOIN chapters AS c ON c._id = h.history_chapter_id
 JOIN mangas AS m ON m._id = c.manga_id
 WHERE m.favorite = 1 AND m.source != 0 AND h.history_last_read > 0;
 
+selectV4FavoriteWorksLastReadFirst:
+SELECT c.manga_id FROM history AS h
+JOIN chapters AS c ON c._id = h.history_chapter_id
+JOIN mangas AS m ON m._id = c.manga_id
+WHERE m.favorite = 1 AND m.source != 0 AND h.history_last_read > 0
+GROUP BY c.manga_id
+ORDER BY MAX(h.history_last_read) DESC
+LIMIT :limit;
+
 -- One favorite work by local id, with the same exclusions as selectV4ComicWorks.
 selectV4ComicWorkById:
 SELECT m.* FROM mangas AS m

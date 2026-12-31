@@ -41,6 +41,12 @@ internal interface V4DomainBridge {
      */
     suspend fun shelfDrafts(): List<V4ItemDraft> = emptyList()
 
+    /**
+     * What hangs below the works read last (chapters, history and trackers), read like [shelfDrafts] and sent
+     * right after them: these are the works most likely to be opened first on the other device.
+     */
+    suspend fun recentDrafts(): List<V4ItemDraft> = emptyList()
+
     /** A sync-scoped apply adapter. Implementations may retain small indexes across page transactions. */
     fun remoteApplySession(serverId: String, profileId: String): V4RemoteApplySession =
         V4RemoteApplySession { records ->
@@ -166,6 +172,8 @@ internal class CompositeV4DomainBridge(private vararg val bridges: V4DomainBridg
         bridges.flatMap { it.furtherThan(serverId, profileId, records) }
 
     override suspend fun shelfDrafts() = bridges.flatMap { it.shelfDrafts() }
+
+    override suspend fun recentDrafts() = bridges.flatMap { it.recentDrafts() }
 
     override fun remoteApplySession(serverId: String, profileId: String): V4RemoteApplySession {
         val sessions = bridges.map { it.remoteApplySession(serverId, profileId) }

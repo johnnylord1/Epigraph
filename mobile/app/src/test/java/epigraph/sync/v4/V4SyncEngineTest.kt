@@ -635,9 +635,9 @@ class V4SyncEngineTest {
     }
 
     @Test
-    fun `a first upload sends the works before the chapters are read and every record once`() = runTest {
+    fun `a first upload sends the works, then the last read ones whole, and every record once`() = runTest {
         val store = SqlDelightV4SyncStore(createInMemoryDatabase())
-        val shelfArrived = CompletableDeferred<Unit>()
+        val recentRead = CompletableDeferred<Unit>()
         val batches = mutableListOf<Pair<List<String>, Boolean>>()
         var coreSequence = 0L
         val client = OkHttpClient.Builder()
@@ -655,7 +655,6 @@ class V4SyncEngineTest {
                         assertTrue(""""expectedServerSeq":$coreSequence""" in body, body)
                         batches += keys to (""""finalBatch":false""" !in body)
                         coreSequence += keys.size
-                        shelfArrived.complete(Unit)
                         jsonResponse(request, 200, """{"serverSeq":$coreSequence,"serverTimeMs":2000000,"acceptedCount":${keys.size},"mergedCount":0,"deduplicatedCount":0,"noopCount":0,"rejected":[]}""")
                     }
                     "/v4/changes" -> jsonResponse(request, 200, """{"protocolVersion":4,"profileId":"main","serverSeq":$coreSequence,"minReplayableSeq":0,"nextSeq":$coreSequence,"hasMore":false,"serverTimeMs":2000000,"changes":[]}""")
@@ -667,9 +666,10 @@ class V4SyncEngineTest {
         val chapters = listOf("1:/a|/1", "1:/b|/1").map { V4ItemDraft("comics", "comic.chapter", it, buildJsonObject { put("url", JsonPrimitive(it)) }) }
         val bridge = object : V4DomainBridge {
             override suspend fun shelfDrafts() = works
+            override suspend fun recentDrafts() = chapters.takeLast(1).also { recentRead.complete(Unit) }
             override suspend fun exportLocalSnapshot(serverId: String, profileId: String, clock: V4HlcClock) = (works + chapters).stamp(clock)
             override suspend fun exportAndDigest(serverId: String, profileId: String, clock: V4HlcClock): V4ExportPass {
-                shelfArrived.await()
+                assertTrue(recentRead.isCompleted, "the short read goes before the whole library")
                 return V4ExportPass((works + chapters).stamp(clock), (works + chapters).digested())
             }
             override suspend fun digestSnapshot(serverId: String, profileId: String) = (works + chapters).digested()
@@ -681,7 +681,10 @@ class V4SyncEngineTest {
         val result = engine.syncOnce("tok") as V4SyncRunResult.Synced
 
         // The last of the shelf waits for the chapters, so that a final batch always follows.
-        assertEquals(listOf(listOf("1:/a") to false, listOf("1:/b", "1:/a|/1", "1:/b|/1") to true), batches)
+        assertEquals(
+            listOf(listOf("1:/a") to false, listOf("1:/b|/1") to false, listOf("1:/b", "1:/a|/1") to true),
+            batches,
+        )
         assertEquals(4, result.uploadedCount)
         assertEquals(4L, result.serverSeq)
         assertTrue(store.loadState("srv-1", "main").initialSyncCompleted)

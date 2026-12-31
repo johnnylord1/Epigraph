@@ -28,6 +28,9 @@ private const val ASSIGNMENT = "comic.category_assignment"
 private const val HISTORY = "comic.history"
 private const val TRACKING = "comic.tracking"
 private const val CHAPTER_INSERT_ROWS = 83
+
+/** Works read last whose chapters a first upload sends ahead: a few thousand chapters, read in well under a second. */
+private const val RECENT_WORKS = 24L
 private const val CHAPTER_INSERT_COLUMNS = 12
 
 /** Size of the key filter of a first sync: about 2% false hits, each one extra lookup, at 100,000 records. */
@@ -67,6 +70,16 @@ internal class V4ComicDomainBridge(
 
     override suspend fun shelfDrafts(): List<V4ItemDraft> =
         handler.await(inTransaction = true) { buildComicDrafts(scope = null, shelfOnly = true) }.drafts
+
+    override suspend fun recentDrafts(): List<V4ItemDraft> = handler.await(inTransaction = true) {
+        val recent = v4_syncQueries.selectV4FavoriteWorksLastReadFirst(RECENT_WORKS).executeAsList().toSet()
+        if (recent.isEmpty()) return@await emptyList()
+        val workKeys = v4_syncQueries.selectV4ComicWorks(favoritesOnly = 1).executeAsList()
+            .filter { it._id in recent }
+            .mapTo(mutableSetOf()) { V4PortableUrl.canonicalWorkKey(it.source.toString(), it.url) }
+        buildComicDrafts(ComicScope(workKeys = workKeys, categoryKeys = emptySet())).drafts
+            .filter { it.entityType == CHAPTER || it.entityType == HISTORY || it.entityType == TRACKING }
+    }
 
     /** One build feeds both the stamped export and the digests, so a pass reads the library once. */
     override suspend fun exportAndDigest(serverId: String, profileId: String, clock: V4HlcClock): V4ExportPass {
@@ -451,8 +464,9 @@ internal class V4ComicDomainBridge(
                     )
                 }
             }
-            portableChapters.entries.toList().mapParallelBlocking { (key, chapter) ->
-                chapterDraft(key, buildJsonObject {
+            val chapterDrafts = portableChapters.entries.toList().mapParallelBlocking { (key, chapter) ->
+                val workKey = workKeys.getValue(chapter.manga_id)
+                workKey to chapterDraft(key, buildJsonObject {
                     put("chapterNumber", chapter.chapter_number)
                     put("dateFetch", chapter.date_fetch)
                     put("dateUpload", chapter.date_upload)
@@ -463,37 +477,42 @@ internal class V4ComicDomainBridge(
                     put("scanlator", chapter.scanlator)
                     put("sourceOrder", chapter.source_order)
                     put("url", chapter.url)
-                    put("workKey", workKeys.getValue(chapter.manga_id))
+                    put("workKey", workKey)
                 })
-            }.forEach { add(checkNotNull(it)) }
+            }.groupBy({ checkNotNull(it).first }, { checkNotNull(it).second })
             val latestByWork = historyRows
                 .filter { it.history_chapter_id in chaptersToWorks }
                 .sortedWith(compareByDescending<tachiyomi.data.History> { it.history_last_read }.thenByDescending { it.history_id })
                 .distinctBy { chaptersToWorks[it.history_chapter_id] }
-            for (history in latestByWork) {
-                val workKey = chaptersToWorks.getValue(history.history_chapter_id)
-                emit(HISTORY, workKey, buildJsonObject {
-                    put("chapterKey", chapterKeys.getValue(history.history_chapter_id))
-                    put("lastReadAtMs", history.history_last_read)
-                    put("workKey", workKey)
-                })
-            }
-            for (track in trackRows) {
-                val workKey = workKeys[track.manga_id] ?: continue
-                emit(TRACKING, "$workKey|${track.sync_id}", buildJsonObject {
-                    put("finishDate", track.finish_date)
-                    put("lastChapterRead", track.last_chapter_read)
-                    put("libraryId", track.library_id)
-                    put("remoteId", track.remote_id)
-                    put("remoteUrl", track.remote_url)
-                    put("score", track.score)
-                    put("startDate", track.start_date)
-                    put("status", track.status)
-                    put("title", track.title)
-                    put("totalChapters", track.total_chapters)
-                    put("trackerId", track.sync_id)
-                    put("workKey", workKey)
-                })
+                .associateBy { chaptersToWorks.getValue(it.history_chapter_id) }
+            val tracksByWork = trackRows.groupBy { workKeys[it.manga_id] }
+            // Work by work, the ones read last at the front: wherever a batch of these is cut, what went before
+            // is made of whole works, and the ones most likely to be opened first are ready first.
+            for (workKey in latestByWork.keys + works.map { workKeys.getValue(it._id) }) {
+                addAll(chapterDrafts[workKey].orEmpty())
+                latestByWork[workKey]?.let { history ->
+                    emit(HISTORY, workKey, buildJsonObject {
+                        put("chapterKey", chapterKeys.getValue(history.history_chapter_id))
+                        put("lastReadAtMs", history.history_last_read)
+                        put("workKey", workKey)
+                    })
+                }
+                for (track in tracksByWork[workKey].orEmpty()) {
+                    emit(TRACKING, "$workKey|${track.sync_id}", buildJsonObject {
+                        put("finishDate", track.finish_date)
+                        put("lastChapterRead", track.last_chapter_read)
+                        put("libraryId", track.library_id)
+                        put("remoteId", track.remote_id)
+                        put("remoteUrl", track.remote_url)
+                        put("score", track.score)
+                        put("startDate", track.start_date)
+                        put("status", track.status)
+                        put("title", track.title)
+                        put("totalChapters", track.total_chapters)
+                        put("trackerId", track.sync_id)
+                        put("workKey", workKey)
+                    })
+                }
             }
         }
         return ComicBuild(

@@ -703,6 +703,36 @@ class V4ComicDomainBridgeTest {
         AndroidDatabaseHandler(database, driver, Dispatchers.IO, Dispatchers.IO)
 
     @Test
+    fun `the works read last are exported first, each one whole, and read ahead alike`() = runTest {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        val db = database(driver)
+        driver.execute(null, """
+            INSERT INTO mangas (_id, source, url, title, status, favorite, initialized, viewer, hide_title, chapter_flags)
+            VALUES (1, 9, '/a', 'A', 1, 1, 1, 0, 0, 0), (2, 9, '/b', 'B', 1, 1, 1, 0, 0, 0), (3, 9, '/c', 'C', 1, 1, 1, 0, 0, 0)
+        """.trimIndent(), 0)
+        driver.execute(null, """
+            INSERT INTO chapters (_id, manga_id, url, name, read, bookmark, last_page_read, pages_left,
+                chapter_number, source_order, date_fetch, date_upload)
+            VALUES (1, 1, '/a/1', '1', 0, 0, 0, 0, 1, 1, 0, 0), (2, 2, '/b/1', '1', 1, 0, 3, 0, 1, 1, 0, 0),
+                   (3, 3, '/c/1', '1', 1, 0, 3, 0, 1, 1, 0, 0), (4, 2, '/b/2', '2', 0, 0, 0, 0, 2, 2, 0, 0)
+        """.trimIndent(), 0)
+        db.historyQueries.upsertSyncedLastRead(2, 100)
+        db.historyQueries.upsertSyncedLastRead(3, 200)
+        db.manga_syncQueries.insert(2, 1, 99, null, "B", 1.0, 16, 1, 8.0, "", 0, 0)
+        val bridge = V4ComicDomainBridge(handler(db, driver))
+
+        val below = bridge.exportLocalSnapshot("core", "main", V4HlcClock("phone"))
+            .filter { it.entityType != "comic.work" }.map { it.entityType to it.entityKey }
+
+        val readLast = listOf(
+            "comic.chapter" to "9:/c|/c/1", "comic.history" to "9:/c",
+            "comic.chapter" to "9:/b|/b/1", "comic.chapter" to "9:/b|/b/2", "comic.history" to "9:/b", "comic.tracking" to "9:/b|1",
+        )
+        assertEquals(readLast + ("comic.chapter" to "9:/a|/a/1"), below)
+        assertEquals(readLast, bridge.recentDrafts().map { it.entityType to it.entityKey })
+    }
+
+    @Test
     fun `exportLocalSnapshot pages favorite chapters via keyset pagination`() = runTest {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         val db = database(driver)
