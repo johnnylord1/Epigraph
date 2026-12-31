@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-31
+
 ### Fixes
 - Completed Spanish, Japanese, Simplified Chinese and Brazilian Portuguese translations across the
   app, including Epigraph Core pairing, book reader settings, text-to-speech controls and notices,
