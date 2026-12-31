@@ -109,6 +109,13 @@ export const GET_MANGA = `
   }
 `;
 
+/** What names a work on every device: its source and its address there. */
+export const GET_MANGA_ADDRESS = `
+  query GetMangaAddress($id: Int!) {
+    manga(id: $id) { sourceId url }
+  }
+`;
+
 export const FETCH_CHAPTERS = `
   mutation FetchChapters($mangaId: Int!) {
     fetchChapters(input: { mangaId: $mangaId }) {

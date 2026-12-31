@@ -6,7 +6,7 @@
   import { BookmarkSimple, Check, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, CaretDown, ArrowsClockwise, ArrowsLeftRight, FolderSimplePlus, Target, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak } from "phosphor-svelte";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import { _ } from "../../lib/i18n/runtime";
-  import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTERS_READ, UPDATE_CHAPTERS_PROGRESS, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_LIBRARY_CHAPTER_COUNTS, GET_CATEGORIES_WITH_MANGA_IDS, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
+  import { GET_MANGA, GET_MANGA_ADDRESS, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTERS_READ, UPDATE_CHAPTERS_PROGRESS, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_LIBRARY_CHAPTER_COUNTS, GET_CATEGORIES_WITH_MANGA_IDS, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
   import { fetchSourceMangaChapters } from "../../lib/manga/runtime";
   import { cache, CACHE_GROUPS, CACHE_KEYS, recordSourceAccess } from "../../lib/cache";
   import { getCategoryDisplayName, isCompletedCategory, normalizeCategories, withCategoryMember } from "../../lib/library/categories";
@@ -34,7 +34,7 @@
   import { isConfirmedAntibotChallengeMessage, sourceAccessErrorMessage } from "../../lib/sourceAccess";
   import { waitForSuwayomiGraphqlReady } from "../../lib/suwayomiReadiness";
   import { requestProgressMirror } from "../../lib/syncdProgressMirror";
-  import { listenSyncdComicLibraryChanged } from "../../lib/syncdDesktop";
+  import { listenSyncdComicLibraryChanged, syncdBringWorkFirst } from "../../lib/syncdDesktop";
   import { normalizeLocalProfileId } from "../../lib/localProfiles";
   import { afterChaptersRead } from "../../lib/reader/afterChaptersRead";
   import { comicSourceName, LOCAL_COMIC_SOURCE_ID } from "../../lib/library/comicFilters";
@@ -964,6 +964,22 @@
 
   // While a library arrives from a paired device its works come first, so a list still empty is not the last word.
   const chaptersOnTheWay = $derived(loadingChapters || (libraryLookupGate.syncing && Boolean(manga?.inLibrary)));
+
+  // Its page is open, so its chapters are saved before those of the other works still arriving.
+  const workAwaitingChapters = $derived(
+    chaptersOnTheWay && !loadingChapters && chapters.length === 0 ? manga?.id ?? null : null,
+  );
+  $effect(() => {
+    const id = workAwaitingChapters;
+    if (id !== null) untrack(() => void bringChaptersFirst(id).catch(() => {}));
+  });
+
+  async function bringChaptersFirst(id: number) {
+    const { manga: work } = await gql<{ manga: { sourceId: string; url: string } }>(GET_MANGA_ADDRESS, { id });
+    const profileId = normalizeLocalProfileId(store.runtimeResolvedLocalProfileId);
+    const landed = await syncdBringWorkFirst(profileId, work.sourceId, work.url);
+    if (landed && store.activeManga?.id === id) await reloadChapters(id);
+  }
 
   function reloadAfterSync() {
     // A work opened before its chapters arrived has none on screen yet, and those are what just landed.

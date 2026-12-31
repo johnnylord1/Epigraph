@@ -305,6 +305,10 @@ fn build_router(
             get(local::get_local_sync_progress),
         )
         .route(
+            "/v1/local/opened-work",
+            post(local::post_local_opened_work),
+        )
+        .route(
             "/v1/local/tracker-credentials/:tracker_key",
             put(local::put_local_tracker_credential).delete(local::delete_local_tracker_credential),
         )

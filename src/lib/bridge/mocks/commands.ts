@@ -131,6 +131,8 @@ export async function mockInvoke<T>(cmd: string, _args?: InvokeArgs): Promise<T>
     }
     case "syncd_get_sync_progress_if_running":
       return null as unknown as T;
+    case "syncd_bring_work_first":
+      return false as T;
     case "syncd_get_runtime_identity":
       return {
         deviceId: "mock-desktop-01",

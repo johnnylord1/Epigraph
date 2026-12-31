@@ -732,11 +732,13 @@ async fn show_early_shelf(
     };
     if !plan.works.is_empty() {
         let session = projection_session(profile);
-        let restore = restore_missing(state, &session, plan, &mut shelf.landed);
+        let restore = restore_missing(state, &session, plan, &mut shelf.landed, EARLY_BATCHES);
         let result = read_during(restore, &state.pool, profile, &mut shelf.arrived).await;
         // The reading may have taken the call that was meant for the projection loop.
         wake_projection();
-        result?;
+        if !result? {
+            early_shelves().due.insert(profile.to_owned());
+        }
         landed_works::record_projection(profile, "UpdateManga", &json!({}));
     }
     Ok(true)
@@ -829,6 +831,94 @@ fn landed_key(work: &ImportWork) -> (String, String) {
 fn leave_out_landed(works: &mut Vec<ImportWork>, landed: &LandedWorks) {
     works.retain(|work| landed.get(&landed_key(work)) != Some(work));
     works.sort_by_key(|work| std::cmp::Reverse(work.history.as_ref().map(|(_, read_at)| *read_at)));
+}
+
+/// The work whose page waits for its chapters, by profile. Only the page opened last counts.
+#[derive(Default)]
+struct OpenedWorks {
+    works: Mutex<HashMap<String, (String, String)>>,
+    landed: Notify,
+}
+
+fn opened_works() -> &'static OpenedWorks {
+    static OPENED: OnceLock<OpenedWorks> = OnceLock::new();
+    OPENED.get_or_init(Default::default)
+}
+
+impl OpenedWorks {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, (String, String)>> {
+        self.works
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn of(&self, profile: &str) -> Option<(String, String)> {
+        self.lock().get(profile).cloned()
+    }
+
+    fn close(&self, profile: &str, work: &(String, String)) {
+        let mut works = self.lock();
+        if works.get(profile) == Some(work) {
+            works.remove(profile);
+        }
+    }
+
+    fn note_landed(&self, profile: &str, batch: &[ImportWork]) {
+        for work in batch.iter().filter(|work| !work.chapters.is_empty()) {
+            self.close(profile, &landed_key(work));
+        }
+        self.landed.notify_waiters();
+    }
+}
+
+#[cfg(test)]
+pub(super) fn note_landed_for_tests(profile: &str, batch: &[ImportWork]) {
+    opened_works().note_landed(profile, batch);
+}
+
+#[cfg(test)]
+pub(super) fn landed_for_tests(source: &str, url: &str) -> Vec<ImportWork> {
+    let works = json!([{ "sourceId": source, "url": url, "title": url,
+        "chapters": [{ "url": format!("{url}/1"), "name": "1" }] }]);
+    serde_json::from_value(works).expect("a valid work")
+}
+
+/// Puts the chapters of a work the user just opened ahead of the rest of an arriving library, and
+/// waits for them. False when there is nothing to wait for any more: another work was opened, the
+/// library is complete, or they did not come within `patience`.
+pub(in crate::syncd) async fn bring_work_first(
+    pool: &sqlx::SqlitePool,
+    profile: &str,
+    work: (String, String),
+    patience: Duration,
+) -> anyhow::Result<bool> {
+    struct Closing<'a>(&'a str, &'a (String, String));
+    impl Drop for Closing<'_> {
+        fn drop(&mut self) {
+            opened_works().close(self.0, self.1);
+        }
+    }
+    let opened = opened_works();
+    opened.lock().insert(profile.to_owned(), work.clone());
+    // The page left behind stops waiting now, before what it asked for can be mistaken for this one.
+    opened.landed.notify_waiters();
+    let _closing = Closing(profile, &work);
+    let deadline = tokio::time::Instant::now() + patience;
+    loop {
+        let mut landed = std::pin::pin!(opened.landed.notified());
+        landed.as_mut().enable();
+        match opened.of(profile) {
+            None => return Ok(true),
+            Some(other) if other != work => return Ok(false),
+            Some(_) => {}
+        }
+        if ProjectionProgress::settled(load_projection_progress(pool, profile).await?) {
+            return Ok(false);
+        }
+        if tokio::time::timeout_at(deadline, landed).await.is_err() {
+            return Ok(false);
+        }
+    }
 }
 
 fn projection_session(profile: &str) -> AuthenticatedSession {
@@ -2215,6 +2305,7 @@ pub(super) async fn drain_projection_once(state: &SharedAppState) -> anyhow::Res
                     .bind(&profile)
                     .execute(&state.pool)
                     .await?;
+                opened_works().landed.notify_waiters();
             }
             Err(error) => {
                 let streak = {
@@ -2322,6 +2413,12 @@ const RESTORE_SHOW_AFTER: Duration = Duration::from_millis(250);
 const RESTORE_SHOW_INTERVAL: Duration = Duration::from_millis(700);
 /// From this many chapters on, writing them takes long enough that the works go in first.
 const RESTORE_WORKS_FIRST_CHAPTERS: usize = 5_000;
+/// Suwayomi runs one restore at a time and never interrupts it, so a library goes in as batches of
+/// about this many chapters. That takes half a second to two, and a work opened meanwhile waits for
+/// one of them at most.
+const RESTORE_BATCH_CHAPTERS: usize = 4_000;
+/// While a first upload is coming in, what else arrived is looked at again after this many batches.
+const EARLY_BATCHES: usize = 3;
 
 fn record_landed_projection(profile_id: &str, catalog: bool, touched: &[i64]) {
     APPLIED_PROJECTIONS.fetch_add(1, Ordering::Relaxed);
@@ -2970,36 +3067,74 @@ pub(super) async fn restore_comic_snapshot(
     if plan.works.is_empty() && plan.categories.is_empty() {
         return Ok(());
     }
-    restore_missing(state, session, plan, &mut landed).await
+    restore_missing(state, session, plan, &mut landed, usize::MAX)
+        .await
+        .map(|_| ())
 }
 
-/// One offline backup job, or two when many chapters come with works Suwayomi does not have yet:
-/// nearly all the time goes into chapters, so those works are put on the shelf first.
+/// Offline backup jobs for the works of a plan, a batch at a time and at most `batches`; whether
+/// all of them are in. When many chapters come with works Suwayomi does not have yet, those works
+/// are put on the shelf first, since nearly all the time goes into chapters.
 async fn restore_missing(
     state: &SharedAppState,
     session: &AuthenticatedSession,
     plan: ComicRestore,
     landed: &mut LandedWorks,
-) -> anyhow::Result<()> {
+    batches: usize,
+) -> anyhow::Result<bool> {
+    let profile = &session.profile_id;
     let chapters: usize = plan.works.iter().map(|work| work.chapters.len()).sum();
     let on_shelf = plan.works.iter().all(|work| landed.contains_key(&landed_key(work)));
     if chapters >= RESTORE_WORKS_FIRST_CHAPTERS && !on_shelf {
-        restore_visibly(state, session, &shelf_only(&plan.works), &plan.categories).await?;
-        landed_works::record_projection(&session.profile_id, "UpdateManga", &json!({}));
+        let shelf = shelf_only(&plan.works);
+        show_library_while(profile, restore_batch(state, session, &shelf, &plan.categories)).await?;
+        landed_works::record_projection(profile, "UpdateManga", &json!({}));
     }
-    restore_visibly(state, session, &plan.works, &plan.categories).await?;
-    landed.extend(plan.works.into_iter().map(|work| (landed_key(&work), work)));
-    Ok(())
+    let ComicRestore { mut works, categories } = plan;
+    show_library_while(profile, async {
+        for _ in 0..batches {
+            let batch = next_batch(&mut works, opened_works().of(profile).as_ref());
+            restore_batch(state, session, &batch, &categories).await?;
+            opened_works().note_landed(profile, &batch);
+            landed.extend(batch.into_iter().map(|work| (landed_key(&work), work)));
+            if works.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    })
+    .await
 }
 
-async fn restore_visibly(
+/// Takes the works to restore next: the one the user opened by itself, so it is there in a moment,
+/// or else the first ones in line.
+fn next_batch(works: &mut Vec<ImportWork>, opened: Option<&(String, String)>) -> Vec<ImportWork> {
+    let opened = opened.and_then(|opened| {
+        works
+            .iter()
+            .position(|work| landed_key(work) == *opened && !work.chapters.is_empty())
+    });
+    if let Some(position) = opened {
+        return vec![works.remove(position)];
+    }
+    let mut chapters = 0;
+    let end = works
+        .iter()
+        .position(|work| {
+            chapters += work.chapters.len();
+            chapters >= RESTORE_BATCH_CHAPTERS
+        })
+        .map_or(works.len(), |last| last + 1);
+    works.drain(..end).collect()
+}
+
+async fn restore_batch(
     state: &SharedAppState,
     session: &AuthenticatedSession,
     works: &[ImportWork],
     categories: &[ImportCategory],
 ) -> anyhow::Result<()> {
-    let restore = restore_backup_confirmed(state, session, works, categories, true);
-    show_library_while(&session.profile_id, restore)
+    restore_backup_confirmed(state, session, works, categories, true)
         .await
         .map_err(|_| anyhow::anyhow!("Suwayomi failed to restore the V4 comic baseline"))
 }
@@ -3447,6 +3582,21 @@ mod tests {
         let mut works = prepare_restore(&records).unwrap().works;
         leave_out_landed(&mut works, &landed);
         assert_eq!(urls(&works), ["/d", "/b", "/a"]);
+
+        // The work the user opened goes next, alone, once its chapters are here.
+        let opened = ("1".to_owned(), "/a".to_owned());
+        assert_eq!(urls(&next_batch(&mut works, Some(&opened))), ["/a"]);
+        assert_eq!(urls(&next_batch(&mut works.clone(), Some(&opened))), ["/d", "/b"]);
+        works[1].chapters.clear();
+        let opened = ("1".to_owned(), "/b".to_owned());
+        assert_eq!(urls(&next_batch(&mut works.clone(), Some(&opened))), ["/d", "/b"]);
+
+        // A big work closes its batch; the rest waits for the next one.
+        let chapter = works[0].chapters[0].clone();
+        works[0].chapters = vec![chapter; RESTORE_BATCH_CHAPTERS];
+        assert_eq!(urls(&next_batch(&mut works, None)), ["/d"]);
+        assert_eq!(urls(&next_batch(&mut works, None)), ["/b"]);
+        assert!(next_batch(&mut works, None).is_empty());
     }
 
     #[test]

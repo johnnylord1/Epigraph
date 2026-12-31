@@ -28,6 +28,7 @@ vi.mock("../../lib/suwayomiReadiness", () => ({ waitForSuwayomiGraphqlReady: rea
 vi.mock("../../lib/manga/runtime", () => ({ fetchSourceMangaChapters: fetchSourceChaptersMock }));
 vi.mock("../../lib/manga/coverResolver", () => ({ resolveMangaCoverUrl: vi.fn(() => "") }));
 
+import { invoke } from "@tauri-apps/api/core";
 import { setLibraryWorksArriving } from "../../lib/recommendations/libraryLookupGate.svelte";
 import { store } from "../../store/state.svelte";
 import SeriesDetail from "./SeriesDetail.svelte";
@@ -430,6 +431,30 @@ describe("SeriesDetail chapter header", () => {
     } finally {
       setLibraryWorksArriving(false);
       store.runtimeResolvedLocalProfileId = profile;
+    }
+  });
+
+  test("a work opened while its library arrives asks for its chapters first", async () => {
+    setLibraryWorksArriving(true);
+    const arrived = chapterList;
+    chapterList = [];
+    gqlMock.mockImplementation((query: string) => query === "GET_MANGA_ADDRESS"
+      ? Promise.resolve({ manga: { sourceId: "1", url: "/series" } })
+      : answer(query));
+    let landed = (_: boolean) => {};
+    vi.mocked(invoke).mockImplementation(async (command) => command === "syncd_bring_work_first"
+      ? new Promise<boolean>((resolve) => { landed = resolve; })
+      : null);
+    try {
+      render(SeriesDetail);
+      await waitFor(() => expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "syncd_bring_work_first"))
+        .toEqual([["syncd_bring_work_first", expect.objectContaining({ sourceId: "1", url: "/series" })]]));
+      chapterList = arrived;
+      landed(true);
+      expect(await screen.findByText("Arrival", { selector: ".ch-name" })).toBeTruthy();
+    } finally {
+      setLibraryWorksArriving(false);
+      vi.mocked(invoke).mockImplementation(async () => null);
     }
   });
 

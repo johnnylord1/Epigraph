@@ -944,6 +944,33 @@ async fn a_first_upload_is_restored_part_by_part_while_it_arrives() {
 }
 
 #[tokio::test]
+async fn an_opened_work_stops_waiting_when_another_opens_or_the_library_is_complete() {
+    use super::suwayomi::bring_work_first;
+    let (_temp, state, app, token, _) = build_v4_test_env().await;
+    let profile = "profile-alpha";
+    let work = |url: &str| ("100".to_owned(), url.to_owned());
+    let patience = std::time::Duration::from_secs(20);
+    let wait = |url: &str| bring_work_first(&state.pool, profile, work(url), patience);
+    assert!(!wait("/a").await.unwrap(), "nothing is arriving");
+
+    let (status, _, _) = v4_request(&app, Method::POST, "/v4/sync/bulk", &token, Some(json!({"finalBatch":false,"items":[
+        {"domain":"comics","entityType":"comic.work","entityKey":super::hlc::canonical_work_key("100", "/a"),
+         "hlc":{"tsMs":1,"deviceId":"phone"},"payload":{"sourceId":"100","url":"/a","title":"A"}}]})))
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let brief = std::time::Duration::from_millis(50);
+    assert!(!bring_work_first(&state.pool, profile, work("/a"), brief).await.unwrap(), "it never came");
+
+    let with_chapters = super::suwayomi::landed_for_tests("100", "/b");
+    let (first, second, _) = tokio::join!(wait("/a"), wait("/b"), async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        super::suwayomi::note_landed_for_tests(profile, &with_chapters);
+    });
+    assert!(!first.unwrap(), "another page was opened since");
+    assert!(second.unwrap(), "its chapters are in place");
+}
+
+#[tokio::test]
 async fn a_first_upload_read_during_a_restore_ends_up_complete() {
     use super::suwayomi::{load_first_upload, read_during, wake_early_shelf, ArrivedComics};
     let (_temp, state, app, token, _) = build_v4_test_env().await;

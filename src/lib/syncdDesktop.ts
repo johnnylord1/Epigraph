@@ -313,6 +313,14 @@ export function syncdGetSyncProgressIfRunning(landedSince?: number): Promise<Syn
   return invoke("syncd_get_sync_progress_if_running", { landedSince });
 }
 
+/**
+ * Has Core save the chapters of a work just opened ahead of the rest of a library that is still
+ * arriving. True once they are in Suwayomi, false when there is nothing to wait for.
+ */
+export function syncdBringWorkFirst(localProfileId: string, sourceId: string, url: string): Promise<boolean> {
+  return invoke("syncd_bring_work_first", { localProfileId, sourceId, url });
+}
+
 export function syncdUpdatePairedDeviceGrantedScopes(
   deviceId: string,
   profileId: string,
