@@ -963,10 +963,10 @@
   }
 
   // While a library arrives from a paired device its works come first, so a list still empty is not the last word.
-  const chaptersOnTheWay = $derived(loadingChapters || (libraryLookupGate.syncing && Boolean(manga?.inLibrary)));
+  const chaptersOnTheWay = $derived.by(() => loadingChapters || (libraryLookupGate.syncing && Boolean(manga?.inLibrary)));
 
   // Its page is open, so its chapters are saved before those of the other works still arriving.
-  const workAwaitingChapters = $derived(
+  const workAwaitingChapters = $derived.by(() =>
     chaptersOnTheWay && !loadingChapters && chapters.length === 0 ? manga?.id ?? null : null,
   );
   $effect(() => {
@@ -975,8 +975,9 @@
   });
 
   async function bringChaptersFirst(id: number) {
-    const { manga: work } = await gql<{ manga: { sourceId: string; url: string } }>(GET_MANGA_ADDRESS, { id });
     const profileId = normalizeLocalProfileId(store.runtimeResolvedLocalProfileId);
+    if (!profileId) return;
+    const { manga: work } = await gql<{ manga: { sourceId: string; url: string } }>(GET_MANGA_ADDRESS, { id });
     const landed = await syncdBringWorkFirst(profileId, work.sourceId, work.url);
     if (landed && store.activeManga?.id === id) await reloadChapters(id);
   }

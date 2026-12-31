@@ -435,6 +435,8 @@ describe("SeriesDetail chapter header", () => {
   });
 
   test("a work opened while its library arrives asks for its chapters first", async () => {
+    const profile = store.runtimeResolvedLocalProfileId;
+    store.runtimeResolvedLocalProfileId = "main";
     setLibraryWorksArriving(true);
     const arrived = chapterList;
     chapterList = [];
@@ -448,12 +450,13 @@ describe("SeriesDetail chapter header", () => {
     try {
       render(SeriesDetail);
       await waitFor(() => expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "syncd_bring_work_first"))
-        .toEqual([["syncd_bring_work_first", expect.objectContaining({ sourceId: "1", url: "/series" })]]));
+        .toEqual([["syncd_bring_work_first", expect.objectContaining({ localProfileId: "main", sourceId: "1", url: "/series" })]]));
       chapterList = arrived;
       landed(true);
       expect(await screen.findByText("Arrival", { selector: ".ch-name" })).toBeTruthy();
     } finally {
       setLibraryWorksArriving(false);
+      store.runtimeResolvedLocalProfileId = profile;
       vi.mocked(invoke).mockImplementation(async () => null);
     }
   });
