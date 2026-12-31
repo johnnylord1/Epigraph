@@ -32,7 +32,7 @@ class CrashLogUtil(private val context: Context) {
             val uri = createLogFile(exception)
             showNotification(uri)
         } catch (e: IOException) {
-            withUIContext { context.toast("Failed to get logs") }
+            withUIContext { context.toast(MR.strings.failed_to_get_logs) }
         }
     }
 
@@ -47,7 +47,7 @@ class CrashLogUtil(private val context: Context) {
             }
             context.startActivity(Intent.createChooser(sendIntent, context.getString(MR.strings.share)))
         } catch (e: IOException) {
-            withUIContext { context.toast("Failed to get logs") }
+            withUIContext { context.toast(MR.strings.failed_to_get_logs) }
         }
     }
 

@@ -39,7 +39,11 @@ fun SettingsLegacyController.populateBooksReaderPreferences(screen: PreferenceSc
             intListPreference(activity) {
                 isPersistent = false
                 titleRes = MR.strings.default_orientation
-                entries = listOf("Automatic", "Portrait", "Landscape")
+                entries = listOf(
+                    context.getString(MR.strings.automatic),
+                    context.getString(MR.strings.portrait),
+                    context.getString(MR.strings.landscape),
+                )
                 entryValues = listOf(
                     android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
                     android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
@@ -124,19 +128,35 @@ fun SettingsLegacyController.populateBooksReaderPreferences(screen: PreferenceSc
             listPreference(activity) {
                 bindTo(bookPreferences.epubFontFamily)
                 titleRes = MR.strings.novel_font_family
-                entries = listOf("Serif", "Sans serif", "Monospace")
+                entries = listOf(
+                    context.getString(MR.strings.book_reader_font_serif),
+                    context.getString(MR.strings.book_reader_font_sans),
+                    context.getString(MR.strings.book_reader_font_mono),
+                )
                 entryValues = listOf("serif", "sans-serif", "monospace")
             }
             listPreference(activity) {
                 bindTo(bookPreferences.epubTextAlign)
                 titleRes = MR.strings.novel_text_align
-                entries = listOf("Left", "Justified", "Center", context.getString(MR.strings.right))
+                entries = listOf(
+                    context.getString(MR.strings.left),
+                    context.getString(MR.strings.book_reader_align_justified),
+                    context.getString(MR.strings.center),
+                    context.getString(MR.strings.right),
+                )
                 entryValues = listOf("left", "justified", "center", "right")
             }
             listPreference(activity) {
                 bindTo(bookPreferences.epubTheme)
                 titleRes = MR.strings.novel_reader_theme
-                entries = listOf("System", "Light", "Dark", "Sepia", "OLED", context.getString(MR.strings.gray_background))
+                entries = listOf(
+                    context.getString(MR.strings.book_reader_theme_system),
+                    context.getString(MR.strings.book_reader_theme_light),
+                    context.getString(MR.strings.dark),
+                    context.getString(MR.strings.book_reader_theme_sepia),
+                    context.getString(MR.strings.book_reader_theme_oled),
+                    context.getString(MR.strings.gray_background),
+                )
                 entryValues = listOf("system", "light", "dark", "sepia", "oled", "grey")
             }
         }
@@ -145,21 +165,26 @@ fun SettingsLegacyController.populateBooksReaderPreferences(screen: PreferenceSc
             title = context.getString(R.string.epigraph_pdf)
             listPreference(activity) {
                 bindTo(bookPreferences.pdfFitMode)
-                title = "Fit mode"
-                entries = listOf("Width", "Height", "Both", "Actual size")
+                title = context.getString(R.string.epigraph_reader_fit_mode)
+                entries = listOf(
+                    context.getString(MR.strings.book_reader_fit_width),
+                    context.getString(MR.strings.book_reader_fit_height),
+                    context.getString(MR.strings.book_reader_fit_both),
+                    context.getString(MR.strings.book_reader_fit_actual),
+                )
                 entryValues = listOf("width", "height", "both", "actual")
             }
             switchPreference {
                 bindTo(bookPreferences.pdfReflow)
-                title = "Reflow text"
+                title = context.getString(R.string.epigraph_reader_reflow)
             }
             switchPreference {
                 bindTo(bookPreferences.pdfHorizontal)
-                title = "Horizontal paging"
+                title = context.getString(R.string.epigraph_reader_horizontal_paging)
             }
             switchPreference {
                 bindTo(bookPreferences.pdfTwoPage)
-                title = "Two-page spread"
+                title = context.getString(R.string.epigraph_reader_two_page)
             }
         }
 
@@ -175,8 +200,11 @@ fun SettingsLegacyController.populateBooksReaderPreferences(screen: PreferenceSc
             }
             listPreference(activity) {
                 bindTo(bookPreferences.epubFlow)
-                title = "Flow"
-                entries = listOf("Scroll", "Paginated")
+                title = context.getString(R.string.epigraph_reader_flow)
+                entries = listOf(
+                    context.getString(MR.strings.book_reader_flow_scroll),
+                    context.getString(MR.strings.book_reader_flow_paginated),
+                )
                 entryValues = listOf("scroll", "paginated")
             }
             switchPreference {

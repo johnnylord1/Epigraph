@@ -133,4 +133,44 @@
         <item quantity="many">+%d más</item>
         <item quantity="other">+%d más</item>
     </plurals>
+    <plurals name="recents_n_items_hidden">
+        <item quantity="one">%1$d elemento oculto</item>
+        <item quantity="many">%1$d elementos ocultos</item>
+        <item quantity="other">%1$d elementos ocultos</item>
+    </plurals>
+    <plurals name="skipped_read_chapters">
+        <item quantity="one">Se omitió %d capítulo ya leído</item>
+        <item quantity="many">Se omitieron %d capítulos ya leídos</item>
+        <item quantity="other">Se omitieron %d capítulos ya leídos</item>
+    </plurals>
+    <plurals name="skipped_filtered_chapters">
+        <item quantity="one">Se omitió %d capítulo filtrado</item>
+        <item quantity="many">Se omitieron %d capítulos filtrados</item>
+        <item quantity="other">Se omitieron %d capítulos filtrados</item>
+    </plurals>
+    <plurals name="day_plural">
+        <item quantity="one">%d día</item>
+        <item quantity="many">%d días</item>
+        <item quantity="other">%d días</item>
+    </plurals>
+    <plurals name="epigraph_core_novel_repository_count">
+        <item quantity="one">%d repositorio</item>
+        <item quantity="many">%d repositorios</item>
+        <item quantity="other">%d repositorios</item>
+    </plurals>
+    <plurals name="epigraph_core_novel_plugin_count">
+        <item quantity="one">%d plugin</item>
+        <item quantity="many">%d plugins</item>
+        <item quantity="other">%d plugins</item>
+    </plurals>
+    <plurals name="epigraph_core_setup_works">
+        <item quantity="one">%d obra</item>
+        <item quantity="many">%d obras</item>
+        <item quantity="other">%d obras</item>
+    </plurals>
+    <plurals name="reader_comments_count">
+        <item quantity="one">%d comentario</item>
+        <item quantity="many">%d comentarios</item>
+        <item quantity="other">%d comentarios</item>
+    </plurals>
 </resources>

@@ -6,6 +6,8 @@ import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import co.touchlab.kermit.Logger
+import yokai.i18n.MR
+import yokai.util.lang.getString
 
 /**
  * MediaSession wrapper. Surfaces TTS playback to the lockscreen, Bluetooth headset, car
@@ -96,12 +98,12 @@ class NovelTtsMediaSession(private val context: Context) {
             .setState(playbackState, position, 1.0f, SystemClock.elapsedRealtime())
             .addCustomAction(
                 ACTION_NEXT_CHAPTER,
-                "Next chapter",
+                context.getString(MR.strings.next_chapter),
                 android.R.drawable.ic_media_ff,
             )
             .addCustomAction(
                 ACTION_PREVIOUS_CHAPTER,
-                "Previous chapter",
+                context.getString(MR.strings.previous_chapter),
                 android.R.drawable.ic_media_rew,
             )
 
@@ -115,7 +117,7 @@ class NovelTtsMediaSession(private val context: Context) {
         s.setPlaybackState(playbackStateBuilder.build())
 
         val metadata = MediaMetadataCompat.Builder()
-            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, chapterTitle.ifBlank { "TTS playback" })
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, chapterTitle.ifBlank { context.getString(MR.strings.text_to_speech) })
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, novelTitle)
             .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, novelTitle)
             .putLong(MediaMetadataCompat.METADATA_KEY_NUM_TRACKS, paragraphTotal.toLong())

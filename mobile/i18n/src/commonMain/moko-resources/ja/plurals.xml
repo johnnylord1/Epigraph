@@ -77,4 +77,28 @@
     <plurals name="library_share_more">
         <item quantity="other">他 %d 件</item>
     </plurals>
+    <plurals name="recents_n_items_hidden">
+        <item quantity="other">%1$d件を非表示にしました</item>
+    </plurals>
+    <plurals name="skipped_read_chapters">
+        <item quantity="other">既読の章を%d件スキップしました</item>
+    </plurals>
+    <plurals name="skipped_filtered_chapters">
+        <item quantity="other">フィルターされた章を%d件スキップしました</item>
+    </plurals>
+    <plurals name="day_plural">
+        <item quantity="other">%d日</item>
+    </plurals>
+    <plurals name="epigraph_core_novel_repository_count">
+        <item quantity="other">リポジトリ%d件</item>
+    </plurals>
+    <plurals name="epigraph_core_novel_plugin_count">
+        <item quantity="other">プラグイン%d件</item>
+    </plurals>
+    <plurals name="epigraph_core_setup_works">
+        <item quantity="other">%d作品</item>
+    </plurals>
+    <plurals name="reader_comments_count">
+        <item quantity="other">コメント%d件</item>
+    </plurals>
 </resources>

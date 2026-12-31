@@ -32,6 +32,7 @@ import eu.kanade.tachiyomi.util.system.setThemeByPref
 import kotlinx.coroutines.launch
 import yokai.util.koin.injectLazy
 import yokai.i18n.MR
+import yokai.util.lang.getString
 import yokai.presentation.onboarding.InfoScreen
 import yokai.presentation.theme.Size
 import yokai.presentation.theme.YokaiTheme
@@ -76,7 +77,7 @@ class CrashActivity : AppCompatActivity() {
                         onClick = {
                             val clipboard = context.getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                             clipboard.setPrimaryClip(ClipData.newPlainText("Crash log", exception.toString()))
-                            Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, context.getString(MR.strings.copied_to_clipboard), Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.align(Alignment.End),
                     ) {
@@ -85,7 +86,7 @@ class CrashActivity : AppCompatActivity() {
                             contentDescription = null,
                             modifier = Modifier.padding(end = Size.tiny),
                         )
-                        Text("Copy Error")
+                        Text(stringResource(MR.strings.crash_screen_copy_error))
                     }
                     Box(
                         modifier = Modifier

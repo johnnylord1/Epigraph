@@ -11,6 +11,8 @@ import androidx.media.app.NotificationCompat.MediaStyle
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.notificationBuilder
+import yokai.i18n.MR
+import yokai.util.lang.getString
 
 /**
  * Shared media notification contract for every reader that can speak text.
@@ -56,12 +58,14 @@ object EpigraphTtsNotification {
 
         val mediaStyle = MediaStyle().setShowActionsInCompactView(0, 1)
         if (sessionToken != null) mediaStyle.setMediaSession(sessionToken)
-        val status = if (isPaused) "Paused" else "Reading in background"
+        val status = context.getString(
+            if (isPaused) MR.strings.paused else MR.strings.tts_reading_in_background,
+        )
         val contentText = if (subtitle.isNotBlank()) "$subtitle · $status" else status
 
         return context.notificationBuilder(Notifications.CHANNEL_TTS_PLAYBACK) {
             setSmallIcon(R.drawable.ic_epigraph)
-            setContentTitle(title.ifBlank { "TTS playback" })
+            setContentTitle(title.ifBlank { context.getString(MR.strings.text_to_speech) })
             setContentText(contentText)
             setContentIntent(openPendingIntent)
             setCategory(NotificationCompat.CATEGORY_TRANSPORT)
@@ -72,12 +76,12 @@ object EpigraphTtsNotification {
             setProgress(100, progressPercent.coerceIn(0, 100), false)
             addAction(
                 if (isPaused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause,
-                if (isPaused) "Resume" else "Pause",
+                context.getString(if (isPaused) MR.strings.resume else MR.strings.pause),
                 toggleIntent,
             )
             addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                "Stop",
+                context.getString(MR.strings.stop),
                 stopIntent,
             )
             setStyle(mediaStyle)

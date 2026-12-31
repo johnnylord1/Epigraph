@@ -24,6 +24,8 @@ import org.readium.r2.shared.util.http.HttpRequest
 import org.readium.r2.shared.util.http.HttpStreamResponse
 import org.readium.r2.streamer.PublicationOpener
 import org.readium.r2.streamer.parser.DefaultPublicationParser
+import yokai.i18n.MR
+import yokai.util.lang.getString
 
 /**
  * EPUBs are imported into the app's private store before this adapter is called. Readium still
@@ -70,7 +72,12 @@ class ValidatedEpubReaderAdapter(
             ?: error("Readium could not parse the EPUB publication")
 
         return try {
-            ReadiumEpubReaderSession(request.document, publication, request.initialLocator)
+            ReadiumEpubReaderSession(
+                request.document,
+                publication,
+                request.initialLocator,
+                context.getString(MR.strings.book_reader_untitled_section),
+            )
         } catch (failure: Throwable) {
             publication.close()
             throw failure
@@ -89,6 +96,7 @@ class ReadiumEpubReaderSession(
     private val document: LocalBookDocument,
     val publication: Publication,
     initialLocator: ReaderLocator.Epub?,
+    private val untitledSectionLabel: String = "Untitled section",
 ) : BookReaderSession<ReaderLocator.Epub>, EpubNavigatorSession {
     private val readingOrder: List<Link> = publication.readingOrder
     private val navigatorFactory = EpubNavigatorFactory(
@@ -199,7 +207,7 @@ class ReadiumEpubReaderSession(
         ensureOpen()
         fun convert(link: Link): ReaderTocEntry<ReaderLocator.Epub> =
             ReaderTocEntry(
-                title = link.title?.ifBlank { "Untitled section" } ?: "Untitled section",
+                title = link.title?.ifBlank { untitledSectionLabel } ?: untitledSectionLabel,
                 locator = toReaderLocator(publication.locatorFromLink(link) ?: error("EPUB TOC link has no locator")),
                 children = link.children.map(::convert),
             )

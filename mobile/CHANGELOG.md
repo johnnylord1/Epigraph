@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixes
+- Completed Spanish, Japanese, Simplified Chinese and Brazilian Portuguese translations across the
+  app, including Epigraph Core pairing, book reader settings, text-to-speech controls and notices,
+  and previously untranslated reader and crash-screen prompts.
 - The first sync with a computer takes seconds, in either direction. The works show up
   first, in their categories, almost at once, while the chapters are still arriving, the works read last first. Two devices that already hold
   the same library only compare it: nothing is sent or saved again, which used to take over a minute.

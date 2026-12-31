@@ -4083,7 +4083,7 @@ class NovelWebViewViewer(val activity: ReaderActivity) :
             Logger.e {
                 "NovelWebViewViewer: appendNext failed, no anchor chapter (loadedCount=${loadedChapters.size})"
             }
-            showInlineError("No anchor chapter for infinite scroll", isPrepend = false)
+            showInlineError(activity.getString(MR.strings.novel_error_loading_next_chapter), isPrepend = false)
             return
         }
         Logger.d {
@@ -4105,12 +4105,12 @@ class NovelWebViewViewer(val activity: ReaderActivity) :
 
         val page = preparedChapter.pages?.firstOrNull() ?: run {
             Logger.e { "NovelWebViewViewer: No page in prepared next chapter" }
-            showInlineError("No page in next chapter", isPrepend = false)
+            showInlineError(activity.getString(MR.strings.novel_error_loading_next_chapter), isPrepend = false)
             return
         }
         val loader = page.chapter.pageLoader ?: run {
             Logger.e { "NovelWebViewViewer: No page loader for next chapter" }
-            showInlineError("No loader for next chapter", isPrepend = false)
+            showInlineError(activity.getString(MR.strings.novel_error_loading_next_chapter), isPrepend = false)
             return
         }
 
@@ -4123,14 +4123,14 @@ class NovelWebViewViewer(val activity: ReaderActivity) :
                 awaitPageText(page = page, loader = loader, timeoutMs = 30_000)
             } catch (e: TimeoutCancellationException) {
                 Logger.e { "NovelWebViewViewer: Timed out loading next chapter page after 30s" }
-                showInlineError("Timeout loading next chapter", isPrepend = false)
+                showInlineError(activity.getString(MR.strings.novel_timeout_loading_next_chapter), isPrepend = false)
                 false
             } catch (e: CancellationException) {
                 Logger.d { "NovelWebViewViewer: appendNext cancelled" }
                 false
             } catch (e: Exception) {
                 Logger.e { "NovelWebViewViewer: Error loading next chapter page: ${e.message}" }
-                showInlineError("Error: ${e.message ?: "Unknown error"}", isPrepend = false)
+                showInlineError(e.message ?: activity.getString(MR.strings.unknown_error), isPrepend = false)
                 false
             }
 

@@ -16,6 +16,8 @@ import androidx.core.content.ContextCompat
 import eu.kanade.tachiyomi.data.notification.Notifications
 import epigraph.books.ui.LocalBookReaderActivity
 import epigraph.novel.reader.tts.EpigraphTtsNotification
+import yokai.i18n.MR
+import yokai.util.lang.getString
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,7 +40,7 @@ class BookTtsPlaybackService : Service() {
     private var currentChunk = 0
     private var paused = true
     private var generation = 0
-    private var title = "Book"
+    private var title = ""
     private var bookId = ""
     private var speechRate = 1.0f
     private var speechPitch = 1.0f
@@ -68,7 +70,9 @@ class BookTtsPlaybackService : Service() {
                     stopPlayback()
                     return START_NOT_STICKY
                 }
-                title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Book" }
+                title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank {
+                    getString(MR.strings.local_book_fallback_title)
+                }
                 bookId = intent.getStringExtra(EXTRA_BOOK_ID).orEmpty()
                 speechRate = intent.getFloatExtra(EXTRA_RATE, 1.0f).coerceIn(0.5f, 3.0f)
                 speechPitch = intent.getFloatExtra(EXTRA_PITCH, 1.0f).coerceIn(0.5f, 2.0f)
@@ -213,8 +217,8 @@ class BookTtsPlaybackService : Service() {
             sessionToken = mediaSession?.sessionToken,
             isPaused = paused,
             progressPercent = if (chunks.isEmpty()) 0 else ((currentChunk + 1) * 100 / chunks.size),
-            title = title,
-            subtitle = "Local book",
+            title = title.ifBlank { getString(MR.strings.local_book_fallback_title) },
+            subtitle = getString(MR.strings.local_book_local_file),
             openReaderIntent = LocalBookReaderActivity.intent(this, bookId),
             serviceClass = BookTtsPlaybackService::class.java,
             toggleAction = ACTION_TOGGLE_PAUSE,
@@ -259,8 +263,8 @@ class BookTtsPlaybackService : Service() {
         )
         session.setMetadata(
             MediaMetadataCompat.Builder()
-                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "Epigraph Books")
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title.ifBlank { getString(MR.strings.local_book_fallback_title) })
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, getString(MR.strings.local_books_title))
                 .putLong(MediaMetadataCompat.METADATA_KEY_NUM_TRACKS, chunks.size.toLong())
                 .putLong(MediaMetadataCompat.METADATA_KEY_TRACK_NUMBER, (currentChunk + 1).toLong())
                 .build(),

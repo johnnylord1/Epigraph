@@ -65,8 +65,8 @@ class SettingsAppearanceController : SettingsLegacyController() {
             // FIXME: Don't use dropdown, use something similar to Theme
             dropDownPreference {
                 bindTo(basePreferences.appIcon())
-                title = "Change App Icon".addBetaTag(context)
-                summary = "This feature is still very experimental!"
+                title = context.getString(MR.strings.pref_change_app_icon).addBetaTag(context)
+                summary = context.getString(MR.strings.pref_change_app_icon_summary)
 
                 val values = BasePreferences.AppIcons.entries.toList()
                 entries = values.map { it.displayName }.toTypedArray()
@@ -75,8 +75,8 @@ class SettingsAppearanceController : SettingsLegacyController() {
                 onChange {
                     it as String
                     context.materialAlertDialog()
-                        .setTitle("Change App Icon?")
-                        .setMessage("[Very Experimental] This may kill the app!")
+                        .setTitle(context.getString(MR.strings.pref_change_app_icon_title))
+                        .setMessage(context.getString(MR.strings.pref_change_app_icon_message))
                         .setPositiveButton(android.R.string.ok) { _, _ ->
                             value = it
                             context.setAppIcon(basePreferences, BasePreferences.AppIcons.valueOf(it))

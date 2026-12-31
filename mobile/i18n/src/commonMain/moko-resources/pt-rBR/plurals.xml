@@ -152,4 +152,24 @@
         <item quantity="one">%d comentário</item>
         <item quantity="other">%d comentários</item>
     </plurals>
+    <plurals name="recents_n_items_hidden">
+        <item quantity="one">%1$d item oculto</item>
+        <item quantity="many">%1$d itens ocultos</item>
+        <item quantity="other">%1$d itens ocultos</item>
+    </plurals>
+    <plurals name="skipped_read_chapters">
+        <item quantity="one">%d capítulo já lido pulado</item>
+        <item quantity="many">%d capítulos já lidos pulados</item>
+        <item quantity="other">%d capítulos já lidos pulados</item>
+    </plurals>
+    <plurals name="skipped_filtered_chapters">
+        <item quantity="one">%d capítulo filtrado pulado</item>
+        <item quantity="many">%d capítulos filtrados pulados</item>
+        <item quantity="other">%d capítulos filtrados pulados</item>
+    </plurals>
+    <plurals name="day_plural">
+        <item quantity="one">%d dia</item>
+        <item quantity="many">%d dias</item>
+        <item quantity="other">%d dias</item>
+    </plurals>
 </resources>

@@ -3684,7 +3684,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         // persistent annotation and is already represented in the chapter sheet.
         viewModel.getCurrentChapter()?.chapter?.let { chapter ->
             viewModel.toggleBookmark(chapter)
-            toast(if (chapter.bookmark) "Bookmark added" else "Bookmark removed")
+            toast(getString(if (chapter.bookmark) MR.strings.bookmark_added else MR.strings.bookmark_removed))
         }
     }
 

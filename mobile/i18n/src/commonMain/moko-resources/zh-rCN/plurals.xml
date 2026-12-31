@@ -75,4 +75,28 @@
     <plurals name="library_share_more">
         <item quantity="other">另 %d 部</item>
     </plurals>
+    <plurals name="recents_n_items_hidden">
+        <item quantity="other">已隐藏 %1$d 项</item>
+    </plurals>
+    <plurals name="skipped_read_chapters">
+        <item quantity="other">已跳过 %d 个已读章节</item>
+    </plurals>
+    <plurals name="skipped_filtered_chapters">
+        <item quantity="other">已跳过 %d 个被过滤的章节</item>
+    </plurals>
+    <plurals name="day_plural">
+        <item quantity="other">%d 天</item>
+    </plurals>
+    <plurals name="epigraph_core_novel_repository_count">
+        <item quantity="other">%d 个仓库</item>
+    </plurals>
+    <plurals name="epigraph_core_novel_plugin_count">
+        <item quantity="other">%d 个插件</item>
+    </plurals>
+    <plurals name="epigraph_core_setup_works">
+        <item quantity="other">%d 部作品</item>
+    </plurals>
+    <plurals name="reader_comments_count">
+        <item quantity="other">%d 条评论</item>
+    </plurals>
 </resources>

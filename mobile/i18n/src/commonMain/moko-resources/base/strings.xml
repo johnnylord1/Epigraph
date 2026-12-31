@@ -2717,4 +2717,23 @@
     <string name="library_import_toast_added_one">Added 1 work to your library.</string>
     <string name="library_import_toast_added_many">Added %1$d works to your library.</string>
     <string name="library_share_view_list">View list</string>
+    <string name="tts_reading_in_background">Reading in background</string>
+    <string name="tts_error_no_visible_chapter">No current chapter visible</string>
+    <string name="tts_error_engine_unavailable">TTS engine unavailable</string>
+    <string name="tts_error_chapter_text_unavailable">Chapter text unavailable</string>
+    <string name="tts_error_no_readable_paragraphs">Chapter has no readable paragraphs</string>
+    <string name="tts_error_audio_focus">Could not acquire audio focus</string>
+    <string name="book_reader_untitled_section">Untitled section</string>
+    <string name="bookmark_added">Bookmark added</string>
+    <string name="bookmark_removed">Bookmark removed</string>
+    <string name="novel_timeout_loading_next_chapter">Timed out loading next chapter</string>
+    <string name="novel_error_loading_next_chapter">Could not load next chapter</string>
+    <string name="crash_screen_copy_error">Copy error</string>
+    <string name="copied_to_clipboard">Copied to clipboard</string>
+    <string name="failed_to_get_logs">Failed to get logs</string>
+    <string name="cookies_cleared_for_url">Cleared %1$d cookies for: %2$s</string>
+    <string name="pref_change_app_icon">Change app icon</string>
+    <string name="pref_change_app_icon_summary">This feature is still very experimental!</string>
+    <string name="pref_change_app_icon_title">Change app icon?</string>
+    <string name="pref_change_app_icon_message">[Very experimental] This may kill the app!</string>
 </resources>

@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import yokai.domain.ui.settings.ReaderPreferences
+import yokai.i18n.MR
+import yokai.util.lang.getString
 
 /**
  * Owns the TTS state machine. Every play / pause / skip / chapter-advance / engine
@@ -30,6 +32,7 @@ class NovelTtsController(
     context: Context,
     private val preferences: ReaderPreferences,
 ) {
+    private val appContext = context.applicationContext
     val engine = NovelTtsEngine(context)
     val audioFocus = NovelTtsAudioFocus(context)
     val mediaSession = NovelTtsMediaSession(context)
@@ -175,7 +178,7 @@ class NovelTtsController(
                     is TtsState.Paused -> current.chapterId
                     else -> src?.currentVisibleChapterId() ?: -1L
                 }
-                val novelTitle = src?.novelTitle().orEmpty().ifBlank { "TTS playback" }
+                val novelTitle = src?.novelTitle().orEmpty().ifBlank { appContext.getString(MR.strings.text_to_speech) }
                 val chapterTitle = src?.chapterTitle(chapterId).orEmpty()
                 mediaSession.update(current, novelTitle, chapterTitle)
                 stateListener?.onStateChanged(
@@ -218,7 +221,7 @@ class NovelTtsController(
             return
         }
         val chapterId = src.currentVisibleChapterId() ?: run {
-            _state.value = TtsState.Error("No current chapter visible")
+            _state.value = TtsState.Error(appContext.getString(MR.strings.tts_error_no_visible_chapter))
             return
         }
         val paragraphIndex = src.currentVisibleParagraphIndex() ?: 0
@@ -232,22 +235,22 @@ class NovelTtsController(
         }
         _state.value = TtsState.Preparing
         if (!engine.ensureInitialized(preferences.novelTtsEngine.get().ifBlank { null })) {
-            _state.value = TtsState.Error("TTS engine unavailable")
+            _state.value = TtsState.Error(appContext.getString(MR.strings.tts_error_engine_unavailable))
             return
         }
         applyEngineSettings()
 
         val paragraphs = src.awaitChapterParagraphs(chapterId) ?: run {
-            _state.value = TtsState.Error("Chapter text unavailable")
+            _state.value = TtsState.Error(appContext.getString(MR.strings.tts_error_chapter_text_unavailable))
             return
         }
         if (paragraphs.isEmpty()) {
-            _state.value = TtsState.Error("Chapter has no readable paragraphs")
+            _state.value = TtsState.Error(appContext.getString(MR.strings.tts_error_no_readable_paragraphs))
             return
         }
 
         if (!audioFocus.request()) {
-            _state.value = TtsState.Error("Could not acquire audio focus")
+            _state.value = TtsState.Error(appContext.getString(MR.strings.tts_error_audio_focus))
             return
         }
 
@@ -286,7 +289,7 @@ class NovelTtsController(
         val s = session ?: return
         // Re-acquire focus if it was lost while paused.
         if (!audioFocus.request()) {
-            _state.value = TtsState.Error("Could not acquire audio focus")
+            _state.value = TtsState.Error(appContext.getString(MR.strings.tts_error_audio_focus))
             return
         }
         speakCurrentParagraph(flush = true)
@@ -380,12 +383,12 @@ class NovelTtsController(
 
         val paragraphs = src.awaitChapterParagraphs(newId)
         if (paragraphs.isNullOrEmpty()) {
-            _state.value = TtsState.Error("Chapter $newId has no readable paragraphs")
+            _state.value = TtsState.Error(appContext.getString(MR.strings.tts_error_no_readable_paragraphs))
             return
         }
 
         if (!audioFocus.request()) {
-            _state.value = TtsState.Error("Could not acquire audio focus")
+            _state.value = TtsState.Error(appContext.getString(MR.strings.tts_error_audio_focus))
             return
         }
 

@@ -14,6 +14,8 @@ import epigraph.novel.reader.tts.NovelTtsController
 import epigraph.novel.reader.tts.NovelTtsNotification
 import uy.kohesive.injekt.injectLazy
 import yokai.domain.ui.settings.ReaderPreferences
+import yokai.i18n.MR
+import yokai.util.lang.getString
 
 /**
  * Foreground service that owns the novel-reader TTS engine + state machine
@@ -44,7 +46,7 @@ class NovelTtsPlaybackService : Service() {
 
     private var isPaused: Boolean = false
     private var progressPercent: Int = 0
-    private var novelTitle: String = "TTS playback"
+    private var novelTitle: String = ""
     private var chapterTitle: String = ""
     private var mangaId: Long = -1L
     private var chapterId: Long = -1L
@@ -63,7 +65,7 @@ class NovelTtsPlaybackService : Service() {
                 state, novelTitle, chapterTitle, mangaId, chapterId ->
                 this.isPaused = state is epigraph.novel.reader.tts.TtsState.Paused
                 this.progressPercent = computeProgressPercent(state)
-                this.novelTitle = novelTitle.ifBlank { "TTS playback" }
+                this.novelTitle = novelTitle.ifBlank { getString(MR.strings.text_to_speech) }
                 this.chapterTitle = chapterTitle
                 this.mangaId = mangaId
                 this.chapterId = chapterId
@@ -211,7 +213,7 @@ class NovelTtsPlaybackService : Service() {
                 context = context,
                 isPaused = false,
                 progressPercent = 0,
-                novelTitle = "TTS playback",
+                novelTitle = context.getString(MR.strings.text_to_speech),
                 chapterTitle = "",
                 mangaId = -1L,
                 chapterId = -1L,
