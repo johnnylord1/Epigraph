@@ -507,7 +507,7 @@ describe("SyncdConnectionPanel", () => {
     await waitFor(() => expect(refreshFirstRunSyncLibrary).toHaveBeenCalledTimes(1));
 
     await act(async () => {
-      replicationStateListener?.({ ...live, novelsScopeCheckpoint: { scopeId: "novels:main", lastAppliedServerVersion: 2 } });
+      replicationStateListener?.({ ...live, lastAppliedAtMs: 2 });
     });
     expect(refreshFirstRunSyncLibrary).toHaveBeenCalledTimes(1);
 
@@ -692,8 +692,6 @@ describe("SyncdConnectionPanel", () => {
       {
         key: "src-1:work-1",
         title: "Missing Manga",
-        sourceName: "MangaDex",
-        changes: 2,
       },
     ]);
 

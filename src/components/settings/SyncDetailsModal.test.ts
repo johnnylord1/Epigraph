@@ -24,14 +24,11 @@ const progress: SyncdSyncProgress = {
   pendingCatalogProjections: 0,
   appliedProjections: 0,
   landed: null,
-  notFoundWorks: [],
 };
 
 const waitingWorks: NotFoundWorkView[] = [{
   key: "mangadex:lantern-keeper",
   title: "The Lantern Keeper",
-  sourceName: "MangaDex",
-  changes: 3,
 }];
 
 afterEach(() => {
@@ -79,7 +76,7 @@ describe("SyncDetailsModal", () => {
     render(SyncDetailsModal, {
       props: {
         device: activeDevice,
-        progress: { ...progress, pendingProjections: 3, notFoundWorks: [{ sourceId: "mangadex", mangaKey: "lantern-keeper", changes: 3 }] },
+        progress: { ...progress, pendingProjections: 3 },
         waitingWorks,
         onClose: vi.fn(),
         onPairAgain: vi.fn(),
@@ -90,7 +87,27 @@ describe("SyncDetailsModal", () => {
     expect(within(dialog).getAllByText("Pixel 8")).toHaveLength(1);
     expect(within(dialog).getByText("Waiting for a source")).toBeTruthy();
     expect(within(dialog).getByText("The Lantern Keeper")).toBeTruthy();
-    expect(within(dialog).getByText("MangaDex · 3 changes")).toBeTruthy();
+    expect(within(dialog).getByText("Source not installed")).toBeTruthy();
+    expect(within(dialog).getByText(/\b1 waiting for a source$/)).toBeTruthy();
+  });
+
+  test("lists a few of many waiting works until the rest is asked for", async () => {
+    render(SyncDetailsModal, {
+      props: {
+        device: activeDevice,
+        progress,
+        waitingWorks: Array.from({ length: 12 }, (_, index) => ({ key: String(index), title: `Work ${index}` })),
+        onClose: vi.fn(),
+        onPairAgain: vi.fn(),
+      },
+    });
+
+    const dialog = screen.getByRole("dialog", { name: "Sync details" });
+    expect(within(dialog).getByText(/\b12 waiting for a source$/)).toBeTruthy();
+    expect(within(dialog).getAllByTestId("syncd-not-found-work")).toHaveLength(5);
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Show 7 more" }));
+    expect(within(dialog).getAllByTestId("syncd-not-found-work")).toHaveLength(12);
+    expect(within(dialog).queryByTestId("syncd-not-found-works-more")).toBeNull();
   });
 
   test("shows the paired device as synced when nothing is waiting", () => {

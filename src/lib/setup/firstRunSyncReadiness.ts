@@ -46,7 +46,6 @@ export async function bringJoinedComics(): Promise<void> {
 export async function refreshFirstRunSyncLibrary(
   profileId: string,
   stillCurrent: () => boolean,
-  options: { requiresMangaRefresh?: boolean } = {},
 ): Promise<FirstRunSyncHoldings> {
   const serverUrl = store.runtimeServerUrl;
   const assertCurrent = () => {
@@ -57,32 +56,27 @@ export async function refreshFirstRunSyncLibrary(
   const scope = { profileId };
   const novels = await reloadNovelLibraryState(scope, { strict: true });
   assertCurrent();
-  const requiresMangaRefresh = options.requiresMangaRefresh ?? true;
-  const manga = requiresMangaRefresh ? await (async () => {
-    // A fresh install reaches this step before anything has started Suwayomi.
-    const { ensureServerAwakeFor } = await import("../serverLifecycle");
-    await ensureServerAwakeFor("startup", {
-      serverUrl,
-      binary: store.settings.serverBinary,
-      updateIntensity: store.settings.libraryUpdateIntensity,
-      profileId,
-      profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? store.runtimeServerLabel,
-    });
-    assertCurrent();
-    const { readLibraryWorks } = await import("../library/readLibrary");
-    return { mangas: { nodes: await readLibraryWorks({ exact: true }) } };
-  })() : null;
+  // A fresh install reaches this step before anything has started Suwayomi.
+  const { ensureServerAwakeFor } = await import("../serverLifecycle");
+  await ensureServerAwakeFor("startup", {
+    serverUrl,
+    binary: store.settings.serverBinary,
+    updateIntensity: store.settings.libraryUpdateIntensity,
+    profileId,
+    profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? store.runtimeServerLabel,
+  });
   assertCurrent();
-  if (requiresMangaRefresh && !Array.isArray(manga?.mangas?.nodes)) throw Error("SYNC_LIBRARY_REFRESH_FAILED");
+  const { readLibraryWorks } = await import("../library/readLibrary");
+  const works = await readLibraryWorks({ exact: true });
+  assertCurrent();
+  if (!Array.isArray(works)) throw Error("SYNC_LIBRARY_REFRESH_FAILED");
   const books = await reloadBookLibraryState(scope, { strict: true });
   assertCurrent();
   replaceBooksStateFromDisk(books);
   setSearchNovelLibrarySnapshot(novels.entries, novels.chapters);
-  if (manga) {
-    setLibraryMangaSnapshot(manga.mangas.nodes.map(entry => ({ ...entry,
-      chapterCount: (entry as typeof entry & { chapters?: { totalCount?: number } }).chapters?.totalCount ?? entry.chapterCount ?? 0,
-    })));
-  }
+  setLibraryMangaSnapshot(works.map(entry => ({ ...entry,
+    chapterCount: (entry as typeof entry & { chapters?: { totalCount?: number } }).chapters?.totalCount ?? entry.chapterCount ?? 0,
+  })));
   bumpContentSetupVersion();
-  return { comics: manga?.mangas.nodes.length ?? 0, books: books.books.length, novels: novels.entries.length };
+  return { comics: works.length, books: books.books.length, novels: novels.entries.length };
 }

@@ -742,7 +742,6 @@
   let lastInteractionAt = Date.now();
   let unlistenDownload: (() => void) | undefined;
   let unlistenSyncdReplicationState: (() => void) | undefined;
-  let unlistenSyncdReplicationError: (() => void) | undefined;
   let syncdListenersAttached = false;
   let syncdListenersPromise: Promise<void> | null = null;
   const syncdAppliedMarks = new Map<string, number>();
@@ -3486,7 +3485,6 @@
       if (libraryUpdateInterval) clearInterval(libraryUpdateInterval);
       unlistenDownload?.();
       unlistenSyncdReplicationState?.();
-      unlistenSyncdReplicationError?.();
       window.removeEventListener("keydown", handleAuditShortcut, true);
       uninstallAuditBridge();
       delete (globalThis as typeof globalThis & { __EPIGRAPH_DIAGNOSTICS__?: unknown }).__EPIGRAPH_DIAGNOSTICS__;
@@ -3595,7 +3593,6 @@
       if (!syncdListenersAttached && !syncdListenersPromise) {
         syncdListenersPromise = (async () => {
           const {
-            listenSyncdReplicationError,
             listenSyncdReplicationState,
             syncdGetReplicationState,
           } = await import("./lib/syncdDesktop");
@@ -3607,16 +3604,6 @@
           });
           if (replicationStateUnlisten) {
             unlistenSyncdReplicationState = replicationStateUnlisten;
-          }
-
-          const replicationErrorUnlisten = await listenSyncdReplicationError((payload) => {
-            console.warn("syncd replication runtime warning:", payload);
-          }).catch((error) => {
-            console.warn("syncd replication error listener failed during startup:", error);
-            return () => {};
-          });
-          if (replicationErrorUnlisten) {
-            unlistenSyncdReplicationError = replicationErrorUnlisten;
           }
 
           syncdListenersAttached = true;
@@ -3637,9 +3624,7 @@
       }
     } else {
       unlistenSyncdReplicationState?.();
-      unlistenSyncdReplicationError?.();
       unlistenSyncdReplicationState = undefined;
-      unlistenSyncdReplicationError = undefined;
       syncdListenersAttached = false;
     }
   });

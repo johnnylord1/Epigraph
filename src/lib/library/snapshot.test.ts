@@ -99,6 +99,12 @@ describe("library snapshot", () => {
     expect(hasLibrarySnapshot({ profileId: "test", serverUrl: "http://127.0.0.1:4667" })).toBe(false);
   });
 
+  it("keeps which source a work came from when that source is not installed", () => {
+    const work = { ...manga, sourceId: "7537715367149829912", source: null };
+    const snapshot = normalizeLibrarySnapshot({ version: 1, mangas: [work], categories: [] });
+    expect(snapshot?.mangas[0]).toMatchObject({ sourceId: "7537715367149829912", source: null });
+  });
+
   it("ignores invalid or empty snapshots", () => {
     expect(normalizeLibrarySnapshot({ version: 1, mangas: [], categories: [] })).toBeNull();
     expect(normalizeLibrarySnapshot({ mangas: [{ id: "nope" }], categories: [{ id: null }] })).toBeNull();

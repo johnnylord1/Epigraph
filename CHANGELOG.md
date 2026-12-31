@@ -19,6 +19,8 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
+- Sync details lists again the works that came from another device but whose source is not installed on this computer, with their real titles. The list was always empty. Long lists start with five works.
+- During the first run, books and novels stay on "Syncing" until the phone has finished sending, like comics and trackers. They were marked as synced right after pairing.
 - A library arriving from a phone for the first time starts to show almost at once, in its shelves. Its chapters are saved while the phone is still sending, the works read last first, instead of the Library staying empty until every chapter was saved. A work opened before its chapters arrive shows them as loading and lists them once they are saved; it used to say it had none until it was opened again. Those chapters are saved ahead of the rest of the library.
 - Every list that opens from a field (language, repository type, replacement source, extension settings, reader fonts and more) now looks like the rest of Epigraph, in dark and light themes, instead of the white Windows list. The search palette and other long lists lost the Windows scrollbar with arrows too.
 - Lists in Settings are as wide as their longest option; short fields such as a time limit broke "60 s" or "Every 12 hours" into two lines. One near the bottom of the window opens upwards, and a long one, such as the source language, scrolls instead of running off the page.

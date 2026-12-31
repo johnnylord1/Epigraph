@@ -637,8 +637,8 @@ pub struct LocalSyncProgress {
     pub applied_projections: u64,
     /// Which works changed in Suwayomi after `landedSince`, so the UI reads only those.
     pub landed: LandedWorksView,
-    /// Works a paired device synced that this desktop could not find, so the user can install
-    /// their source or migrate them. Their changes wait here without holding the sync.
+    /// Always empty, kept for desktops that still read it: V4 puts every synced work in the
+    /// library, and the window lists the ones whose source is not installed from there.
     pub not_found_works: Vec<NotFoundWork>,
 }
 

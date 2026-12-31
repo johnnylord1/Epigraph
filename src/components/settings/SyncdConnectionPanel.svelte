@@ -1431,10 +1431,6 @@
   $effect(() => {
     const key = initialSyncKey;
     const profile = activeProfileId;
-    const requiresMangaRefresh = Boolean(
-      replicationSnapshot?.comicsScopeCheckpoint
-      || replicationSnapshot?.lastAppliedScopes.some(scope => scope.startsWith("comics:")),
-    );
     initialSyncRetry;
     if (presentation !== "embedded" || !key || !profile || !panelMounted) {
       initialSyncRunId += 1;
@@ -1452,7 +1448,7 @@
     initialSyncError = null;
     initialSyncPhase = "loading";
     const stillCurrent = () => runId === initialSyncRunId && panelMounted && key === initialSyncKey && profile === activeProfileId;
-    void refreshFirstRunSyncLibrary(profile, stillCurrent, { requiresMangaRefresh }).then(() => {
+    void refreshFirstRunSyncLibrary(profile, stillCurrent).then(() => {
       if (stillCurrent()) {
         initialSyncReady = true;
         initialSyncPhase = "ready";
@@ -1802,12 +1798,12 @@
           {/if}
           {#if notFoundWorks.length > 0}
             <div class="syncd-permissions syncd-pane" data-testid="syncd-not-found-works">
-              <h3>{$_("syncd_modal_notFoundWorks")}</h3>
+              <h3>{$_("syncd_live_sourceTitle")}</h3>
               <div class="syncd-list">
                 {#each notFoundWorks as work (work.key)}
                   <div class="syncd-list__item" data-testid="syncd-not-found-work">
                     <span class="syncd-list__icon" aria-hidden="true"><Warning size={18} /></span>
-                    <div><strong>{work.title}</strong><small>{work.sourceName ?? $_("syncd_modal_notFoundWorkSourceMissing")} · {work.changes === 1 ? $_("syncd_modal_notFoundWorkChange") : $_("syncd_modal_notFoundWorkChanges", { count: work.changes })}</small></div>
+                    <div><strong>{work.title}</strong><small>{$_("syncd_modal_notFoundWorkSourceMissing")}</small></div>
                     <button class="syncd-btn" type="button" data-testid="syncd-not-found-work-find" onclick={() => findNotFoundWork(work)}>{$_("syncd_action_findInOtherSource")}</button>
                   </div>
                 {/each}

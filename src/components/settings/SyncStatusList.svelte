@@ -24,7 +24,9 @@
   const fetching = $derived(progress?.pendingDetails ?? 0);
   const logins = $derived(progress?.pendingTrackerLogins ?? 0);
   const pending = $derived(apply + send + fetching + logins);
-  const waitingChanges = $derived(waitingWorks.reduce((total, work) => total + work.changes, 0));
+  const WAITING_WORKS_SHOWN = 5;
+  let allWaitingWorks = $state(false);
+  const shownWaitingWorks = $derived(allWaitingWorks ? waitingWorks : waitingWorks.slice(0, WAITING_WORKS_SHOWN));
 
   /* The Core reports what is left, not the size of the batch, so the line fills from the largest
      backlog seen while this list is open. */
@@ -85,7 +87,7 @@
   const rows = $derived([
     row($_("syncd_cat_categories"), catalogLeft, $_("syncd_live_withLibrary")),
     row($_("syncd_cat_library"), libraryLeft, libraryDetail, {
-      warning: waitingChanges > 0 ? $_("syncd_live_waitingSource", { count: waitingChanges }) : "",
+      warning: waitingWorks.length > 0 ? $_("syncd_live_waitingSource", { count: waitingWorks.length }) : "",
       ring: libraryShare,
     }),
     row($_("syncd_cat_trackers"), logins, $_("syncd_live_accounts")),
@@ -117,17 +119,18 @@
     <section data-testid="syncd-not-found-works">
       <h3 class="sync-live__label">{$_("syncd_live_sourceTitle")}</h3>
       <ul class="sync-live__rows">
-        {#each waitingWorks as work (work.key)}
+        {#each shownWaitingWorks as work (work.key)}
           <li data-state="work" data-testid="syncd-not-found-work">
             <span class="sync-live__mark" aria-hidden="true"><BookOpen size={15} /></span>
             <span class="sync-live__text">
               <span class="sync-live__name" title={work.title}>{work.title}</span>
-              <span class="sync-live__detail">{work.sourceName ?? $_("syncd_modal_notFoundWorkSourceMissing")} · {work.changes === 1 ? $_("syncd_live_change") : $_("syncd_live_changes", { count: work.changes })}</span>
+              <span class="sync-live__detail">{$_("syncd_modal_notFoundWorkSourceMissing")}</span>
             </span>
             {#if onFind}<button class="sync-live__find" type="button" data-testid="syncd-not-found-work-find" onclick={() => onFind(work)}>{$_("syncd_live_findSource")}</button>{/if}
           </li>
         {/each}
       </ul>
+      {#if waitingWorks.length > shownWaitingWorks.length}<button class="sync-live__find sync-live__more" type="button" data-testid="syncd-not-found-works-more" onclick={() => (allWaitingWorks = true)}>{$_("sources_actions_showMore", { count: waitingWorks.length - shownWaitingWorks.length })}</button>{/if}
     </section>
   {/if}
 </div>
@@ -156,5 +159,6 @@
   .sync-live__label + .sync-live__rows { margin-top: 0; }
   .sync-live__find { padding: 4px 0; border: 0; background: transparent; color: var(--ep-ink-2); font: 500 13px/18px var(--ep-font-ui); cursor: pointer; }
   .sync-live__find:hover { color: var(--ep-ink-1); }
+  .sync-live__more { margin-left: 34px; }
   :global(html[data-epigraph-reduced-motion="true"]) .sync-live__line i { transition: none; }
 </style>
