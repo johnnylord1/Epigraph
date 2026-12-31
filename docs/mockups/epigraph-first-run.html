@@ -307,19 +307,19 @@
     const sampleExtensions = {
       manga: [
         { id: "manga-pt", name: "MangasChan", language: "pt-BR", detail: "Busca, populares e capítulos em português. Conteúdo fornecido pelo site da extensão." },
-        { id: "manga-en", name: "MangaDex", language: "multilíngue", detail: "Catálogo amplo com busca e filtros por idioma." },
-        { id: "manga-alt", name: "Comick", language: "en", detail: "Fonte alternativa com populares e lançamentos recentes." },
+        { id: "manga-en", name: "Harbor Comics", language: "multilíngue", detail: "Catálogo amplo com busca e filtros por idioma." },
+        { id: "manga-alt", name: "Panelry", language: "en", detail: "Fonte alternativa com populares e lançamentos recentes." },
       ],
       novels: [
         { id: "novel-en", name: "Novel Updates", language: "en", detail: "Pesquisa, populares e detalhes de novels." },
-        { id: "novel-royal", name: "Royal Road", language: "en", detail: "Catálogo de web novels e ficção serializada." },
+        { id: "novel-royal", name: "Inkwell Novels", language: "en", detail: "Catálogo de web novels e ficção serializada." },
       ],
     };
     const works = [
       { id: "solo", extensionId: "manga-pt", title: "Solo Leveling", source: "MangasChan", kind: "comic" },
-      { id: "omniscient", extensionId: "manga-en", title: "Omniscient Reader", source: "MangaDex", kind: "comic" },
+      { id: "omniscient", extensionId: "manga-en", title: "Omniscient Reader", source: "Harbor Comics", kind: "comic" },
       { id: "lotm", extensionId: "novel-en", title: "Lord of the Mysteries", source: "Novel Updates", kind: "novel" },
-      { id: "mother", extensionId: "novel-royal", title: "Mother of Learning", source: "Royal Road", kind: "novel" },
+      { id: "mother", extensionId: "novel-royal", title: "Mother of Learning", source: "Inkwell Novels", kind: "novel" },
     ];
     const storageKey = "epigraph:first-run-mockup:v4";
     if (new URLSearchParams(location.search).has("reset")) {

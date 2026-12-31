@@ -24,14 +24,14 @@ Registro dos problemas observados, lacunas conhecidas e validações ainda pende
 - **Empate de posição de leitura:** desde 24/12/2026 vence a posição mais avançada do livro; só entre posições com o mesmo percentual o relógio decide, e uma reexportação passiva sem o relógio original ainda pode trocar qual das duas fica. O percentual é o mesmo nos dois casos.
 - **Retomada de restauração após reiniciar o app:** cancelar e tentar novamente na mesma tela já retoma de onde parou (`bd20dcfa5`), mas não há retomada durável após fechar e reabrir o aplicativo (precisaria distinguir uma restauração interrompida de uma nova restauração intencional).
 
-- **Âncoras fora da raiz do site:** o sync distingue endereços pelo `#` apenas quando o resto é a raiz (`/#/titles/…`, caso do MANGA Plus). Dois capítulos em `/pagina#a` e `/pagina#b` ainda dividem o mesmo registro.
+- **Âncoras fora da raiz do site:** o sync distingue endereços pelo `#` apenas quando o resto é a raiz (`/#/titles/…`). Dois capítulos em `/pagina#a` e `/pagina#b` ainda dividem o mesmo registro.
 
 ### Validado no emulador em 23/12/2026
 
 Emulador Android com uma instância isolada do Desktop, pareados por deep link:
 
 - Remover e readicionar quadrinhos nos dois sentidos (0,2–1,7 s), com os capítulos lidos preservados dos dois lados.
-- Duas obras do MANGA Plus sincronizando como registros separados; atualização de um celular que já tinha as duas misturadas; celular antigo com Desktop novo sem perder obra no computador.
+- Duas obras de uma fonte com endereços que só mudam depois do `#` sincronizando como registros separados; atualização de um celular que já tinha as duas misturadas; celular antigo com Desktop novo sem perder obra no computador.
 - Marcar capítulos como não lidos no celular chega ao computador.
 - Livro importado no celular chega com o `byteSize` do arquivo; progresso de 0% é enviado e o PDF reabre na página 1.
 - PDF aberto pelo sumário na página certa.
@@ -53,7 +53,7 @@ Emulador Android com uma instância isolada do Desktop, pareados por deep link:
 ## Revalidação do primeiro acesso — 02/09/2026 (em andamento)
 
 Os totais históricos abaixo não certificam o novo first-run. Na build limpa
-baseada em `583af8d`, o cadastro de Keiyoushi falhou porque o pacote Windows
+baseada em `583af8d`, o cadastro do repositório de extensões falhou porque o pacote Windows
 ainda incluía Suwayomi 2.1.1867, incompatível com o índice atual `.pb`.
 A correção candidata empacota o JAR 2.3.2243 permitido no manifesto, mantendo
 Java 21 e os bloqueios do updater. Não foi criado um catálogo ou instalador
@@ -64,7 +64,7 @@ de tema, bloqueio de avanço sem dependências, cadastro do endereço GitHub,
 catálogo com 1.394 extensões, rejeição de cadastro duplicado e persistência
 do tema, etapa e repositório após reabrir o app e reiniciar o Suwayomi. Cadastrar
 só o repositório continua sem liberar o avanço. Após confirmação explícita,
-Akuma 1.4.10 foi instalada pelo catálogo: uma extensão instalada, 27 fontes
+Source L 1.4.10 foi instalada pelo catálogo: uma extensão instalada, 27 fontes
 confirmadas por consulta somente de leitura e avanço liberado pela interface.
 Isso não substitui o cenário separado de instalação por APK local.
 
@@ -78,7 +78,7 @@ acesso selecionava a aba sem inicializar seu conteúdo lazy. A correção reutil
 `ensurePaneHydrated`, com teste real de Settings que falhou antes e passou
 depois. Passaram 48 testes relacionados e 6 testes browser de Settings;
 revisão independente sem bloqueadores neste incremento. A nova build nativa
-confirmou os serviços visíveis e a navegação de ida/volta. Akuma persistiu após
+confirmou os serviços visíveis e a navegação de ida/volta. Source L persistiu após
 reinício completo. Na sequência passaram 1.310 testes unitários (4 ignorados)
 e 57 testes browser; Svelte sem erros e com 54 avisos de CSS preexistentes.
 
@@ -132,14 +132,14 @@ e execução próprias. Falhas não recuperáveis não apagam repositórios ou d
 **Área:** Browse > Sources
 
 O campo pedia um link de repositório, mas o runtime aceitava somente a URL do
-índice. Páginas como `https://github.com/keiyoushi/extensions` falhavam e a
+índice. Páginas como `https://github.com/<owner>/extensions` falhavam e a
 rotina de salvamento podia remover stores atuais antes de confirmar o novo.
 
 Links raiz, tree e blob válidos do GitHub agora são convertidos para o índice
 raw canônico; URLs diretas continuam aceitas. A atualização adiciona primeiro
 e remove por último, preservando a configuração anterior caso a inclusão falhe.
-Em 01/09/2026, o fluxo visual converteu a página raiz do Keiyoushi para
-`https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb`, carregou
+Em 01/09/2026, o fluxo visual converteu a página raiz do repositório para
+`https://raw.githubusercontent.com/<owner>/extensions/repo/index.pb`, carregou
 1.394 extensões e preservou o store após reiniciar o Suwayomi.
 
 ### Limitação de fronteira Core/Mobile

@@ -106,12 +106,12 @@
 /*KIT*/
 // work, read, total, downloaded, lang, source
 const S = [
-  [B.salt, 31, 31, 0, "br", "Local"], [B.orchard, 54, 96, 12, "jp", "MangaDex"], [B.tide, 12, 210, 4, "kr", "Asura"],
-  [B.moth, 0, 44, 0, "", ""], [B.kingdom, 160, 188, 0, "jp", "MangaDex"], [B.ash, 73, 73, 73, "jp", "Comick"],
-  [B.coyote, 9, 22, 0, "us", "Tapas"], [B.night, 120, 133, 8, "jp", "MangaDex"], [B.engine, 2, 18, 0, "fr", "Local"],
-  [B.sword, 44, 61, 0, "kr", "Asura"], [B.coral, 78, 80, 2, "jp", "MangaDex"], [B.starling, 29, 47, 0, "us", "Tapas"],
-  [B.heron, 0, 12, 0, "gb", "Royal Road"], [B.ember, 33, 33, 0, "kr", "Asura"], [B.veil, 5, 40, 5, "jp", "Comick"],
-  [B.map, 18, 26, 0, "es", "Local"], [B.lamp, 61, 64, 3, "br", "MangaDex"], [B.lantern, 87, 140, 12, "jp", "MangaDex"],
+  [B.salt, 31, 31, 0, "br", "Local"], [B.orchard, 54, 96, 12, "jp", "Harbor Comics"], [B.tide, 12, 210, 4, "kr", "Ember Scans"],
+  [B.moth, 0, 44, 0, "", ""], [B.kingdom, 160, 188, 0, "jp", "Harbor Comics"], [B.ash, 73, 73, 73, "jp", "Panelry"],
+  [B.coyote, 9, 22, 0, "us", "Stripline"], [B.night, 120, 133, 8, "jp", "Harbor Comics"], [B.engine, 2, 18, 0, "fr", "Local"],
+  [B.sword, 44, 61, 0, "kr", "Ember Scans"], [B.coral, 78, 80, 2, "jp", "Harbor Comics"], [B.starling, 29, 47, 0, "us", "Stripline"],
+  [B.heron, 0, 12, 0, "gb", "Inkwell Novels"], [B.ember, 33, 33, 0, "kr", "Ember Scans"], [B.veil, 5, 40, 5, "jp", "Panelry"],
+  [B.map, 18, 26, 0, "es", "Local"], [B.lamp, 61, 64, 3, "br", "Harbor Comics"], [B.lantern, 87, 140, 12, "jp", "Harbor Comics"],
 ];
 // folders: new chapters [index, count, when] newest first; history [index, when] last read first; shelf per index
 const NEW = [[4, 28, "1h ago"], [9, 17, "3h ago"], [7, 13, "Today"], [1, 6, "Yesterday"], [16, 3, "Yesterday"], [10, 2, "2 days ago"]];
@@ -138,7 +138,7 @@ if (window.READER_OPEN === "empty") {
   Object.values(SHELVES).forEach((l) => l.forEach((x) => (x[1] = 0)));
   Object.values(RECENTS).forEach((l) => l.forEach((x) => (x[2] = 0)));
   const way = (icon, t, m, link, cls = "") => `<div class="way ${cls}">${ico(icon)}<div class="t">${t}</div><div class="m">${m}</div><span class="link ${cls}">${link}</span></div>`;
-  const POP = [[B.ember, "kr", "Asura Scans"], [B.veil, "jp", "Comick"], [B.kingdom, "jp", "MangaDex"], [B.tide, "kr", "Asura Scans"], [B.moth, "us", "Tapas"], [B.night, "jp", "MangaDex"], [B.lamp, "br", "MangaDex"], [B.heron, "gb", "Royal Road"], [B.engine, "fr", "Comick"]];
+  const POP = [[B.ember, "kr", "Ember Scans"], [B.veil, "jp", "Panelry"], [B.kingdom, "jp", "Harbor Comics"], [B.tide, "kr", "Ember Scans"], [B.moth, "us", "Stripline"], [B.night, "jp", "Harbor Comics"], [B.lamp, "br", "Harbor Comics"], [B.heron, "gb", "Inkwell Novels"], [B.engine, "fr", "Panelry"]];
   frame({ active: "library", work: { downloads: ["", ""] }, sync: { none: true }, body: `<div class="empty">
   <div class="libhead" style="margin-top:4px">
     <div class="kind sm" role="tablist" aria-label="Content type"><span class="on">Comics<b>0</b></span><span>Books<b>0</b></span></div>
@@ -148,7 +148,7 @@ if (window.READER_OPEN === "empty") {
     <p class="lede">Works you add live here with your progress, new chapters and downloads. Add them from your sources, import files you already have, or bring a library over from another app or your phone.</p>
   </div>
   <div class="ways">
-    ${way("browse", "Browse your sources", "6 sources installed: MangaDex, Comick, Asura Scans and more.", "Open Browse", "acc")}
+    ${way("browse", "Browse your sources", "6 sources installed: Harbor Comics, Panelry, Ember Scans and more.", "Open Browse", "acc")}
     ${way("import", "Import files", "EPUB, PDF, CBZ and images, or a whole folder. You can also drop them anywhere in this window.", "Choose files")}
     ${way("drive", "Restore a backup", "An Epigraph, Mihon or Tachiyomi backup. Progress, shelves and tracking come with it.", "Choose a backup")}
     ${way("phone", "Sync with your phone", "Pair Epigraph on Android and its library, progress and sources arrive here.", "Pair a phone")}

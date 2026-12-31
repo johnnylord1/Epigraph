@@ -108,7 +108,7 @@ const SECTIONS = [
     [[B.ember, "41"], [B.tide, "33"], [B.salt, "29"], [B.lamp, "24"], [B.coral, "21"], [B.map, "18"], [B.veil, "16"], [B.night, "12"], [B.engine, "11"], [B.ash, "9"]],
     ([b, s]) => `<span class="up">+${s}%</span> readers this week`],
   ["Fresh in your sources", "New and updated on the sources you installed",
-    [[B.starling, "MangaDex · 2h"], [B.kingdom, "Comick · 5h"], [B.sword, "Asura Scans · 8h"], [B.orchard, "Tapas · 1d"], [B.coyote, "MangaDex · 1d"], [B.moth, "Bato.to · 2d"], [B.night, "Comick · 2d"], [B.heron, "MangaDex · 3d"], [B.tide, "Tapas · 3d"], [B.map, "Comick · 4d"]],
+    [[B.starling, "Harbor Comics · 2h"], [B.kingdom, "Panelry · 5h"], [B.sword, "Ember Scans · 8h"], [B.orchard, "Stripline · 1d"], [B.coyote, "Harbor Comics · 1d"], [B.moth, "Paperlane · 2d"], [B.night, "Panelry · 2d"], [B.heron, "Harbor Comics · 3d"], [B.tide, "Stripline · 3d"], [B.map, "Panelry · 4d"]],
     ([b, s]) => s],
   ["Outside your usual reads", "Well-rated picks from genres you rarely open",
     [[B.coral, "Horror", "8.7"], [B.engine, "Sports", "8.5"], [B.ash, "Sci-fi", "8.4"], [B.salt, "Comedy", "8.4"], [B.lamp, "Romance", "8.3"], [B.starling, "Music", "8.2"], [B.orchard, "Cooking", "8.1"], [B.kingdom, "Isekai", "8.0"], [B.veil, "Action", "8.0"], [B.moth, "Sports", "7.9"]],
@@ -125,7 +125,7 @@ const noProfile = window.READER_OPEN === "noprofile";
 const noLibrary = window.READER_OPEN === "nolibrary";
 const OPEN = [
   ["Fresh in your sources", "New and updated on the sources you installed", SECTIONS[3][2], SECTIONS[3][3]],
-  ["Popular on your sources", "Most read this week across MangaDex, Comick and Asura Scans",
+  ["Popular on your sources", "Most read this week across Harbor Comics, Panelry and Ember Scans",
     [[B.ember, "12.4k"], [B.veil, "9.8k"], [B.kingdom, "8.1k"], [B.tide, "7.7k"], [B.moth, "6.2k"], [B.night, "5.9k"], [B.lamp, "5.1k"], [B.engine, "4.4k"], [B.ash, "4.0k"], [B.map, "3.6k"]],
     ([b, s]) => `<b>${s}</b> readers`],
   ["Highly rated", "Top scores on AniList among titles your sources carry",
@@ -195,7 +195,7 @@ frame({ active: "browse", norecent: noLibrary, work: noLibrary ? { library: ["",
   </div>` });
 
 // ---------- quick preview ----------
-const INFO = { src: "MangaDex", lang: "jp", status: "Ongoing", gen: "Mystery · Fantasy · Slow burn", ch: 86, artist: "Sora Ito", scan: "Lantern Scans", pub: "2019",
+const INFO = { src: "Harbor Comics", lang: "jp", status: "Ongoing", gen: "Mystery · Fantasy · Slow burn", ch: 86, artist: "Sora Ito", scan: "Lantern Scans", pub: "2019",
   syn: "Every night the lamplighters of Kessa walk the old canals, and every night one lantern goes out before they reach it. Mina, the youngest of them, starts keeping a ledger of the dark ones and finds the pattern spells a name: her mother's, who drowned there eleven years ago. What begins as a ghost story turns into a slow, careful investigation of the guild that raised her, the families who pay for the light, and what the city chose to forget." };
 let inLib = false;
 function preview(b) {

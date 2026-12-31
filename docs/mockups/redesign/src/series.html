@@ -131,9 +131,9 @@ const moreMenu = `<div class="layer rmenu dmenu" role="menu">
   <div class="sep"></div>${mi("external", "Open in browser")}${mi("share", "Share")}
   <div class="sep"></div>${mi("trash", "Remove from library", "danger")}</div>`;
 // candidates come from the library, filtered by the search; the likely copy leads
-const CAND = [[["The Lantern Keeper", "Aoi Kurosawa", "lantern9", 40], "Comick · 146 chapters", "Same title and author"],
-  [["The Lantern Keeper: Side Stories", "Aoi Kurosawa", "lantern8", 45], "MangaDex · 12 chapters"],
-  [B.veil, "Asura Scans · 64 chapters"]];
+const CAND = [[["The Lantern Keeper", "Aoi Kurosawa", "lantern9", 40], "Panelry · 146 chapters", "Same title and author"],
+  [["The Lantern Keeper: Side Stories", "Aoi Kurosawa", "lantern8", 45], "Harbor Comics · 12 chapters"],
+  [B.veil, "Ember Scans · 64 chapters"]];
 const LST = { on: LK === "linked" ? [0] : LK === "link" ? [0] : [] };
 const lrow = ([w, m, hint], i) => `<div class="lrow ${LST.on.includes(i) ? "on" : ""}" data-li="${i}" role="button" aria-pressed="${LST.on.includes(i)}">${cover(w)}<div style="min-width:0"><div class="t trunc">${w[0]}</div><div class="m">${m}${hint ? ` · <span class="amb">${hint}</span>` : ""}</div></div><span class="s">${LST.on.includes(i) ? `${ico("check")}Linked` : "Link"}</span></div>`;
 const picker = () => `<div class="scrim lscrim"></div><div class="layer dlg m mid lpick" role="dialog" aria-label="Link as same series">
@@ -169,15 +169,15 @@ const markAll = `<span class="qb" title="${allRead ? "Mark every chapter unread"
 const chapView = `<span class="qb ${CVW ? "on" : ""}" title="Sort and filter chapters">${ico("sort")}<span class="lbl">Newest first</span>${ico("caret").replace("<svg", '<svg class="cr"')}${CVW ? chapMenu : ""}</span>`;
 const status = (r) => r.st === "ok" ? `<span class="st ok">${ico("check")}</span>` : r.st === "dling" ? `<span class="st"><span class="pct">48%</span></span>` : `<span class="st">${r.hov ? ico("downloads") : ""}</span>`;
 
-frame({ full: true, dusk: true, back: true, crumb: MIG ? `Migrate 24 works${ico("chev")}<span style="color:var(--ink-1)">${xt("Comick")}Comick</span>` : "Library", glow: w[2], over: window.READER_OPEN === "tracking" ? `<div class="scrim"></div>${dlgTracking("mid")}` : LK === "link" ? picker() : "", body: `
+frame({ full: true, dusk: true, back: true, crumb: MIG ? `Migrate 24 works${ico("chev")}<span style="color:var(--ink-1)">${xt("Panelry")}Panelry</span>` : "Library", glow: w[2], over: window.READER_OPEN === "tracking" ? `<div class="scrim"></div>${dlgTracking("mid")}` : LK === "link" ? picker() : "", body: `
   <section class="work lit" style="--hue:${w[3]}">
     ${cover(w)}
     <h1 class="wt">${w[0]}</h1>
     <div class="by serif-i">${w[1]}</div>
-    <div class="facts">Comics · Ongoing · 2019 · <span class="src">${MIG ? "Comick" : "MangaDex"}</span></div>
+    <div class="facts">Comics · Ongoing · 2019 · <span class="src">${MIG ? "Panelry" : "Harbor Comics"}</span></div>
     <div class="sub">${MIG ? `<span class="link">${ico("plus")}Add to library</span>` : `<span class="link acc">${ico("check")}In library</span>`}<span class="link">${ico("target")}Tracking</span><span class="link">${ico("downloads")}Download</span><span class="mw"><span class="link" data-more title="More">${ico("more")}</span>${LK === "more" ? moreMenu : ""}</span></div>
     <div class="rib">${UN
-      ? `<div class="ey">${MIG ? "On Comick · not in your library" : "Not started"}</div><div class="at">${NT ? "Chapter 1" : "Chapter 1 · The First Lamp"}</div><span class="go">Start reading${ico("arrow")}</span>`
+      ? `<div class="ey">${MIG ? "On Panelry · not in your library" : "Not started"}</div><div class="at">${NT ? "Chapter 1" : "Chapter 1 · The First Lamp"}</div><span class="go">Start reading${ico("arrow")}</span>`
       : `<div class="ey">Where you stopped${NT ? " · page 12 of 34" : ""}</div><div class="at">${NT ? "Chapter 88" : "Chapter 88 · Night Ledger"}</div><span class="go">Continue reading${ico("arrow")}</span>`}</div>
   </section>
   <section class="about">
@@ -189,7 +189,7 @@ frame({ full: true, dusk: true, back: true, crumb: MIG ? `Migrate 24 works${ico(
       <div><span class="dot" style="background:var(--mint)"></span><b>AniList</b> Reading<span class="r">Score 8.5</span></div>
       <div><span class="dot" style="background:var(--ink-3)"></span><b>MyAnimeList</b><span class="r acc">Link</span></div>
     </div>`}
-    <dl class="facts2 ${LK === "linked" ? "linked" : ""}"><dt class="lk">Same series</dt><dd class="lk"><span class="w">The Lantern Keeper</span> on Comick<span class="link" data-unlink>Unlink</span></dd><dt>Status</dt><dd>Ongoing · weekly</dd><dt>Released</dt><dd>2019</dd><dt>Scanlators</dt><dd>Lumen Scans, Moonrise Team</dd><dt>Updated</dt><dd>Today</dd>${MIG ? "" : "<dt>Added</dt><dd>March 2024</dd>"}</dl>
+    <dl class="facts2 ${LK === "linked" ? "linked" : ""}"><dt class="lk">Same series</dt><dd class="lk"><span class="w">The Lantern Keeper</span> on Panelry<span class="link" data-unlink>Unlink</span></dd><dt>Status</dt><dd>Ongoing · weekly</dd><dt>Released</dt><dd>2019</dd><dt>Scanlators</dt><dd>Lumen Scans, Moonrise Team</dd><dt>Updated</dt><dd>Today</dd>${MIG ? "" : "<dt>Added</dt><dd>March 2024</dd>"}</dl>
   </section>
 
   <section class="chap">

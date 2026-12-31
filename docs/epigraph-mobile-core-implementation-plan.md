@@ -586,7 +586,7 @@ Resultados observados:
   criada como pasta do usuario;
 - capas foram carregadas pelo Core autenticado;
 - detalhes completos foram hidratados somente ao abrir a obra;
-- uma obra Asura Scans exibiu autores, status, descricao, generos e 25
+- uma obra Source C exibiu autores, status, descricao, generos e 25
   capitulos, e abriu uma pagina real no reader;
 - uma obra cuja source removeu paginas retornou a mesma indisponibilidade no
   GraphQL direto e na bridge, classificando corretamente a falha como

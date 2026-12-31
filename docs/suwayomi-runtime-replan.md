@@ -332,8 +332,8 @@ versoes nao aprovadas, e instalar somente uma versao exata apos SR7.
   `server.conf` pelo snapshot.
 - `v2.3.2243` foi adicionada a allowlist exata pelo SHA-256 publicado e passou a
   ser `maxTestedVersion`. `v2.2.2100` permanece bloqueada.
-- Website, login, antibot e JCEF nao foram inferidos do Level 0. Comix foi
-  carregada como canario estrutural; Mangakakalot, MangaClash e Asura tinham
+- Website, login, antibot e JCEF nao foram inferidos do Level 0. Source F foi
+  carregada como canario estrutural; Source G, Source J e Source C tinham
   artefatos locais, mas nao estavam instaladas no estado GraphQL do perfil.
 - Commit: `test(sources): certify suwayomi 2.3 runtime migration`.
 
@@ -607,10 +607,10 @@ Implementado em 29/07/2026:
   `CompatibilityProfileV21` e `CompatibilityProfileV23`.
 - Nao foi criado um scraper ou classloader de teste. O gate usa duas provas
   oficiais e complementares:
-  - extension estrutural Akuma instalada pelo Extension Manager;
+  - extension estrutural Source L instalada pelo Extension Manager;
   - conteudo deterministico servido pela Local Source do Suwayomi.
 - Para o V23, um Extension Store JSON descartavel em loopback serve o JAR
-  oficial Akuma `1.4.10`, fixado na revisao
+  oficial Source L `1.4.10`, fixado na revisao
   `193dffcb8505b83858759e53f23e9157e708fd6b` e no SHA-256
   `6dc723db4b10eabfd006978b54407faec410405c5b23d213ebfc90fe3bb23d6d`.
   A instalacao usa `fetchExtensions` e `updateExtension`; upload externo sem
@@ -717,7 +717,7 @@ Implementado em 29/07/2026:
   controles ficticios. O arquivo Legacy foi removido somente depois da busca
   global confirmar zero consumidores.
 - Extensoes com varias sources carregam sob demanda apenas o grupo selecionado.
-  A extensao Comick observada possuia 41 sources, mas o DOM manteve somente um
+  A extensao Source B observada possuia 41 sources, mas o DOM manteve somente um
   grupo ativo com 11 controles, evitando hidratar centenas de campos.
 - LNReader continua read-only e usa `source.settings.read` apenas quando o
   usuario abre o painel. `source.settings.write` permanece fora da allowlist e

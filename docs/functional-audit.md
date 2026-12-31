@@ -62,7 +62,7 @@ O snapshot histórico abaixo foi revalidado no worktree atual. Tema, browser, fo
 | FUNC-014 | Browse | Pesquisa por palavra-chave de manga | Browse > Search | Sim | Não, sem source | Depende de serviço externo | `BrowseV3` e testes de normalização; catálogo externo ausente | — |
 | FUNC-015 | Browse | Discover/popular/latest para manga | Browse > Discover | Sim | Não, sem source | Depende de serviço externo | Adaptadores presentes; resposta real depende de source | — |
 | FUNC-016 | Browse | Catálogo e pesquisa por source de manga | Browse > Sources | Sim | Não | Depende de serviço externo | Requer extensão/source instalada e servidor acessível | — |
-| FUNC-017 | Sources | Repositórios e ciclo de extensões manga | Sources | Sim | Sim, Suwayomi v2.3 descartável | Funcionando | O fluxo visual converteu a página GitHub do Keiyoushi para o `index.pb`, carregou o catálogo e preservou o store após restart; Akuma APK publicou 27 sources sem duplicar | — |
+| FUNC-017 | Sources | Repositórios e ciclo de extensões manga | Sources | Sim | Sim, Suwayomi v2.3 descartável | Funcionando | O fluxo visual converteu a página GitHub do community repository para o `index.pb`, carregou o catálogo e preservou o store após restart; Source L APK publicou 27 sources sem duplicar | — |
 | FUNC-018 | Sources | Repositórios/plugins de novels | Sources > Novels | Sim | Sim, restore LNReader descartável | Funcionando | O fluxo visual aprovou e provisionou 2 repositórios e 19 plugins com proveniência exata antes de restaurar 9 novels/6.936 capítulos | — |
 | FUNC-019 | Browse | Pesquisa e navegação de novels | Browse > Novels | Sim | Não | Depende de serviço externo | Runtime e adaptadores existem; source real ausente | — |
 | FUNC-020 | Browse | Recomendações e Taste Insights | Browse/Home | Sim | Não | Depende de serviço externo | Adaptadores encontrados; sem dados/catalogadores externos | — |
@@ -157,7 +157,7 @@ install/restart v23 e candidate/restart), sem requests a websites de conteúdo.
 
 O fluxo nativo visível também restaurou J2K (686 títulos), Yokai (684) e
 LNReader (9 novels, 6.936 capítulos, 2 repositórios e 19 plugins). A página
-GitHub do Keiyoushi foi normalizada e persistida; o APK Akuma publicou 27
+GitHub do community repository foi normalizada e persistida; o APK Source L publicou 27
 sources e permaneceu único após reinstalação/restart. APK comum, truncado e ZIP
 renomeado foram recusados sem estado parcial.
 | Runner nativo de duas instâncias desktop | Passou | 7/7 cenários nos Marcos 58, 61 e 62 com `LOCALAPPDATA` isolado; ver evidências em `theme-system-audit.md` |
@@ -182,8 +182,8 @@ O Marco 67 consolidou `MassMigrateModal`, `MigrateModal` e `NovelMigrateModal` s
 ### Browse, Sources e integrações
 
 Browse reúne Search, Discover e Sources para manga e novel. O cenário isolado
-usou Suwayomi v2.3 real: adicionou o store Keiyoushi pela UI, indexou 1.394
-extensões e instalou Akuma com 27 sources. O restore LNReader provisionou suas
+usou Suwayomi v2.3 real: adicionou o store community repository pela UI, indexou 1.394
+extensões e instalou Source L com 27 sources. O restore LNReader provisionou suas
 duas origens e 19 plugins pelo fluxo de aprovação. Tracking, Hardcover, updater,
 Discord e FlareSolverr continuam classificados conforme suas dependências
 externas e credenciais próprias.

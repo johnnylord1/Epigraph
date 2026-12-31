@@ -316,10 +316,10 @@ the user one operational workspace:
   [detached reader windows](audit-2026-09-26.md#detached-reader-windows-2026-09-27).
 - Comic and novel chapters read from a source can show the source site's
   discussion for the chapter in view (**Comments** in the reader's bottom bar,
-  after the page count). For MangaDex, WEBTOON, Asura, and Weeb Central
-  chapters the button also shows the chapter's comment count, read from each
-  site's public API once the chapter settles and cached for five minutes;
-  MangaDex chapters open their forum thread.
+  after the page count). Where the site has
+  a public API for it, the button also shows the chapter's comment count, read
+  once the chapter settles and cached for five minutes; sites that keep their
+  discussion in a forum open that chapter's thread.
   The public chapter page opens in a native child WebView inside a panel docked
   to the right, left, or bottom of the reader; the page, bars, and other reader
   panels make room for it, the panel follows the chapter in view, and its dock

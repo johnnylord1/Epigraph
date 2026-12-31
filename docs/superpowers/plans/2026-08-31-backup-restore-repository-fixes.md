@@ -39,10 +39,10 @@ presenting restore readiness in a concise, user-oriented interface.
   against the final GraphQL Library.
 - LNReader restored 9 novels, 6,936 chapters, 2 repositories, and 19 plugins in
   an isolated desktop profile.
-- Browse > Sources converted `https://github.com/keiyoushi/extensions` to
-  `https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb` and
+- Browse > Sources converted `https://github.com/<owner>/extensions` to
+  `https://raw.githubusercontent.com/<owner>/extensions/repo/index.pb` and
   retained it after restart.
-- The Akuma extension APK installed 27 sources, remained singular after
+- The Source L extension APK installed 27 sources, remained singular after
   reinstall/restart, and ordinary, truncated, and renamed-ZIP APKs were rejected
   without changing inventory.
 - EPUB/PDF export, restart, clean-profile restore, and corrupt-backup rollback

@@ -66,38 +66,38 @@ const em = (t, c) => `<em style="color:${c}">${t}</em>`;
 // every match across the installed extensions, best first: same title, then most chapters
 // [title, source, chapters, note, note colour, picked, pointer]
 const M = NOV ? [
-  ["The Heron Ledger", "Scribble Hub", 252, "4 more", "var(--mint)", 1],
-  ["The Heron Ledger", "NovelBin", 248, "same", "", 0, 1],
-  ["The Heron Ledger", "ReadNovelFull", 248, "same", ""],
-  ["The Heron Ledger", "FreeWebNovel", 246, "2 fewer", "var(--amber)"],
-  ["The Heron Ledger", "Webnovel", 240, "8 fewer", "var(--amber)"],
+  ["The Heron Ledger", "Draft House", 252, "4 more", "var(--mint)", 1],
+  ["The Heron Ledger", "Storyshelf", 248, "same", "", 0, 1],
+  ["The Heron Ledger", "ReadFullpage Novels", 248, "same", ""],
+  ["The Heron Ledger", "FreeSerial Press", 246, "2 fewer", "var(--amber)"],
+  ["The Heron Ledger", "Serial Press", 240, "8 fewer", "var(--amber)"],
   ["Heron Ledger: Book One", "Light Novel Pub", 61, "187 fewer", "var(--amber)"],
 ] : BK ? [
   /* for a book the note says where reading resumes, and how sure that is */
-  ["Salt & Static", "Royal Road", 52, "resumes at chapter 7", "var(--mint)", 1],
-  ["Salt & Static", "Scribble Hub", 52, "resumes at chapter 7", "var(--mint)", 0, 1],
-  ["Salt & Static", "FreeWebNovel", 52, "resumes at chapter 7", "var(--mint)"],
-  ["Salt & Static", "ReadNovelFull", 50, "about chapter 7", "var(--amber)"],
-  ["Salt and Static", "NovelBin", 49, "about chapter 8", "var(--amber)"],
-  ["Salt & Static (Rewrite)", "Webnovel", 18, "from the start", ""],
+  ["Salt & Static", "Inkwell Novels", 52, "resumes at chapter 7", "var(--mint)", 1],
+  ["Salt & Static", "Draft House", 52, "resumes at chapter 7", "var(--mint)", 0, 1],
+  ["Salt & Static", "FreeSerial Press", 52, "resumes at chapter 7", "var(--mint)"],
+  ["Salt & Static", "ReadFullpage Novels", 50, "about chapter 7", "var(--amber)"],
+  ["Salt and Static", "Storyshelf", 49, "about chapter 8", "var(--amber)"],
+  ["Salt & Static (Rewrite)", "Serial Press", 18, "from the start", ""],
 ] : [
-  ["The Lantern Keeper", "Comick", 146, "6 more", "var(--mint)", 1],
-  ["The Lantern Keeper", "Tapas", 146, "6 more", "var(--mint)"],
-  ["The Lantern Keeper", "Bato.to", 140, "same", "", 0, 1],
+  ["The Lantern Keeper", "Panelry", 146, "6 more", "var(--mint)", 1],
+  ["The Lantern Keeper", "Stripline", 146, "6 more", "var(--mint)"],
+  ["The Lantern Keeper", "Paperlane", 140, "same", "", 0, 1],
   ["The Lantern Keeper", "Comikey", 140, "same", ""],
-  ["The Lantern Keeper", "Flame Comics", 140, "same", ""],
-  ["The Lantern Keeper", "Mangakakalot", 139, "1 fewer", "var(--amber)"],
-  ["The Lantern Keeper", "Manga Plus", 132, "8 fewer", "var(--amber)"],
-  ["Lantern Keeper (Official)", "Asura Scans", 98, "42 fewer", "var(--amber)"],
+  ["The Lantern Keeper", "Lantern Comics", 140, "same", ""],
+  ["The Lantern Keeper", "Kite Comics", 139, "1 fewer", "var(--amber)"],
+  ["The Lantern Keeper", "Moonpanel", 132, "8 fewer", "var(--amber)"],
+  ["Lantern Keeper (Official)", "Ember Scans", 98, "42 fewer", "var(--amber)"],
   ["The Lantern Keeper [Remastered]", "Webtoons", 70, "70 fewer", "var(--amber)"],
 ];
 const note = (d, c) => c ? em(d, c) : d;
 const pick = M.find((m) => m[5]);
-const from = NOV ? ent(w, `${xt("Royal Road")}Royal Road`, "248 chapters · read 242")
+const from = NOV ? ent(w, `${xt("Inkwell Novels")}Inkwell Novels`, "248 chapters · read 242")
   : BK ? ent(w, `${ico("book")}EPUB`, "16 chapters · read 7")
-  : ent(w, `${xt("MangaDex")}MangaDex`, "140 chapters · read 88");
+  : ent(w, `${xt("Harbor Comics")}Harbor Comics`, "140 chapters · read 88");
 const to = ent([pick[0], ...w.slice(1)], `${xt(pick[1])}${pick[1]}`, `${pick[2]} chapters · ${note(pick[3], pick[4])}`);
-const title = NOV ? "Migrate The Heron Ledger from Royal Road" : BK ? "Continue Salt &amp; Static as a novel" : "Migrate The Lantern Keeper from MangaDex";
+const title = NOV ? "Migrate The Heron Ledger from Inkwell Novels" : BK ? "Continue Salt &amp; Static as a novel" : "Migrate The Lantern Keeper from Harbor Comics";
 const scope = NOV || BK ? "All 8 novel sources" : "All 38 sources";
 const filt = NOV ? `<span class="on">All<b>6</b></span><span>Same title<b>5</b></span><span>More chapters<b>1</b></span><span class="prog"><span class="line"><i style="width:88%"></i></span>7 of 8 searched</span>`
   : BK ? `<span class="on">All<b>6</b></span><span>Same title<b>4</b></span><span>Resumes exactly<b>3</b></span><span class="prog"><span class="line"><i style="width:100%"></i></span>8 of 8 searched</span>`

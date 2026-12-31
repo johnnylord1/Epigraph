@@ -35,21 +35,21 @@
 /*KIT*/
 const hl = (t) => esc(t).replace(/(Lantern)/i, "<mark>$1</mark>");
 const G = [
-  ["MangaDex", "jp", 12, [[B.lantern, "In library", 1], [B.veil], [B.lamp], [B.heron], [B.ember], [B.map], [B.moth]]],
-  ["Asura Scans", "kr", 3, [[B.veil], [B.tide], [B.sword]]],
+  ["Harbor Comics", "jp", 12, [[B.lantern, "In library", 1], [B.veil], [B.lamp], [B.heron], [B.ember], [B.map], [B.moth]]],
+  ["Ember Scans", "kr", 3, [[B.veil], [B.tide], [B.sword]]],
 ];
 const card = ([b, s, own], i, gi) => `<div><div class="cw">${cover(b, "", tband(i + gi * 3))}${gi === 0 && i === 1 ? `<span class="add">${ico("plus")}Add</span>` : ""}</div><div class="t">${gi === 0 && i > 2 ? esc(b[0]) : hl(b[0])}</div><div class="m ${own ? "own" : ""}">${own ? ico("check") + s : ["Ongoing", "Completed", "Ongoing", "Hiatus", "Ongoing", "Ongoing", "Completed"][i]}</div></div>`;
 frame({ active: "browse", back: true, body: `
   ${browseHead("Search", "Comics", "", "lantern")}
   <div class="sub">
-    <div class="filt"><span class="on">All sources</span><span>MangaDex<b>12</b></span><span>Asura Scans<b>3</b></span><span>Comick<b>7</b></span><span>Tapas<b>0</b></span></div>
+    <div class="filt"><span class="on">All sources</span><span>Harbor Comics<b>12</b></span><span>Ember Scans<b>3</b></span><span>Panelry<b>7</b></span><span>Stripline<b>0</b></span></div>
     <span class="meta">22 results</span>
   </div>
   ${G.map(([n, c, k, items], gi) => `<section class="group">
     <div class="gh"><h3 class="h3">${n}${flag(c)}</h3><span class="meta">${k} results</span><span class="r">See all</span></div>
     <div class="row7">${items.map((it, i) => card(it, i, gi)).join("")}</div>
   </section>`).join("")}
-  <div class="pending"><span class="line"><i style="width:55%"></i></span>Still searching Comick and Royal Road</div>` });
+  <div class="pending"><span class="line"><i style="width:55%"></i></span>Still searching Panelry and Inkwell Novels</div>` });
 </script>
 </body>
 </html>

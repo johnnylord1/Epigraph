@@ -2402,7 +2402,7 @@ const ico = (k, vb = 24) => `<svg viewBox="0 0 ${vb} ${vb}" fill="none" stroke="
 const img = (seed, w = 400, h = 600) => `https://picsum.photos/seed/${seed}/${w}/${h}`;
 const flag = (c) => `<img class="flag" src="https://flagcdn.com/w40/${c}.png" alt="">`;
 // An extension's tile: its initial on its hue (the same hues as the Sources list)
-const XH = { MangaDex: 290, Comick: 150, "Bato.to": 80, "Asura Scans": 200, Tapas: 40, "Manga Plus": 330, Webtoons: 120, Comikey: 250, "Flame Comics": 20, Mangakakalot: 170, "Royal Road": 20, "Scribble Hub": 300, NovelBin: 190, Webnovel: 110, "Light Novel Pub": 230 };
+const XH = { Harbor Comics: 290, Panelry: 150, "Paperlane": 80, "Ember Scans": 200, Stripline: 40, "Moonpanel": 330, Webtoons: 120, Comikey: 250, "Lantern Comics": 20, Kite Comics: 170, "Inkwell Novels": 20, "Draft House": 300, Storyshelf: 190, Serial Press: 110, "Light Novel Pub": 230 };
 const xt = (n) => `<span class="xt" style="--h:${XH[n] ?? 260}">${n[0]}</span>`;
 const esc = (s) => String(s).replace(/&/g, "&amp;");
 // title, author, image seed, tint hue
@@ -2699,12 +2699,12 @@ const STAGE = {
   Security: () => {
     const pin = sv("Require PIN on launch"), auth = sv("Require sign-in"), user = sv("Username") || "admin", img = sv("Image proxy");
     const fs = sv("Use FlareSolverr"), inst = sv("Instance") || "Local", px = sv("SOCKS proxy"), addr = sv("Address") || "127.0.0.1:1080";
-    const hops = [["drive", "This desktop", "", 0], px && ["share", "SOCKS proxy", addr, 1], fs && ["shield", "FlareSolverr", `${inst} · solves the browser check`, 1], ["globe", "MangaDex", "Protected source", 0]].filter(Boolean);
+    const hops = [["drive", "This desktop", "", 0], px && ["share", "SOCKS proxy", addr, 1], fs && ["shield", "FlareSolverr", `${inst} · solves the browser check`, 1], ["globe", "Harbor Comics", "Protected source", 0]].filter(Boolean);
     return stb("At launch", `<div class="lockp ${pin ? "" : "open"}">${appIcon(30)}<div><b>${pin ? "Enter your PIN" : "Opens straight to your library"}</b>${pin ? `<span class="lk-d"><i></i><i></i><i></i><i></i></span>` : `<span>No PIN is asked at this computer</span>`}</div></div>`)
       + stb("Local server", `<div class="srvp"><div class="sa">${ico(auth ? "lock" : "globe")}<b>127.0.0.1:4567</b></div><span><i class="dot" style="background:${auth ? "var(--mint)" : "var(--amber)"}"></i>${auth ? `Answers after a sign-in as ${esc(user)}` : "Answers any app on this computer"}</span><span><i class="dot" style="background:${img ? "var(--mint)" : "var(--ink-3)"}"></i>${img ? "Covers load through it" : "Covers load straight from sources"}</span></div>`)
       + stb("Reaching a protected source", `<div class="vroute">${hops.map(([k, t, d, on]) => `<div class="vr-n ${on ? "on" : ""}">${ico(k)}<div><b>${t}</b>${d ? `<span>${d}</span>` : ""}</div></div>`).join('<i class="vr-l"></i>')}</div>`);
   },
-  Developer: () => stb("Log", `<div class="mini cons">${[["09:12:04", "info", "sync", "replicated 14 changes from Pixel 8"], ["09:12:05", "info", "library", "update check: 3 works have new chapters"], ["09:12:09", "warn", "source", "Asura Scans timed out, retry in 30 s"], ["09:12:11", "info", "reader", "preloaded 4 pages (2.1 MB)"], ["09:12:14", "info", "server", "idle, standby in 15 min"]].map(([t, l, s, m], i) => `<div style="animation-delay:${i * 0.5}s"><span>${t}</span><b class="${l}">${l}</b><em>${s}</em>${m}</div>`).join("")}<div class="cur"></div></div>`, "Debug build. Logs live in AppData\\Roaming\\Epigraph\\logs."),
+  Developer: () => stb("Log", `<div class="mini cons">${[["09:12:04", "info", "sync", "replicated 14 changes from Pixel 8"], ["09:12:05", "info", "library", "update check: 3 works have new chapters"], ["09:12:09", "warn", "source", "Ember Scans timed out, retry in 30 s"], ["09:12:11", "info", "reader", "preloaded 4 pages (2.1 MB)"], ["09:12:14", "info", "server", "idle, standby in 15 min"]].map(([t, l, s, m], i) => `<div style="animation-delay:${i * 0.5}s"><span>${t}</span><b class="${l}">${l}</b><em>${s}</em>${m}</div>`).join("")}<div class="cur"></div></div>`, "Debug build. Logs live in AppData\\Roaming\\Epigraph\\logs."),
   Keybinds: () => stb("Keyboard", `<div class="mini kb">${KB.map((r) => `<div>${r.map((k) => { const [l, w] = k.split(":w"); return `<span data-k="${l.trim()}" style="flex:${w ? w / 10 : 1}">${l}</span>`; }).join("")}</div>`).join("")}</div>`, "Bound keys are tinted. Point at a shortcut to find it here."),
 };
 // each preview block sits level with the group it belongs to: STAGE_G names that group, in block order
@@ -3169,7 +3169,7 @@ const SYNCEVS = [["book", "The Lantern Keeper", "read to chapter 88", "from this
 const syncEvs = (evs) => evs.map(([i, n, s, w]) => `<div class="ev">${ico(i)}<b>${n}</b><span>${s}</span><span class="w">${w}</span></div>`).join("");
 // changes other devices made to works whose source this computer doesn't have: a sync result, so it lives in Sync
 // details (and the device's Details), never on the Sync settings page. Library's line says how many wait.
-const SYNCMISS = [["The Lantern Keeper", "MangaDex", 3], ["Coral Throne", "Asura Scans", 1]];
+const SYNCMISS = [["The Lantern Keeper", "Harbor Comics", 3], ["Coral Throne", "Ember Scans", 1]];
 const missCats = (cats, m) => { const k = m.reduce((a, x) => a + x[2], 0);
   return k ? cats.map((c) => c[1] === "Library and reading progress" ? [c[0], c[1], `${c[2]}<span class="mw" data-n="${k}"> · ${k} waiting for a source</span>`, c[3]] : c) : cats; };
 const syncMiss = (m) => m.length ? `<div class="miss"><div class="lb">Waiting for a source</div>${m.map(([n, src, k]) =>
@@ -3905,7 +3905,7 @@ function showPop(host, sel, open, html) {
 // Library filters live behind the filter button, so the header keeps only the tabs, sort and view.
 // A non-default filter marks the button with an accent dot; Reset appears only then.
 const FILTERS = {
-  Comics: { list: ["Source", [["All sources", 142, "layers"], ["Local", 18, "folder"], ["MangaDex", 64, 300], ["Asura", 33, 25], ["Comick", 27, 200]]],
+  Comics: { list: ["Source", [["All sources", 142, "layers"], ["Local", 18, "folder"], ["Harbor Comics", 64, 300], ["Ember Scans", 33, 25], ["Panelry", 27, 200]]],
     flags: [["dl", "Downloaded only", "Readable without a connection"], ["fresh", "Has new chapters", "Updated since you last read"]] },
   Books: { list: ["Format", [["All formats", 59, "layers"], ["EPUB", 31, 293], ["PDF", 12, 25], ["From sources", 16, "globe"]]],
     flags: [["dl", "Downloaded only", "Readable without a connection"]] },
@@ -4282,15 +4282,15 @@ function wireRefresh(open) {
 // height morph, dismiss collapse, Retry -> mint confirmation -> arriving work, Clear cascade.
 const ACT = {
   // [book, new chapters, when, source, unseen, arriving]
-  upd: [[B.kingdom, 28, "12 min", "MangaDex", 1], [B.night, 2, "1 h", "Comick", 1], [B.ash, 1, "3 h", "Comick"]],
-  issue: { n: 3, src: "Asura Scans", why: "Cloudflare check", works: "Veil of Lanterns +2", when: "1 h", fresh: 1 },
+  upd: [[B.kingdom, 28, "12 min", "Harbor Comics", 1], [B.night, 2, "1 h", "Panelry", 1], [B.ash, 1, "3 h", "Panelry"]],
+  issue: { n: 3, src: "Ember Scans", why: "Cloudflare check", works: "Veil of Lanterns +2", when: "1 h", fresh: 1 },
   // [book, what was read, day, when]
   hist: [[B.lantern, "Chapters 86–88", "Today", "40 min"], [B.night, "Chapter 41", "Today", "2 h"],
     [B.salt, "Chapter 12", "Yesterday", "22:10"], [B.heron, "Part Two, 4", "Yesterday", "08:35"],
     [B.coral, "Chapters 17–19", "Monday", "21:40"]],
   // [kind, glyph, title, detail, when, unseen]
   sys: [["success", "phone", "Synced with Pixel 8", "14 progress changes", "20 min", 1], ["download", "downloads", "Downloads finished", "5 chapters · Kingdom of Small Hours", "1 h"],
-    ["info", "puzzle", "2 extensions can update", "Asura Scans, Comick", "Yesterday"], ["success", "check", "Background sync is on", "Checks every 12 hours", "Monday"]],
+    ["info", "puzzle", "2 extensions can update", "Ember Scans, Panelry", "Yesterday"], ["success", "check", "Background sync is on", "Checks every 12 hours", "Monday"]],
 };
 const ACT_TABS = [["all", "All"], ["updates", "Updates"], ["history", "History"], ["system", "System"]];
 const ACT_TINT = { success: "mint", error: "rose", info: "accent", download: "ink-2" };
@@ -4520,21 +4520,21 @@ function themePreview() {
 const ent = (b, src, n, extra, pk) => `<div class="ent ${pk ? "pk" : ""}">${cover(b)}<div style="min-width:0"><div class="t">${esc(b[0])}</div><div class="s">${xt(src)}${src}</div><div class="n">${n} chapters${extra ? ` · ${extra}` : ""}</div></div></div>`;
 /* states: default = row menu open; idle; peek = pointer on a card; back = returned from the work's page, the search went on meanwhile */
 const ST = window.READER_OPEN || "menu";
-/* novels variant: the same dialog for web novels moving off Royal Road; the row menu stays closed */
+/* novels variant: the same dialog for web novels moving off Inkwell Novels; the row menu stays closed */
 const NV = ST === "novels";
 const R = NV ? [
-  [ent(B.heron, "Royal Road", 248, "read 242"), ent(B.heron, "Scribble Hub", 252, `<em style="color:var(--mint)">4 more</em>`, true)],
-  [ent(B.ember, "Royal Road", 131, "read 128"), ent(B.ember, "Scribble Hub", 131, "same")],
-  [ent(B.night, "Royal Road", 96, "read 12"), ent(B.night, "NovelBin", 90, `<em style="color:var(--amber)">6 fewer</em>`)],
-  [ent(B.orchard, "Royal Road", 40, "read 0"), ent(B.coyote, "Webnovel", 44, `<em style="color:var(--amber)">other title</em>`)],
-  [ent(B.ash, "Royal Road", 58, "read 19"), `<div class="ent"><span class="ph">${ico("search")}</span><div><div class="n" style="margin:0;color:var(--rose)">Not on Scribble Hub or NovelBin</div></div></div>`, "skip"],
+  [ent(B.heron, "Inkwell Novels", 248, "read 242"), ent(B.heron, "Draft House", 252, `<em style="color:var(--mint)">4 more</em>`, true)],
+  [ent(B.ember, "Inkwell Novels", 131, "read 128"), ent(B.ember, "Draft House", 131, "same")],
+  [ent(B.night, "Inkwell Novels", 96, "read 12"), ent(B.night, "Storyshelf", 90, `<em style="color:var(--amber)">6 fewer</em>`)],
+  [ent(B.orchard, "Inkwell Novels", 40, "read 0"), ent(B.coyote, "Serial Press", 44, `<em style="color:var(--amber)">other title</em>`)],
+  [ent(B.ash, "Inkwell Novels", 58, "read 19"), `<div class="ent"><span class="ph">${ico("search")}</span><div><div class="n" style="margin:0;color:var(--rose)">Not on Draft House or Storyshelf</div></div></div>`, "skip"],
 ] : [
-  [ent(B.lantern, "MangaDex", 140, "read 88"), ent(B.lantern, "Comick", 146, `<em style="color:var(--mint)">6 more</em>`, ST === "peek")],
-  [ent(B.kingdom, "MangaDex", 188, "read 160"), ent(B.kingdom, "Comick", 181, `<em style="color:var(--amber)">7 fewer</em>`), ST === "menu" ? "hov" : ""],
-  [ent(B.night, "MangaDex", 133, "read 120"), ent(B.night, "Comick", 133, "same")],
-  [ent(B.veil, "MangaDex", 40, "read 5"), ent(B.ash, "Bato.to", 73, `<em style="color:var(--amber)">other title</em>`)],
-  [ent(B.coral, "MangaDex", 80, "read 78"), `<div class="ent"><span class="ph">${ico("search")}</span><div><div class="n" style="margin:0;color:var(--rose)">Not on Comick or Bato.to</div></div></div>`, "skip"],
-  [ent(B.lamp, "MangaDex", 64, "read 61"), ST === "back" ? ent(B.lamp, "Bato.to", 66, `<em style="color:var(--mint)">2 more</em>`) : `<div class="ent"><span class="ph wait"></span><div class="n" style="margin:0">Searching Bato.to…</div></div>`],
+  [ent(B.lantern, "Harbor Comics", 140, "read 88"), ent(B.lantern, "Panelry", 146, `<em style="color:var(--mint)">6 more</em>`, ST === "peek")],
+  [ent(B.kingdom, "Harbor Comics", 188, "read 160"), ent(B.kingdom, "Panelry", 181, `<em style="color:var(--amber)">7 fewer</em>`), ST === "menu" ? "hov" : ""],
+  [ent(B.night, "Harbor Comics", 133, "read 120"), ent(B.night, "Panelry", 133, "same")],
+  [ent(B.veil, "Harbor Comics", 40, "read 5"), ent(B.ash, "Paperlane", 73, `<em style="color:var(--amber)">other title</em>`)],
+  [ent(B.coral, "Harbor Comics", 80, "read 78"), `<div class="ent"><span class="ph">${ico("search")}</span><div><div class="n" style="margin:0;color:var(--rose)">Not on Panelry or Paperlane</div></div></div>`, "skip"],
+  [ent(B.lamp, "Harbor Comics", 64, "read 61"), ST === "back" ? ent(B.lamp, "Paperlane", 66, `<em style="color:var(--mint)">2 more</em>`) : `<div class="ent"><span class="ph wait"></span><div class="n" style="margin:0">Searching Paperlane…</div></div>`],
 ];
 const mi = (i, t, cls = "", k = "") => `<div class="mi ${cls}">${ico(i)}${t}${k ? `<span class="k">${k}</span>` : ""}</div>`;
 // the app's row actions (MassMigrateModal), plus Open details; grouped: look, act, drop
@@ -4543,7 +4543,7 @@ const row = ([a, b, cls = ""]) => `<div class="mr ${cls}">${a}<span class="go">$
 frame({ active: "library", body: `<h1 class="h1">Library</h1><div class="lg">${Object.values(B).slice(0, 12).map((b) => cover(b)).join("")}</div>`,
   over: `<div class="scrim"></div>
   <div class="layer dlg mm mid">
-    <h2>${NV ? "Migrate 7 novels from Royal Road" : "Migrate 24 works from MangaDex"}</h2>
+    <h2>${NV ? "Migrate 7 novels from Inkwell Novels" : "Migrate 24 works from Harbor Comics"}</h2>
     <div class="top">${NV ? `<span class="on">All<b>7</b></span><span>Matched<b>4</b></span><span>Review<b>2</b></span><span>Not found<b>1</b></span>
       <span class="prog"><span class="line"><i style="width:100%"></i></span>7 of 7</span>` : `<span class="on">All<b>24</b></span><span>Matched<b>${ST === "back" ? 17 : 16}</b></span><span>Review<b>3</b></span><span>Not found<b>2</b></span>
       <span class="prog"><span class="line"><i style="width:${ST === "back" ? 92 : 88}%"></i></span>${ST === "back" ? 22 : 21} of 24</span>`}</div>

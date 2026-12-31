@@ -142,7 +142,7 @@ function router(C) {
     // Library
     [/^library/, ".kind > span", (el) => (/^Books/.test(txt(el)) ? "library-books" : "library")],
     [/^library/, ".grid .tile .quick", () => (books ? "reader-text" : "reader")],
-    [/^library/, ".grid .tile, .grid .row", (el) => (books ? (/Royal Road|Scribble Hub/.test(txt(el)) ? "novel" : "book") : "series")],
+    [/^library/, ".grid .tile, .grid .row", (el) => (books ? (/Inkwell Novels|Draft House/.test(txt(el)) ? "novel" : "book") : "series")],
     [/^library/, ".hero .rib .go", () => (books ? "reader-text" : "reader")],
     [/^library/, ".hero .rib .det, .hero .cover", () => (books ? "book" : "series")],
     [/^library-books$/, ".tools .btn.ghost", "dialogs-more"],
@@ -232,7 +232,7 @@ function router(C) {
     ["2", "4", "6", "8"], ["1", "2", "3", "5"], ["Never", "On Wi-Fi", "Always"], ["Never", "After reading", "After 7 days", "After 30 days"],
     ["Every 6 hours", "Daily", "Weekly", "Off"], ["30 s", "60 s", "2 min"], ["Stable", "Nightly"], ["Newsreader", "Literata", "Source Serif"],
     ["Original", "Data saver"], ["Safe", "Safe, suggestive", "Everything"], ["Plan to read", "Reading", "Completed", "On hold", "Dropped"],
-    ["0.8×", "1×", "1.2×", "1.5×", "2×"], ["All scanlators", "Asura Scans", "Flame Comics"], ["Comics", "Books"]];
+    ["0.8×", "1×", "1.2×", "1.5×", "2×"], ["All scanlators", "Ember Scans", "Lantern Comics"], ["Comics", "Books"]];
   const GROUP = ".set, .seg, .tabs, .filt, .kind, .acts, .sub, .foot, .tools, .layer, .dl, .opt, .c, .r";
   const label = (el) => { const n = [...el.childNodes].find((c) => c.nodeType === 3 && c.textContent.trim()); return n || null; };
   const fade = (el) => { el.style.transition = "opacity .2s, scale .2s"; el.style.opacity = 0; el.style.scale = 0.97; el.style.pointerEvents = "none"; };
@@ -266,7 +266,7 @@ function router(C) {
     if (ib && ib.closest(".fr-row.repo")) { toast("Refresh · Copy link · Remove"); return true; }
     // Sources: Repositories and Install APK
     const sl = t.closest(".sub .link");
-    if (sl && C.id === "sources") { toast(/APK/.test(sl.textContent) ? "Opens a file picker for an .apk" : "Repositories: Keiyoushi, Suwayomi · Add a repository link"); return true; }
+    if (sl && C.id === "sources") { toast(/APK/.test(sl.textContent) ? "Opens a file picker for an .apk" : "Repositories: Community, Suwayomi · Add a repository link"); return true; }
     // list rows in settings: Rename edits in place, Remove and × drop the row
     const li = t.closest(".li"), lk = t.closest(".li .acts .link");
     if (lk && label(lk) && /^Rename$/.test(label(lk).textContent.trim())) {

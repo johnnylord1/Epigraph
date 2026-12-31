@@ -154,11 +154,11 @@ Cada janela tem o próprio fullscreen (Esc sai dele) e salva o progresso normalm
 
 ### Ver os comentários do capítulo
 
-1. Num capítulo de quadrinho ou de novel lido de uma fonte, clique no ícone de **Comentários** na barra inferior do leitor, logo depois da contagem de páginas. Em capítulos do MangaDex, WEBTOON, Asura e Weeb Central, o número ao lado do ícone mostra quantos comentários o capítulo tem ("9+" quando só a primeira página foi contada).
+1. Num capítulo de quadrinho ou de novel lido de uma fonte, clique no ícone de **Comentários** na barra inferior do leitor, logo depois da contagem de páginas. Quando o site informa, o número ao lado do ícone mostra quantos comentários o capítulo tem ("9+" quando só a primeira página foi contada).
 2. O painel abre à direita com a página pública do capítulo no site da fonte. Quando o leitor encontra a seção de comentários, ele rola até ela; alguns sites pedem que você revele a discussão na própria página.
 3. Use os três ícones no topo do painel para colocá-lo à direita, à esquerda ou embaixo, e arraste a borda interna para mudar o tamanho. A posição e o tamanho ficam salvos.
 
-A página, as barras e os outros painéis do leitor abrem espaço para os comentários, e você continua lendo com o painel aberto; ao mudar de capítulo, ele acompanha. **Esc** fecha primeiro um painel do leitor que esteja aberto e depois os comentários, e você volta ao mesmo ponto da leitura. O botão também funciona na janela separada. No MangaDex, o painel abre o tópico do capítulo no fórum, onde ficam os comentários. EPUB, PDF e capítulos sem página pública não têm comentários. O painel só abre páginas `https` públicas.
+A página, as barras e os outros painéis do leitor abrem espaço para os comentários, e você continua lendo com o painel aberto; ao mudar de capítulo, ele acompanha. **Esc** fecha primeiro um painel do leitor que esteja aberto e depois os comentários, e você volta ao mesmo ponto da leitura. O botão também funciona na janela separada. Quando o site usa um fórum, o painel abre nele o tópico do capítulo, onde ficam os comentários. EPUB, PDF e capítulos sem página pública não têm comentários. O painel só abre páginas `https` públicas.
 
 Para comentar, entre na conta pelo próprio painel (por exemplo, no Disqus com a conta do Google). A janela de login abre por cima do leitor e fecha sozinha ao terminar. O login fica salvo: você continua conectado ao reabrir o painel e ao reiniciar o Epigraph. Esses dados ficam numa pasta só dos comentários e não se misturam com a biblioteca, os downloads ou os backups. Janelas de anúncio e outras janelas que a página tenta abrir continuam bloqueadas. No macOS, o botão abre a página no navegador padrão.
 

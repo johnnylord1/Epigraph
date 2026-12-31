@@ -2437,7 +2437,7 @@ const ico = (k, vb = 24) => `<svg viewBox="0 0 ${vb} ${vb}" fill="none" stroke="
 const img = (seed, w = 400, h = 600) => `https://picsum.photos/seed/${seed}/${w}/${h}`;
 const flag = (c) => `<img class="flag" src="https://flagcdn.com/w40/${c}.png" alt="">`;
 // An extension's tile: its initial on its hue (the same hues as the Sources list)
-const XH = { MangaDex: 290, Comick: 150, "Bato.to": 80, "Asura Scans": 200, Tapas: 40, "Manga Plus": 330, Webtoons: 120, Comikey: 250, "Flame Comics": 20, Mangakakalot: 170, "Royal Road": 20, "Scribble Hub": 300, NovelBin: 190, Webnovel: 110, "Light Novel Pub": 230 };
+const XH = { Harbor Comics: 290, Panelry: 150, "Paperlane": 80, "Ember Scans": 200, Stripline: 40, "Moonpanel": 330, Webtoons: 120, Comikey: 250, "Lantern Comics": 20, Kite Comics: 170, "Inkwell Novels": 20, "Draft House": 300, Storyshelf: 190, Serial Press: 110, "Light Novel Pub": 230 };
 const xt = (n) => `<span class="xt" style="--h:${XH[n] ?? 260}">${n[0]}</span>`;
 const esc = (s) => String(s).replace(/&/g, "&amp;");
 // title, author, image seed, tint hue
@@ -2734,12 +2734,12 @@ const STAGE = {
   Security: () => {
     const pin = sv("Require PIN on launch"), auth = sv("Require sign-in"), user = sv("Username") || "admin", img = sv("Image proxy");
     const fs = sv("Use FlareSolverr"), inst = sv("Instance") || "Local", px = sv("SOCKS proxy"), addr = sv("Address") || "127.0.0.1:1080";
-    const hops = [["drive", "This desktop", "", 0], px && ["share", "SOCKS proxy", addr, 1], fs && ["shield", "FlareSolverr", `${inst} · solves the browser check`, 1], ["globe", "MangaDex", "Protected source", 0]].filter(Boolean);
+    const hops = [["drive", "This desktop", "", 0], px && ["share", "SOCKS proxy", addr, 1], fs && ["shield", "FlareSolverr", `${inst} · solves the browser check`, 1], ["globe", "Harbor Comics", "Protected source", 0]].filter(Boolean);
     return stb("At launch", `<div class="lockp ${pin ? "" : "open"}">${appIcon(30)}<div><b>${pin ? "Enter your PIN" : "Opens straight to your library"}</b>${pin ? `<span class="lk-d"><i></i><i></i><i></i><i></i></span>` : `<span>No PIN is asked at this computer</span>`}</div></div>`)
       + stb("Local server", `<div class="srvp"><div class="sa">${ico(auth ? "lock" : "globe")}<b>127.0.0.1:4567</b></div><span><i class="dot" style="background:${auth ? "var(--mint)" : "var(--amber)"}"></i>${auth ? `Answers after a sign-in as ${esc(user)}` : "Answers any app on this computer"}</span><span><i class="dot" style="background:${img ? "var(--mint)" : "var(--ink-3)"}"></i>${img ? "Covers load through it" : "Covers load straight from sources"}</span></div>`)
       + stb("Reaching a protected source", `<div class="vroute">${hops.map(([k, t, d, on]) => `<div class="vr-n ${on ? "on" : ""}">${ico(k)}<div><b>${t}</b>${d ? `<span>${d}</span>` : ""}</div></div>`).join('<i class="vr-l"></i>')}</div>`);
   },
-  Developer: () => stb("Log", `<div class="mini cons">${[["09:12:04", "info", "sync", "replicated 14 changes from Pixel 8"], ["09:12:05", "info", "library", "update check: 3 works have new chapters"], ["09:12:09", "warn", "source", "Asura Scans timed out, retry in 30 s"], ["09:12:11", "info", "reader", "preloaded 4 pages (2.1 MB)"], ["09:12:14", "info", "server", "idle, standby in 15 min"]].map(([t, l, s, m], i) => `<div style="animation-delay:${i * 0.5}s"><span>${t}</span><b class="${l}">${l}</b><em>${s}</em>${m}</div>`).join("")}<div class="cur"></div></div>`, "Debug build. Logs live in AppData\\Roaming\\Epigraph\\logs."),
+  Developer: () => stb("Log", `<div class="mini cons">${[["09:12:04", "info", "sync", "replicated 14 changes from Pixel 8"], ["09:12:05", "info", "library", "update check: 3 works have new chapters"], ["09:12:09", "warn", "source", "Ember Scans timed out, retry in 30 s"], ["09:12:11", "info", "reader", "preloaded 4 pages (2.1 MB)"], ["09:12:14", "info", "server", "idle, standby in 15 min"]].map(([t, l, s, m], i) => `<div style="animation-delay:${i * 0.5}s"><span>${t}</span><b class="${l}">${l}</b><em>${s}</em>${m}</div>`).join("")}<div class="cur"></div></div>`, "Debug build. Logs live in AppData\\Roaming\\Epigraph\\logs."),
   Keybinds: () => stb("Keyboard", `<div class="mini kb">${KB.map((r) => `<div>${r.map((k) => { const [l, w] = k.split(":w"); return `<span data-k="${l.trim()}" style="flex:${w ? w / 10 : 1}">${l}</span>`; }).join("")}</div>`).join("")}</div>`, "Bound keys are tinted. Point at a shortcut to find it here."),
 };
 // each preview block sits level with the group it belongs to: STAGE_G names that group, in block order
@@ -3204,7 +3204,7 @@ const SYNCEVS = [["book", "The Lantern Keeper", "read to chapter 88", "from this
 const syncEvs = (evs) => evs.map(([i, n, s, w]) => `<div class="ev">${ico(i)}<b>${n}</b><span>${s}</span><span class="w">${w}</span></div>`).join("");
 // changes other devices made to works whose source this computer doesn't have: a sync result, so it lives in Sync
 // details (and the device's Details), never on the Sync settings page. Library's line says how many wait.
-const SYNCMISS = [["The Lantern Keeper", "MangaDex", 3], ["Coral Throne", "Asura Scans", 1]];
+const SYNCMISS = [["The Lantern Keeper", "Harbor Comics", 3], ["Coral Throne", "Ember Scans", 1]];
 const missCats = (cats, m) => { const k = m.reduce((a, x) => a + x[2], 0);
   return k ? cats.map((c) => c[1] === "Library and reading progress" ? [c[0], c[1], `${c[2]}<span class="mw" data-n="${k}"> · ${k} waiting for a source</span>`, c[3]] : c) : cats; };
 const syncMiss = (m) => m.length ? `<div class="miss"><div class="lb">Waiting for a source</div>${m.map(([n, src, k]) =>
@@ -3940,7 +3940,7 @@ function showPop(host, sel, open, html) {
 // Library filters live behind the filter button, so the header keeps only the tabs, sort and view.
 // A non-default filter marks the button with an accent dot; Reset appears only then.
 const FILTERS = {
-  Comics: { list: ["Source", [["All sources", 142, "layers"], ["Local", 18, "folder"], ["MangaDex", 64, 300], ["Asura", 33, 25], ["Comick", 27, 200]]],
+  Comics: { list: ["Source", [["All sources", 142, "layers"], ["Local", 18, "folder"], ["Harbor Comics", 64, 300], ["Ember Scans", 33, 25], ["Panelry", 27, 200]]],
     flags: [["dl", "Downloaded only", "Readable without a connection"], ["fresh", "Has new chapters", "Updated since you last read"]] },
   Books: { list: ["Format", [["All formats", 59, "layers"], ["EPUB", 31, 293], ["PDF", 12, 25], ["From sources", 16, "globe"]]],
     flags: [["dl", "Downloaded only", "Readable without a connection"]] },
@@ -4317,15 +4317,15 @@ function wireRefresh(open) {
 // height morph, dismiss collapse, Retry -> mint confirmation -> arriving work, Clear cascade.
 const ACT = {
   // [book, new chapters, when, source, unseen, arriving]
-  upd: [[B.kingdom, 28, "12 min", "MangaDex", 1], [B.night, 2, "1 h", "Comick", 1], [B.ash, 1, "3 h", "Comick"]],
-  issue: { n: 3, src: "Asura Scans", why: "Cloudflare check", works: "Veil of Lanterns +2", when: "1 h", fresh: 1 },
+  upd: [[B.kingdom, 28, "12 min", "Harbor Comics", 1], [B.night, 2, "1 h", "Panelry", 1], [B.ash, 1, "3 h", "Panelry"]],
+  issue: { n: 3, src: "Ember Scans", why: "Cloudflare check", works: "Veil of Lanterns +2", when: "1 h", fresh: 1 },
   // [book, what was read, day, when]
   hist: [[B.lantern, "Chapters 86–88", "Today", "40 min"], [B.night, "Chapter 41", "Today", "2 h"],
     [B.salt, "Chapter 12", "Yesterday", "22:10"], [B.heron, "Part Two, 4", "Yesterday", "08:35"],
     [B.coral, "Chapters 17–19", "Monday", "21:40"]],
   // [kind, glyph, title, detail, when, unseen]
   sys: [["success", "phone", "Synced with Pixel 8", "14 progress changes", "20 min", 1], ["download", "downloads", "Downloads finished", "5 chapters · Kingdom of Small Hours", "1 h"],
-    ["info", "puzzle", "2 extensions can update", "Asura Scans, Comick", "Yesterday"], ["success", "check", "Background sync is on", "Checks every 12 hours", "Monday"]],
+    ["info", "puzzle", "2 extensions can update", "Ember Scans, Panelry", "Yesterday"], ["success", "check", "Background sync is on", "Checks every 12 hours", "Monday"]],
 };
 const ACT_TABS = [["all", "All"], ["updates", "Updates"], ["history", "History"], ["system", "System"]];
 const ACT_TINT = { success: "mint", error: "rose", info: "accent", download: "ink-2" };

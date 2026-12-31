@@ -255,7 +255,7 @@ deduplication, pagination, routing, and detail actions are unchanged.
 | --- | --- | --- |
 | Cards were visually compressed | 88-104 px cards, small cover radius, and source/status forced into one split row | 116-128 px fixed-width cards, 2:3 covers, Library cover tokens, two-line title, and stacked source/status metadata |
 | Keyboard selection was ambiguous | Active state emphasized only the lower edge | Focus and active state now outline the complete card without changing geometry |
-| Source headers repeated language | Labels such as `Comick (EN) EN` | A separate language marker is omitted only when the official label already ends with the same parenthetical marker |
+| Source headers repeated language | Labels such as `Source B (EN) EN` | A separate language marker is omitted only when the official label already ends with the same parenthetical marker |
 | Loading shifted the result rail | Cover-only placeholders did not reserve final copy geometry | Five complete card skeletons reserve cover, title, source, and status space |
 | Empty/error groups consumed excess vertical space | Large body states appeared below each source | Empty, loading, count, and error status are summarized in the source row; errors retain one compact diagnostic line |
 | Local scrolling was visually heavy | Result rails competed with card content | Six-pixel tokenized scrollbars remain local to modal results and horizontal rails |

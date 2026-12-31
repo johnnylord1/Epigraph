@@ -1729,7 +1729,7 @@ Categorias cobertas:
 ### Screenshots reais
 - Validacao concluida no app desktop real em Nocturne, com WebView2/CDP estavel em `127.0.0.1:9223` e a pagina principal `Epigraph [MAIN :4567]` expondo `window.__epigraphAudit`.
 - `docs/screenshots/marco19-reader-core/after-manga-reader.png`: Reader de manga no estado real de erro `HTTP 404`, com surface de erro, acoes e HUD.
-- `docs/screenshots/marco19-reader-core/after-manga-reader-rendered-mangadex.png`: Reader de manga com paginas reais renderizadas a partir de uma obra MangaDex; 28 imagens detectadas e 12 carregadas no viewport/lazy load no momento da captura, sem erro.
+- `docs/screenshots/marco19-reader-core/after-manga-reader-rendered.png`: Reader de manga com paginas reais renderizadas a partir de uma obra Source A; 28 imagens detectadas e 12 carregadas no viewport/lazy load no momento da captura, sem erro.
 - `docs/screenshots/marco19-reader-core/after-manga-download-modal.png`: modal local de download, settings popover e HUD sobre o mesmo estado real.
 - `docs/screenshots/marco19-reader-core/after-book-reader.png`: BookReader EPUB com conteudo real e HUD recolhido.
 - `docs/screenshots/marco19-reader-core/after-book-reader-hud-focus.png`: BookReader EPUB com HUD e popover de configuracoes visiveis.
@@ -1741,7 +1741,7 @@ Categorias cobertas:
 
 ### Limitacoes de estado
 - O primeiro capitulo selecionado pelo helper retornou `HTTP 404` tanto no carregamento normal quanto em `Try web view`; uma segunda passagem confirmou que essa indisponibilidade era especifica da obra/fonte, nao do Reader Core.
-- Matriz real adicional: MangaDex (`Doumo, Suki na hito ni Horegusuri wo Iraisareta Majo desu`) renderizou 28 paginas sem erro; Comick (`Aru Hi, Totsuzen Gal no Iinazuke ga Dekita`) informou que a fonte nao fornece mais as paginas; Manganato (`God At Random`) informou `Cloudflare bypass currently disabled`; Comix (`Shihai Shoujo Kubaru-chan`) retornou `HTTP 404`.
+- Matriz real adicional: Source A (`Doumo, Suki na hito ni Horegusuri wo Iraisareta Majo desu`) renderizou 28 paginas sem erro; Source B (`Aru Hi, Totsuzen Gal no Iinazuke ga Dekita`) informou que a fonte nao fornece mais as paginas; Source H (`God At Random`) informou `Cloudflare bypass currently disabled`; Source F (`Shihai Shoujo Kubaru-chan`) retornou `HTTP 404`.
 - O BookReader PDF foi validado com `Toaru Majutsu no Index - Old Testament Completo.` nos dois modos: reflow com texto real e uma ilustracao canvas `1116 x 1600`, e canvas nativo `1232 x 1741`; ambos sem estado de erro.
 - NovelReader nao possui helper direto `openFirstNovelReader`; ele foi aberto naturalmente pelo helper `openFirstNovel` seguido do botao unico `CONTINUE CH.1` em NovelDetail.
 - Hover/active foi validado nos controles do HUD e no settings popover. O primeiro `Tab` do BookReader transferiu foco para o iframe EPUB, comportamento esperado do documento embarcado; os estilos de foco do HUD permanecem cobertos pelo Marco 5.
@@ -1759,7 +1759,7 @@ Categorias cobertas:
 - `ReaderCoreThemeTokens.test.ts` valida contrato 115/115, paridade `tokens.css`/Nocturne, aliases resolviveis, ausencia de valores visuais diretos nos blocos `<style>` e excecoes funcionais de paleta prose.
 
 ### Riscos antes do proximo marco
-- A renderizacao real do manga reader foi confirmada com MangaDex; falhas observadas nas demais obras foram respostas especificas das fontes (`Cloudflare bypass currently disabled`, paginas nao fornecidas e `404`).
+- A renderizacao real do manga reader foi confirmada com Source A; falhas observadas nas demais obras foram respostas especificas das fontes (`Cloudflare bypass currently disabled`, paginas nao fornecidas e `404`).
 - As mudancas antigas de Discord/Rich Presence/Tauri/i18n/Settings/migracoes continuam presentes fora do escopo e exigem staging seletivo se este marco for commitado.
 - A reducao futura da camada `--n-*` continua pendente e deve ocorrer somente apos a validacao visual do Reader Core.
 
@@ -2297,9 +2297,9 @@ Categorias cobertas:
 #### Validacao visual real
 
 - Before: `docs/screenshots/marco28-preflight/before-book-reader.png`, `before-novel-reader.png` e `before-manga-reader.png`.
-- After em `docs/screenshots/marco28d1-reader/`: BookReader EPUB, BookReader PDF reflow com settings, PDF canvas, NovelReader com HUD, manga MangaDex com 54 imagens reais carregadas e popover de brilho.
+- After em `docs/screenshots/marco28d1-reader/`: BookReader EPUB, BookReader PDF reflow com settings, PDF canvas, NovelReader com HUD, manga Source A com 54 imagens reais carregadas e popover de brilho.
 - EPUB e NovelReader mantiveram geometria, painel prose, tipografia, HUD, superficies, bordas, sombras e hierarquia visual aparentes. PDF foi validado tanto em reflow quanto no canvas nativo; o modo reflow foi restaurado ao final.
-- O manga reader foi aberto com a obra MangaDex real `My Stepmother's Love isn't Going How I Thought!`; 54 imagens estavam carregadas e nenhuma fixture/dado artificial foi criado.
+- O manga reader foi aberto com a obra Source A real `My Stepmother's Love isn't Going How I Thought!`; 54 imagens estavam carregadas e nenhuma fixture/dado artificial foi criado.
 - A primeira tentativa apos o relaunch coincidiu com o bootstrap do perfil e gerou um frame preto/loading. Esses diagnosticos foram removidos; somente capturas finais estaveis foram mantidas.
 
 #### Gates
@@ -2322,7 +2322,7 @@ Categorias cobertas:
 #### Validacao visual real
 
 - Baselines: Mass Migration em `docs/screenshots/marco8-mass-migration/`, migration modal em `docs/screenshots/marco12-migration-modals/` e Updater em `docs/screenshots/marco9-updater/`.
-- After em `docs/screenshots/marco28d2-specialized/`: Mass Migration com MangaDex e 29 titulos reais, MigrateModal de `The Greatest Estate Developer` com fontes instaladas reais e Updater/About com Suwayomi `v2.1.1867 - managed-bundled` no estado `Up to date`.
+- After em `docs/screenshots/marco28d2-specialized/`: Mass Migration com Source A e 29 titulos reais, MigrateModal de `The Greatest Estate Developer` com fontes instaladas reais e Updater/About com Suwayomi `v2.1.1867 - managed-bundled` no estado `Up to date`.
 - Mass Migration e MigrateModal preservaram modal/backdrop, blur, surfaces, dividers, steps, source rows, borders, focus, buttons e hierarquia. Nenhuma busca de matches ou migracao foi executada.
 - O painel de releases do Updater retornou `GitHub API returned 404 Not Found` no runtime real; trata-se de estado externo de dados. A geometria, status card, pill `Up to date`, surfaces, borders e hierarquia permaneceram equivalentes.
 - `NovelMigrateModal` continua bloqueado pelo cohort de seguranca no runtime real e nao foi forcado. `NovelRepositoriesPanel` permanece Legacy preparado, sem host ativo em Settings. Ambos foram validados por contrato/render jsdom, sem fixtures persistidas.

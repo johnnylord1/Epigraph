@@ -126,12 +126,12 @@ Two reader outcomes were distinguished correctly:
 
 - a source which reports that chapter pages are no longer provided returned
   the same error through direct Suwayomi GraphQL and through Core;
-- an Asura Scans title returned seven pages and opened a real reader page
+- an Source C title returned seven pages and opened a real reader page
   through the authenticated resource route.
 
 Catalog summaries now remain `initialized = false` until the first full detail
 hydration. The runtime smoke confirmed author, artist, status, description,
-genres and 25 chapters after opening the Asura title.
+genres and 25 chapters after opening the Source C title.
 
 The installed Core release binary was updated and matched the compiled
 SHA-256. Windows retained an orphan TCP listener for the terminated process on

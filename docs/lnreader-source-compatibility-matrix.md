@@ -29,9 +29,9 @@ Rules:
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `archiveofourown` | observed | observed | proven | product-real | product-real | observed | acceptable | `migration-safe` | Current strongest English source in the product slice. Proven in `Browse > Sources > Novel Sources`, details, library add, reader open, and restart persistence, and now part of the minimum migration-safe cohort. |
 | `inkitt` | observed | observed | supplemental | not yet proven | not yet proven | observed | mojibake observed | `working-with-known-limitations` | Live `searchNovels` returned structured results, but saved evidence still contains mojibake in one title. |
-| `royalroad` | observed | observed | proven | proven | proven | observed | acceptable | `migration-safe` | Ad-hoc live probe now proves `search + details + chapter` against the official source boundary, completing the second English slot in the current migration-safe cohort. |
-| `scribblehub` | pending | pending | pending | pending | pending | pending | pending | `pending` | Priority English cohort target. Live probes still need a real search seed that returns structured results. |
-| `webnovel` | pending | pending | pending | pending | pending | pending | pending | `pending` | Priority English cohort target. Live probes still need a real search seed that returns structured results. |
+| `novel-source-a` | observed | observed | proven | proven | proven | observed | acceptable | `migration-safe` | Ad-hoc live probe now proves `search + details + chapter` against the official source boundary, completing the second English slot in the current migration-safe cohort. |
+| `novel-source-b` | pending | pending | pending | pending | pending | pending | pending | `pending` | Priority English cohort target. Live probes still need a real search seed that returns structured results. |
+| `novel-source-c` | pending | pending | pending | pending | pending | pending | pending | `pending` | Priority English cohort target. Live probes still need a real search seed that returns structured results. |
 
 ## Portuguese Priority
 
@@ -53,8 +53,8 @@ Rules:
 
 ## Future Live Revalidation Order
 
-1. `scribblehub`
-2. `webnovel`
+1. `novel-source-b`
+2. `novel-source-c`
 3. `tsundoku`
 4. `betternovels`
 

@@ -94,8 +94,8 @@ approximately 467 MiB initially and 464 MiB after restart. These values are
 observations, not resource limits.
 
 The report stores package and store URL hashes rather than names or private
-configuration. Comix, Akuma and Webtoons were installed content canaries in the
-profile; Tachidesk was treated as a helper. Mangakakalot, MangaClash and Asura
+configuration. Source F, Source L and Source D were installed content canaries in the
+profile; Tachidesk was treated as a helper. Source G, Source J and Source C
 had artifacts on disk but were not marked installed by the profile, so this run
 does not classify their websites as healthy or unhealthy.
 
@@ -115,8 +115,8 @@ zero website requests.
 | --- | --- |
 | Baseline runtime | `v2.1.1867`, checksum verified |
 | Candidate runtime | `v2.3.2243`, checksum verified |
-| Structural canary | Akuma `1.4.7` / version code `7` |
-| Canary APK identity | Keiyoushi commit `c29058d23ef0e515a91acb70f92987ada1838846`, SHA-256 `a449e87e4636451d5f80a600366e07f621cdb8e231835d11abca136862015081` |
+| Structural canary | Source L `1.4.7` / version code `7` |
+| Canary APK identity | community repository commit `c29058d23ef0e515a91acb70f92987ada1838846`, SHA-256 `a449e87e4636451d5f80a600366e07f621cdb8e231835d11abca136862015081` |
 | Installation path | Official V21 `installExternalExtension`, followed by a stopped-profile V23 migration |
 | Registered canary sources | 27 |
 | Deterministic content provider | Suwayomi Local Source |
@@ -132,8 +132,8 @@ The V23 candidate loads it only through the supported profile-migration path.
 
 Direct upload of the migrated JAR through V23 `installExternalExtension` raised
 an upstream `NullPointerException` while parsing the Android manifest. That JAR
-path remains unsupported. A follow-up SR11 proof pinned the original Akuma
-`1.4.10` APK from Keiyoushi commit
+path remains unsupported. A follow-up SR11 proof pinned the original Source L
+`1.4.10` APK from community repository commit
 `4aee126a1b34faa4224ba1646585712d9bee043a`, verified SHA-256
 `3ae4751efb075495235f67233b14c0207d921cf00d214736a5d23a6e23450aaa`,
 and submitted those exact bytes through the official V23

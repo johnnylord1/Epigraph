@@ -56,7 +56,7 @@ const GEN = [["Action", 1630], ["Romance", 1410], ["Fantasy", 1240], ["Comedy", 
   ["Supernatural", 390], ["Horror", 310], ["Sci-fi", 280], ["Historical", 240], ["Sports", 190], ["Psychological", 170], ["Thriller", 160], ["Music", 64], ["Mecha", 58], ["Cooking", 41]];
 const GN = Object.fromEntries(GEN);
 const ITEMS = [B.veil, B.heron, B.map, B.lantern, B.moth, B.engine, B.coyote, B.lamp, B.ember, B.night, B.coral, B.starling, B.salt, B.orchard, B.sword, B.tide, B.kingdom, B.ash, B.veil, B.map, B.heron, B.moth, B.engine, B.coyote];
-const SRC = ["MangaDex", "Comick", "Asura Scans", "MangaDex", "Bato.to", "Tapas"];
+const SRC = ["Harbor Comics", "Panelry", "Ember Scans", "Harbor Comics", "Paperlane", "Stripline"];
 const fs = (label, value, cls = "", extra = "", keep = "") => `<span class="fs ${cls}"><span class="${keep}">${label}</span>${value}${ico("caret")}${extra}</span>`;
 const st = { g: { Mystery: 1, Fantasy: 1, Horror: -1 }, match: "Any", q: "", open: true };
 const picked = (v) => Object.keys(st.g).filter((k) => st.g[k] === v);

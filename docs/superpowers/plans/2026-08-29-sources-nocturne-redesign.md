@@ -42,7 +42,7 @@ Expected: FAIL because the workspace data contracts and dedicated update view do
 
 - [ ] **Step 3: Add a failing selected-extension action test**
 
-Open MangaDex, assert the inline settings pane is present, trigger its Remove action, and expect the existing uninstall runtime call.
+Open Source A, assert the inline settings pane is present, trigger its Remove action, and expect the existing uninstall runtime call.
 
 - [ ] **Step 4: Run the focused test and verify RED**
 

@@ -414,9 +414,9 @@ encontrada. O catálogo ficou com zero projeções pendentes e suas revisões vo
 a ser anunciadas; o status geral permanece `ready=false`, mantendo as falhas
 visíveis.
 
-A checagem de uma obra por fonte retornou: Comix com `CEF is disabled`,
-Mangakakalot com HTTP 400, Asura Scans com HTTP 404, MangaClash com falha de DNS
-e duas fontes MangaDex com `No chapters found`. Todas as extensões consultadas
+A checagem de uma obra por fonte retornou: Source F com `CEF is disabled`,
+Source G com HTTP 400, Source C com HTTP 404, Source J com falha de DNS
+e duas fontes Source A com `No chapters found`. Todas as extensões consultadas
 estavam instaladas. A política existente desativa KCEF no daemon por risco de
 terminar a JVM no Windows sem interface; essa configuração não foi alterada.
 Os comandos não foram descartados nem houve migração de fonte por suposição.
@@ -441,20 +441,20 @@ versões novas. As seis permaneceram instaladas após reiniciar o Suwayomi.
 
 | Extensão | Versão anterior | Versão verificada |
 | --- | --- | --- |
-| Comikey | 1.6.14 | 1.6.15 |
+| Source K | 1.6.14 | 1.6.15 |
 | Kagane | 1.6.41 | 1.6.42 |
-| MangaDex | 1.6.1 | 1.6.4 |
-| Asura Scans | 1.6.71 | 1.6.72 |
-| Comix | 1.6.61 | 1.6.63 |
-| Weeb Central | 1.6.26 | 1.6.27 |
+| Source A | 1.6.1 | 1.6.4 |
+| Source C | 1.6.71 | 1.6.72 |
+| Source F | 1.6.61 | 1.6.63 |
+| Source E | 1.6.26 | 1.6.27 |
 
-As chamadas diretas de atualização de Comikey e MangaDex encontraram JARs
+As chamadas diretas de atualização de Source K e Source A encontraram JARs
 em uso no Windows e deixaram os pacotes temporariamente desinstalados. A
 recuperação usou o controle de manutenção do Core, com bloqueio exclusivo,
 arquivos antigos preservados e reinstalação pela API oficial. Um reinício
-imediato após a primeira reinstalação do MangaDex perdeu o registro do pacote.
+imediato após a primeira reinstalação do Source A perdeu o registro do pacote.
 Ao aguardar a gravação antes de reiniciar, a versão 1.6.4 e as mesmas 62 fontes
-foram confirmadas antes e depois da parada. Comikey permaneceu com cinco fontes.
+foram confirmadas antes e depois da parada. Source K permaneceu com cinco fontes.
 
 O teste em perfil descartável reproduziu a perda com uma categoria confirmada
 pelo GraphQL. No código, a parada para manutenção passa a aguardar dois segundos
@@ -473,7 +473,7 @@ As 715 identidades da biblioteca continuaram presentes, sem cópias novas ou
 repetidas. A fila permaneceu com 513 comandos de progresso de 17 obras sem
 capítulos e 27 comandos para seis obras sem correspondência exata. Entre os 27,
 há 22 comandos de progresso, três adições de categoria e dois pedidos de remoção
-da biblioteca. As obras sem correspondência pertencem a Mangakakalot e Comix.
+da biblioteca. As obras sem correspondência pertencem a Source G e Source F.
 As consultas de capítulos após atualizar repetiram os erros de CEF, HTTP 400,
 HTTP 404, DNS e listas vazias. O catálogo continuou sem projeções pendentes e
 o status geral continuou `ready=false`.

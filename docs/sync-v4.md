@@ -23,7 +23,7 @@ Migration `0037` deletes the comic and novel rows stored under a collapsed key (
 A comic or novel work is `<sourceId or pluginId>:<address>`, and a chapter is `<workKey>|<address>`. Core (`src-tauri/src/syncd/v4/hlc.rs`) and the phone (`V4PortableUrl` in `mobile/data`) compute the address with the same rules, and both sides test the same vectors:
 
 - Scheme, host, transient query parameters (`style`, `utm_*`, `ref`, ...), repeated slashes and the trailing slash are dropped. The remaining query parameters are sorted.
-- The URL fragment is dropped, unless the rest is just `/`. Then the address is `/#` plus the fragment as written, with `|` as `%7C`: MANGA Plus's `#/titles/100151` is `/#/titles/100151`.
+- The URL fragment is dropped, unless the rest is just `/`. Then the address is `/#` plus the fragment as written, with `|` as `%7C`: `#/titles/100151` is `/#/titles/100151`.
 - Versions up to Desktop 1.0.7 and Android 1.10.5 always dropped the fragment, so every work of such a source shared the key `<sourceId>:/`, and removing one could remove another. That **collapsed** key names no work. Core ignores any write to it (counted in `noopCount`), and the phone neither applies nor sends it.
 
 An older phone recomputes each key from the record's URL and stops syncing on a mismatch, so both sides announce the new rule in the `X-Epigraph-Sync-Features` header (comma separated; `fragment-identity`):

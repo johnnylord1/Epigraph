@@ -6,6 +6,21 @@ All notable user-facing changes to Epigraph are documented here.
 
 ## [1.1.0] - 2026-12-31
 
+### Added
+
+- One tracking window for every service, shared by comics, novels and books: status, chapter and score are edited in place, with the search in the same window.
+- Updates and History in the sidebar open on the Library itself, as covers ordered by day.
+- The Comics filter in the Library can show one source, or only works with new chapters.
+- Book shelves can have a default one, which opens first, and hidden ones, as comics already did.
+- Comics reader: click zones, zoom with a double click, dragging a large page before it turns, cropped borders, swapped double pages, skipping read and duplicate chapters, settings kept per title, and a right-click menu that saves or copies the page.
+- Novel reader: long paragraphs can be split, decorated letters made plain and images blocked. You choose how much of a chapter counts as read, and read or duplicate chapters can be skipped.
+- Book reader: its own color filter and tint, and page numbers.
+- Your reading taste page shows works finished per month and the chapter where you usually drop each genre.
+- Sharing and importing a library list each work with what you already have beside what is coming in.
+- Settings › General › Startup has "Keep reachable from phone" (off by default). When on, Epigraph Core starts at Windows sign-in and keeps running after you quit Epigraph, so paired devices can still reach the PC; its comics server sleeps when idle and wakes on demand. When off, quitting Epigraph stops the Core and the comics server, and nothing starts at sign-in. If your phone reaches this PC with Epigraph closed today, turn it on after updating.
+- The Desktop reader can show the source site's comments for the comic or novel chapter in view, in a panel docked to the right, left, or bottom of the page. It opens from the bottom bar, beside the page count, which also shows the chapter's comment count where the site makes it public.
+- Sign-ins made in the reader's comments panel (Disqus, Google, the source's own account) now stay saved across panel opens and app restarts, in a comments-only profile kept apart from library data. Sign-in windows open in a small window of their own; ad and other popups stay blocked. On macOS, Comments opens the page in the default browser.
+
 ### Changed
 
 - Redesigned the Desktop app as a quiet native window: new shell and title bar, Home, Library, Browse, Sources, work pages, readers, migration, first run, Settings and every dialog, with eight built-in themes plus saved ones. Sync has its own Settings page, where a Desktop can also join another computer and pause, resume or forget it.
@@ -22,6 +37,16 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
+- Settings that showed up but did nothing now work: keeping the screen awake and opening in full screen in the readers, source fonts and custom colors in novels, two pages, fit to height and page flow in PDFs, library density and counters, several appearance, performance and server options, and "Downloads at once", which sets how many sources download in parallel. Settings that nothing used were removed.
+- Tracking options work as described: finishing a chapter updates its trackers. Reading can also download the next chapters, and remove a download after it is read or marked read.
+- Linking a book to Hardcover no longer rewrites its status or rating there, "No score" clears the rating, and the site's average is never saved as yours.
+- Removing works always asks first, also for several comics at once and for books, and can delete their downloaded chapters too. Removing a selection of books takes novels out as well. Deleting a saved theme also asks first.
+- EPUB chapters open at their first line from the contents, with the keys and when scrolling back; text used to be skipped. The page keys scroll or turn pages, the arrow keys work again after a click on the bars, and the place is kept when the window changes size. Reaching the last page marks the book as finished.
+- PDF pages fit the window again when its size changes, on the passage you were reading, and the page and arrow keys work before the first click.
+- Copying a book's progress to a novel can no longer move the novel backwards.
+- Changing the download folder checks the copy before switching to the new one.
+- Linked works no longer come apart when another setting changes, and appearance and server settings belong to the profile in use.
+- Windows Task Manager shows Epigraph's background process as Epigraph Core.
 - Genres are shown in the app's language even when the source writes them in English, in the Library, on work pages and in Browse. Names Epigraph does not know stay as the source wrote them.
 - Errors from Epigraph itself, about Hardcover, novel extensions, repositories, downloads and migrations, are written in the app's language instead of English.
 - Epigraph recognizes its own comics server again when it checks whether one is still running. With one library open, another could be taken for running after a crash and not start.
@@ -65,7 +90,7 @@ All notable user-facing changes to Epigraph are documented here.
 - Continue reading goes to the furthest chapter you really read, in comics and novels. Opening a chapter far ahead and scrolling a little no longer moves it there, nor shows the novel as almost read; at least a tenth of the chapter has to be read. After a finished chapter, novels continue at the next one. Marking a chapter unread also takes it back when it was read only in part.
 - Continue reading on Home opens the chapter, for comics and novels; it used to stop at the work's page.
 - After a look at a chapter far ahead, In progress on Home and Also reading in the Library name the chapter they continue at, not the last one opened.
-- Novels from Royal Road show the chapter number their title writes on the work's page and in the reader; it was one less than in the Library.
+- Novels whose source numbers its chapters from zero show the number their title writes on the work's page and in the reader; it was one less than in the Library.
 - A novel read on another device shows how much of the whole novel was read. The Library used the share of the last chapter instead, so finishing one chapter elsewhere could show the novel as read. Novels already synced correct themselves.
 - Browse searches books when you set up only book sources; it asked for a comics repository first and did not search.
 - After a wrong PIN while joining another computer in the first run, the slots are ready for the new one; typing again used to change only the first digit.
@@ -84,7 +109,7 @@ All notable user-facing changes to Epigraph are documented here.
 - Settings › About no longer stays stuck on "checking" with an unknown Suwayomi version when a background update check finished before About opened.
 - Importing several books at once with a phone or another computer paired no longer loses some of them. Edits made here while a change arrives from another device, to a book, a novel or a shelf, are now kept together with it.
 - Reading a novel no longer overwrites library changes that arrived from another device while the chapter was open.
-- Novel sources that ask for the new LNReader error helper, such as AllNovelFull 2.4, load again.
+- Novel sources that ask for the new LNReader error helper load again.
 - Novel sources behind a Cloudflare check work with Epigraph's built-in solver when a title is opened, not only in search.
 - Reading an EPUB aloud in page view keeps the text column in place. Search in book is ready to type when it opens, and a dark PDF page no longer has a gray glow around it.
 - The sidebar lists shelves in your order and updates their counts as soon as a work is filed from its own page.
@@ -93,7 +118,7 @@ All notable user-facing changes to Epigraph are documented here.
 - Storage no longer counts the covers of library works as downloads.
 - The end of a comic or novel chapter names it as the rest of the reader does ("Chapter 2" instead of "Ch.2"), and counts of one read "1 new" and "1 unread" in every language.
 - What you type in the Sources search no longer shows up in Browse's search.
-- Comics from sources such as MANGA Plus, whose addresses differ only after the `#`, sync as separate works. Before, they shared one record: only one reached the phone, and removing one could remove another. Works already mixed up are separated on the first sync. Update the phone too; until then its older version leaves these works out of sync.
+- Comics from sources whose addresses differ only after the `#` sync as separate works. Before, they shared one record: only one reached the phone, and removing one could remove another. Works already mixed up are separated on the first sync. Update the phone too; until then its older version leaves these works out of sync.
 - Removing a comic on the phone no longer marks its chapters unread on the computer.
 - Chapter dates from earlier years are no longer cut off in the chapter lists of comics and novels.
 - Removing a comic from its detail page now removes its card from the Desktop Library right away, without waiting for a full reload.
@@ -169,7 +194,7 @@ All notable user-facing changes to Epigraph are documented here.
 - Keyboard focus is visible in the Browse search field and the search palette.
 - Retrying a cancelled restore in first run or Settings resumes the remaining steps while the same restore screen and plan stay open.
 - Hiding finished downloads leaves the server queue running. Retrying failures skips chapters that have already restarted.
-- Desktop keeps the saved EPUB position across passive layout changes. Core uses the most recent reading time when reconciling book positions, including backward navigation.
+- Desktop keeps the saved EPUB position across passive layout changes.
 - Desktop now converts PDF page numbers when syncing progress and bookmarks with Android. Sending a position back on the same page preserves its page and character offsets.
 - Offline reading prefers an exact archive name when chapter numbers share a suffix.
 - Novel and book edits made while sync is paused or the other computer is off are no longer lost; they are sent when sync connects again.
@@ -184,12 +209,6 @@ All notable user-facing changes to Epigraph are documented here.
 - In the search palette opened from the sidebar, Escape clears the query back to the palette and a second Escape closes it, instead of leaving the window dimmed with no palette. Settings and actions in its preview use the UI font; only works keep the serif.
 - Downloads shows its summary and Pause all only when something is queued or running, and an empty queue says so once.
 - The reader's "minutes left in chapter" line reads correctly for one minute in Portuguese and Spanish.
-
-### Added
-
-- Settings › General › Startup has "Keep reachable from phone" (off by default). When on, Epigraph Core starts at Windows sign-in and keeps running after you quit Epigraph, so paired devices can still reach the PC; its comics server sleeps when idle and wakes on demand. When off, quitting Epigraph stops the Core and the comics server, and nothing starts at sign-in. If your phone reaches this PC with Epigraph closed today, turn it on after updating.
-- The Desktop reader can show the source site's comments for the comic or novel chapter in view, in a panel docked to the right, left, or bottom of the page. It opens from the bottom bar, beside the page count, which also shows the chapter's comment count for MangaDex, WEBTOON, Asura, and Weeb Central.
-- Sign-ins made in the reader's comments panel (Disqus, Google, the source's own account) now stay saved across panel opens and app restarts, in a comments-only profile kept apart from library data. Sign-in windows open in a small window of their own; ad and other popups stay blocked. On macOS, Comments opens the page in the default browser.
 
 ## [1.0.7] - 2026-12-06
 

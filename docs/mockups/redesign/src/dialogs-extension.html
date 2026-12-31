@@ -58,7 +58,7 @@ const head = (img, name, meta) => `<div class="ext"><img src="https://picsum.pho
 const R = { pass: "Passed", deg: "Degraded", fail: "Failed", none: "Not observed", wait: "", now: "Checking…" };
 const STG = [
   ["Runtime readiness", "Suwayomi loaded the extension", "pass"],
-  ["Source registration", "MangaDex answered as a source", "pass"],
+  ["Source registration", "Harbor Comics answered as a source", "pass"],
   ["Live search", "“one piece” · 12 results in 4.2 s, slower than usual", "deg"],
   ["HTTP and parser internals", "Only reported by local runtimes", "none"],
 ];
@@ -89,7 +89,7 @@ board(`
   <div class="stack">
   <div><div class="cap">Extension settings · M 520 · Suwayomi source with its compatibility</div>
     <div class="layer dlg m">
-      ${head("mdex", "MangaDex", `<span class="dot" style="background:var(--mint)"></span>v1.4.112 · English, Portuguese · Suwayomi managed`)}
+      ${head("mdex", "Harbor Comics", `<span class="dot" style="background:var(--mint)"></span>v1.4.112 · English, Portuguese · Suwayomi managed`)}
       <div style="margin-top:12px">
         ${set("Image quality", "Data saver uses compressed pages", sel("Original"))}
         ${set("Content rating", "", sel("Safe, suggestive"))}
@@ -103,7 +103,7 @@ board(`
   <div class="stack">
   <div><div class="cap">Novel source (LNReader plugin) · settings sync</div>
     <div class="layer dlg m">
-      ${head("rroad", "Royal Road", `<span class="dot" style="background:var(--accent)"></span>v2.1.0 · English · Synced with your devices`)}
+      ${head("rroad", "Inkwell Novels", `<span class="dot" style="background:var(--accent)"></span>v2.1.0 · English · Synced with your devices`)}
       <div style="margin-top:12px">
         ${set("Hide fanfiction", "", sw(false))}
         ${set("Chapter order", "", sel("Oldest first"))}
@@ -113,9 +113,9 @@ board(`
     </div></div>
   <div><div class="cap">Read-only · a remote runtime owns these preferences</div>
     <div class="layer dlg m ro">
-      ${head("asura", "Asura Scans", `${ico("lock")}v1.4.40 · English · Read-only`)}
+      ${head("emberscans", "Ember Scans", `${ico("lock")}v1.4.40 · English · Read-only`)}
       <div style="margin-top:12px">
-        ${set("Preferred domain", "", sel("asuracomic.net"))}
+        ${set("Preferred domain", "", sel("emberscanscomic.net"))}
         ${set("Use high quality images", "", sw(true))}
       </div>
       <div class="foot"><span class="note">The remote Suwayomi server owns these. Change them there.</span></div>
@@ -124,7 +124,7 @@ board(`
   <div class="stack">
   <div><div class="cap">Preferences loading</div>
     <div class="layer dlg m">
-      ${head("comick", "Comick", `<span class="dot" style="background:var(--mint)"></span>v1.4.88 · All languages`)}
+      ${head("panelry", "Panelry", `<span class="dot" style="background:var(--mint)"></span>v1.4.88 · All languages`)}
       <div style="margin-top:12px">
         <div class="pmsg"><span class="spin"></span>Loading official source preferences…</div>
         ${Array.from({ length: 3 }, () => `<div class="skr"><div><i class="sk" style="width:70%"></i><i class="sk"></i></div><b class="sk"></b></div>`).join("")}
@@ -132,7 +132,7 @@ board(`
     </div></div>
   <div><div class="cap">Preferences failed</div>
     <div class="layer dlg m">
-      ${head("comick", "Comick", `<span class="dot" style="background:var(--rose)"></span>v1.4.88 · All languages`)}
+      ${head("panelry", "Panelry", `<span class="dot" style="background:var(--rose)"></span>v1.4.88 · All languages`)}
       <div style="margin-top:12px">
         <div class="pmsg bad">${ico("alert")}Preferences could not be loaded.<span class="link">Try again</span></div>
         <div class="why">The source didn't answer in time. Searching still works with its defaults.</div>
