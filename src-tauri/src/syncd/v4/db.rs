@@ -1230,30 +1230,6 @@ pub(super) async fn load_changed_comics(
     .bind(through)
     .fetch_all(pool)
     .await?;
-    comic_wire_records(rows)
-}
-
-/// The live works, categories and category assignments of a profile: what a library shows before
-/// its chapters.
-pub(super) async fn load_comic_shelf(
-    pool: &SqlitePool,
-    profile: &str,
-) -> anyhow::Result<Vec<V4WireRecord>> {
-    let rows = sqlx::query(
-        "SELECT server_seq, domain, entity_type, entity_key, deleted, hlc_ts_ms, hlc_counter,
-                hlc_device_id, origin_device_id, payload_json, updated_at_ms
-         FROM v4_records
-         WHERE profile_id = ? AND domain = 'comics' AND deleted = 0
-           AND entity_type IN ('comic.work', 'comic.category', 'comic.category_assignment')
-         ORDER BY server_seq",
-    )
-    .bind(profile)
-    .fetch_all(pool)
-    .await?;
-    comic_wire_records(rows)
-}
-
-fn comic_wire_records(rows: Vec<sqlx::sqlite::SqliteRow>) -> anyhow::Result<Vec<V4WireRecord>> {
     rows.into_iter()
         .map(|row| {
             let payload_json: String = row.try_get("payload_json")?;

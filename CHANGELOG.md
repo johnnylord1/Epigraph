@@ -19,7 +19,7 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
-- A library arriving from a phone for the first time starts to show almost at once, in its shelves, and saves the chapters after the works, instead of the Library staying empty until every chapter was saved.
+- A library arriving from a phone for the first time starts to show almost at once, in its shelves. Its chapters are saved while the phone is still sending, the works read last first, instead of the Library staying empty until every chapter was saved. A work opened before its chapters arrive shows them as loading and lists them once they are saved; it used to say it had none until it was opened again.
 - Every list that opens from a field (language, repository type, replacement source, extension settings, reader fonts and more) now looks like the rest of Epigraph, in dark and light themes, instead of the white Windows list. The search palette and other long lists lost the Windows scrollbar with arrows too.
 - Lists in Settings are as wide as their longest option; short fields such as a time limit broke "60 s" or "Every 12 hours" into two lines. One near the bottom of the window opens upwards, and a long one, such as the source language, scrolls instead of running off the page.
 - Restoring a backup shows that it is working from the start: a spinner while the file is read, then each source by name with the real percentage. The bar moves while a step has no percentage yet, instead of standing at 0%.

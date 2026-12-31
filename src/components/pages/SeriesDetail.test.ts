@@ -28,6 +28,7 @@ vi.mock("../../lib/suwayomiReadiness", () => ({ waitForSuwayomiGraphqlReady: rea
 vi.mock("../../lib/manga/runtime", () => ({ fetchSourceMangaChapters: fetchSourceChaptersMock }));
 vi.mock("../../lib/manga/coverResolver", () => ({ resolveMangaCoverUrl: vi.fn(() => "") }));
 
+import { setLibraryWorksArriving } from "../../lib/recommendations/libraryLookupGate.svelte";
 import { store } from "../../store/state.svelte";
 import SeriesDetail from "./SeriesDetail.svelte";
 import * as seriesDetailModule from "./SeriesDetail.svelte";
@@ -64,6 +65,7 @@ describe("SeriesDetail while Suwayomi is unreachable", () => {
     chapterList = [chapter(1, "Arrival"), chapter(2, "Departure")];
     gqlMock.mockReset().mockImplementation((query: string) => answer(query));
     readyMock.mockReset().mockImplementation(async () => suwayomiOnline);
+    fetchSourceChaptersMock.mockClear();
     store.activeChapter = null;
     store.activeManga = MANGA;
   });
@@ -407,6 +409,28 @@ describe("SeriesDetail chapter header", () => {
     expect(await screen.findByRole("button", { name: "Add to library" })).toBeTruthy();
     expect(store.libraryMangaSnapshot).toEqual([]);
     store.runtimeResolvedLocalProfileId = profile;
+  });
+
+  test("a work opened before its chapters arrived shows them once they land", async () => {
+    const profile = store.runtimeResolvedLocalProfileId;
+    store.runtimeResolvedLocalProfileId = "main";
+    setLibraryWorksArriving(true);
+    const arrived = chapterList;
+    chapterList = [];
+    try {
+      const { container } = render(SeriesDetail);
+      await waitFor(() => expect(fetchSourceChaptersMock).toHaveBeenCalled());
+      expect(container.querySelector(".row-skeleton")).toBeTruthy();
+      expect(screen.queryByText(/No chapters match/i)).toBeNull();
+
+      chapterList = arrived;
+      window.dispatchEvent(new CustomEvent("epigraph-comic-library-reconciled", { detail: { localProfileId: "main", libraryReloaded: true } }));
+      expect(await screen.findByText("Arrival", { selector: ".ch-name" })).toBeTruthy();
+      expect(container.querySelector(".row-skeleton")).toBeNull();
+    } finally {
+      setLibraryWorksArriving(false);
+      store.runtimeResolvedLocalProfileId = profile;
+    }
   });
 
   test("a comic that could not be added stays out of the library", async () => {

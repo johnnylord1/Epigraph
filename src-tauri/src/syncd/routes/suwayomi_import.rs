@@ -88,7 +88,7 @@ struct ImportWorksVariables {
     works: Vec<ImportWork>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ImportWork {
     pub source_id: String,
@@ -123,7 +123,7 @@ pub(crate) struct ImportWork {
     pub tracking: Vec<ImportTracking>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ImportChapter {
     pub url: String,
@@ -154,7 +154,7 @@ pub(crate) struct ImportCategory {
     pub order: u64,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct ImportTracking {
     pub tracker_id: u64,
     pub library_id: u64,

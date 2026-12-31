@@ -41,6 +41,7 @@
   import { chapterLabel, chapterLabelParts } from "../../lib/library/chapterLabel";
   import { latestHistoryEntry, resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
   import { prepareChapterSoon } from "../../lib/reader/chapterReadahead";
+  import { libraryLookupGate } from "../../lib/recommendations/libraryLookupGate.svelte";
 
   type MenuEntry = any;
 
@@ -758,7 +759,8 @@
   async function reloadChapters(id: number) {
     const d = await gql<{ chapters: { nodes: Chapter[] } }>(GET_CHAPTERS, { mangaId: id });
     chapterStore.set(id, { data: d.chapters.nodes, fetchedAt: Date.now() });
-    applyChapters(d.chapters.nodes);
+    // The page may have moved to another work meanwhile.
+    if (store.activeManga?.id === id) applyChapters(d.chapters.nodes);
   }
 
   async function enqueue(ch: Chapter, e: MouseEvent) {
@@ -960,8 +962,12 @@
     if (store.activeManga && chapters.length > 0) void reloadChapters(store.activeManga.id).catch(() => {});
   }
 
+  // While a library arrives from a paired device its works come first, so a list still empty is not the last word.
+  const chaptersOnTheWay = $derived(loadingChapters || (libraryLookupGate.syncing && Boolean(manga?.inLibrary)));
+
   function reloadAfterSync() {
-    reloadChaptersOnFocus();
+    // A work opened before its chapters arrived has none on screen yet, and those are what just landed.
+    if (store.activeManga) void reloadChapters(store.activeManga.id).catch(() => {});
     if (manga) void reloadLibraryState(manga.id).catch(() => {});
   }
 
@@ -1158,7 +1164,7 @@
       ? continueChapter.type === "continue"
         ? $_("home_continueReading")
         : continueChapter.type === "reread" ? $_("detail.actions.readAgain") : $_("detail.actions.startReading")
-      : $_("detail.empty.noChapters")}
+      : $_(chaptersOnTheWay ? "ui_loadingChapters" : "detail.empty.noChapters")}
     onContinue={continueChapter ? () => openChapterReader(continueChapter.chapter) : undefined}
     metrics={peekNotInLibrary ? [] : [
       { label: $_("detail.stats.chapters"), value: metricValue(totalCount) },
@@ -1190,7 +1196,7 @@
             ? $_("detail.actions.continueChapter", { chapter: continueChapter.chapter.chapterNumber, page: (continueChapter.chapter.lastPageRead ?? 0) > 0 ? $_("detail.pageSuffix", { page: (continueChapter.chapter.lastPageRead ?? 0) + 1 }) : "" })
             : continueChapter.type === "reread" ? $_("detail.actions.readAgain") : $_("detail.actions.startReading")}
         {:else}
-          {$_("detail.empty.noChapters")}
+          {$_(chaptersOnTheWay ? "ui_loadingChapters" : "detail.empty.noChapters")}
         {/if}
       </button>
     {/snippet}
@@ -1377,7 +1383,7 @@
         <NocturneState layout="compact" tone="warning" icon="plug" eyebrow={$_("detail.stats.chapters")} title={$_("setup.serverOfflineTitle")} body={$_("detail.chapters.showingLastKnown")} actions={[{ label: $_("shell.detailState.retry"), kind: "secondary", onClick: () => { if (store.activeManga) loadChapters(store.activeManga.id); } }]} />
       {/if}
       <div class={viewMode === "grid" ? "ch-grid v3-ch-grid" : ["ch-list v3-ch-list", untitledList && "is-untitled"]}>
-        {#if loadingChapters && chapters.length === 0}
+        {#if chaptersOnTheWay && chapters.length === 0}
           {#if viewMode === "grid"}{#each Array(24) as _, i (i)}<div class="grid-cell-skeleton skeleton"></div>{/each}{:else}{#each Array(8) as _, i (i)}<div class="row-skeleton"><div class="skeleton sk-line" style="width:55%;height:12px"></div><div class="skeleton sk-line" style="width:25%;height:11px"></div></div>{/each}{/if}
         {:else if chaptersUnavailable && chapters.length === 0}
           <NocturneState layout="compact" tone="warning" icon="plug" eyebrow={$_("detail.stats.chapters")} title={$_("detail.empty.chaptersUnavailable")} body={$_("detail.errors.couldNotReachSuwayomi")} actions={[{ label: $_("shell.detailState.retry"), kind: "primary", onClick: () => { if (store.activeManga) loadChapters(store.activeManga.id); } }]} />

@@ -637,12 +637,53 @@ pub(super) fn wake_projection() {
     projection_wake().notify_one();
 }
 
-/// The first upload of a library, still coming in: which profiles have works to show already, and
-/// how many works of each are on the shelf.
+/// First uploads that are still coming in, by profile.
 #[derive(Default)]
 struct EarlyShelves {
     due: BTreeSet<String>,
-    shown: HashMap<String, usize>,
+    shelves: HashMap<String, EarlyShelf>,
+}
+
+/// What of a first upload was read so far, and the works Suwayomi already holds, exactly as they
+/// were restored. The last restore leaves those out unless something of them changed since.
+#[derive(Default)]
+pub(super) struct EarlyShelf {
+    arrived: ArrivedComics,
+    landed: LandedWorks,
+}
+
+#[derive(Default)]
+pub(super) struct ArrivedComics {
+    read_through: i64,
+    records: Vec<V4WireRecord>,
+}
+
+type LandedWorks = HashMap<(String, String), ImportWork>;
+
+impl ArrivedComics {
+    /// Reads what came in since the last time. Nothing changes here if it is cut short.
+    async fn read_on(
+        &mut self,
+        pool: &sqlx::SqlitePool,
+        profile: &str,
+        through: i64,
+    ) -> anyhow::Result<()> {
+        if through <= self.read_through {
+            return Ok(());
+        }
+        let arrived = db::load_changed_comics(pool, profile, self.read_through, through).await?;
+        // A record written again since it was read has moved to its new place in the sequence.
+        let rewritten = arrived
+            .iter()
+            .map(|record| (record.entity_type.as_str(), record.entity_key.as_str()))
+            .collect::<std::collections::HashSet<_>>();
+        self.records.retain(|record| {
+            !rewritten.contains(&(record.entity_type.as_str(), record.entity_key.as_str()))
+        });
+        self.records.extend(arrived);
+        self.read_through = through;
+        Ok(())
+    }
 }
 
 fn early_shelves() -> std::sync::MutexGuard<'static, EarlyShelves> {
@@ -659,45 +700,135 @@ pub(super) fn wake_early_shelf(profile_id: &str) {
     projection_wake().notify_one();
 }
 
-/// Puts the works of a first upload on the shelf while their chapters are still on the way. The
-/// projection cursor stays where it is: the last part of the upload restores everything, these
-/// works included, so a failure here costs nothing but the early view.
+/// Restores what already arrived of a first upload while the rest is on the way, so the time spent
+/// receiving is not spent waiting. The projection cursor stays where it is: the last part of the
+/// upload restores whatever is not in place by then, so a failure here costs nothing but the lead.
 async fn show_early_shelves(state: &SharedAppState) {
     let due = std::mem::take(&mut early_shelves().due);
     for profile in due {
-        if let Err(error) = show_early_shelf(state, &profile).await {
-            tracing::debug!(%profile, error = %error, "V4 early comic shelf skipped");
+        // Only this loop restores, so the shelf can leave the lock for as long as that takes.
+        let mut shelf = early_shelves().shelves.remove(&profile).unwrap_or_default();
+        match show_early_shelf(state, &profile, &mut shelf).await {
+            Ok(true) => {
+                early_shelves().shelves.insert(profile, shelf);
+            }
+            Ok(false) => {}
+            Err(error) => {
+                tracing::debug!(%profile, error = %error, "V4 early comic shelf skipped");
+                early_shelves().shelves.insert(profile, shelf);
+            }
         }
     }
 }
 
-async fn show_early_shelf(state: &SharedAppState, profile: &str) -> anyhow::Result<()> {
-    let Some(plan) = plan_early_shelf(&state.pool, profile).await? else {
-        return Ok(());
+/// Whether the profile is still in its first upload.
+async fn show_early_shelf(
+    state: &SharedAppState,
+    profile: &str,
+    shelf: &mut EarlyShelf,
+) -> anyhow::Result<bool> {
+    let Some(plan) = plan_early_shelf(&state.pool, profile, shelf).await? else {
+        return Ok(false);
     };
-    if early_shelves().shown.get(profile) == Some(&plan.works.len()) {
-        return Ok(());
+    if !plan.works.is_empty() {
+        let session = projection_session(profile);
+        let restore = restore_missing(state, &session, plan, &mut shelf.landed);
+        let result = read_during(restore, &state.pool, profile, &mut shelf.arrived).await;
+        // The reading may have taken the call that was meant for the projection loop.
+        wake_projection();
+        result?;
+        landed_works::record_projection(profile, "UpdateManga", &json!({}));
     }
-    restore_visibly(state, &projection_session(profile), &plan.works, &plan.categories).await?;
-    early_shelves().shown.insert(profile.to_owned(), plan.works.len());
-    landed_works::record_projection(profile, "UpdateManga", &json!({}));
-    Ok(())
+    Ok(true)
 }
 
-/// What of a first upload can be shown already; nothing once a restore reached Suwayomi, since
+/// Reads the parts that arrive while a restore runs, so the next restore starts at once.
+pub(super) async fn read_during<T>(
+    restore: impl std::future::Future<Output = T>,
+    pool: &sqlx::SqlitePool,
+    profile: &str,
+    arrived: &mut ArrivedComics,
+) -> T {
+    let mut restore = std::pin::pin!(restore);
+    loop {
+        tokio::select! {
+            biased;
+            result = &mut restore => return result,
+            _ = projection_wake().notified() => {},
+        }
+        let mut read = std::pin::pin!(async {
+            let read = match load_projection_progress(pool, profile).await {
+                Ok(Some(progress)) => arrived.read_on(pool, profile, progress.target).await,
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            };
+            if let Err(error) = read {
+                tracing::debug!(%profile, error = %error, "V4 early comic records not read yet");
+            }
+        });
+        tokio::select! {
+            result = &mut restore => {
+                read.await;
+                return result;
+            }
+            _ = &mut read => {},
+        }
+    }
+}
+
+/// Every comic record of a first upload. Most were read while it arrived; they are only used when
+/// nothing is missing from them.
+pub(super) async fn load_first_upload(
+    pool: &sqlx::SqlitePool,
+    profile: &str,
+    mut arrived: ArrivedComics,
+    target: i64,
+) -> anyhow::Result<Vec<V4WireRecord>> {
+    if arrived.read_through > 0 && arrived.read_through <= target {
+        arrived.read_on(pool, profile, target).await?;
+        let stored: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM v4_records
+             WHERE profile_id = ? AND domain = 'comics' AND server_seq <= ?",
+        )
+        .bind(profile)
+        .bind(target)
+        .fetch_one(pool)
+        .await?;
+        if usize::try_from(stored).is_ok_and(|stored| stored == arrived.records.len()) {
+            return Ok(arrived.records);
+        }
+    }
+    db::load_changed_comics(pool, profile, 0, target).await
+}
+
+/// What of a first upload can be restored already; nothing once a restore reached Suwayomi, since
 /// from then on changes are applied one by one.
 pub(super) async fn plan_early_shelf(
     pool: &sqlx::SqlitePool,
     profile: &str,
+    shelf: &mut EarlyShelf,
 ) -> anyhow::Result<Option<ComicRestore>> {
-    let first_upload = load_projection_progress(pool, profile)
+    let Some(progress) = load_projection_progress(pool, profile)
         .await?
-        .is_some_and(|progress| progress.applied == 0 && progress.target > 0);
-    if !first_upload {
+        .filter(|progress| progress.applied == 0 && progress.target > 0)
+    else {
         return Ok(None);
-    }
-    let plan = prepare_restore(&db::load_comic_shelf(pool, profile).await?)?;
-    Ok((!plan.works.is_empty()).then_some(plan))
+    };
+    shelf.arrived.read_on(pool, profile, progress.target).await?;
+    let mut plan = prepare_restore(&shelf.arrived.records)?;
+    leave_out_landed(&mut plan.works, &shelf.landed);
+    Ok(Some(plan))
+}
+
+fn landed_key(work: &ImportWork) -> (String, String) {
+    (work.source_id.clone(), work.url.clone())
+}
+
+/// Keeps the works Suwayomi does not hold in this very state, the ones read last at the front:
+/// Suwayomi restores work by work, and those are the ones most likely to be opened first.
+fn leave_out_landed(works: &mut Vec<ImportWork>, landed: &LandedWorks) {
+    works.retain(|work| landed.get(&landed_key(work)) != Some(work));
+    works.sort_by_key(|work| std::cmp::Reverse(work.history.as_ref().map(|(_, read_at)| *read_at)));
 }
 
 fn projection_session(profile: &str) -> AuthenticatedSession {
@@ -2060,7 +2191,16 @@ pub(super) async fn drain_projection_once(state: &SharedAppState) -> anyhow::Res
         let session = projection_session(&profile);
         let result = async {
             suwayomi_proxy::resolve_upstream_base(state, &profile).map_err(anyhow::Error::msg)?;
-            let changes = db::load_changed_comics(&state.pool, &profile, applied, target).await?;
+            let changes = if applied == 0 {
+                let arrived = early_shelves()
+                    .shelves
+                    .get_mut(&profile)
+                    .map(|shelf| std::mem::take(&mut shelf.arrived))
+                    .unwrap_or_default();
+                load_first_upload(&state.pool, &profile, arrived, target).await?
+            } else {
+                db::load_changed_comics(&state.pool, &profile, applied, target).await?
+            };
             project_comic_changes(state, &session, applied, &changes).await
         }
         .await;
@@ -2813,23 +2953,42 @@ async fn show_library_while<T>(profile_id: &str, restore: impl std::future::Futu
     }
 }
 
-/// Restores the portable baseline through the Suwayomi API, with one offline backup job, or two for
-/// a large library: nearly all the time goes into chapters, so its works are put on the shelf first.
+/// Restores the portable baseline through the Suwayomi API, less what a first upload already put
+/// in place while it was arriving.
 pub(super) async fn restore_comic_snapshot(
     state: &SharedAppState,
     session: &AuthenticatedSession,
     records: &[V4WireRecord],
 ) -> anyhow::Result<()> {
-    let plan = prepare_restore(records)?;
+    let mut landed = early_shelves()
+        .shelves
+        .remove(&session.profile_id)
+        .unwrap_or_default()
+        .landed;
+    let mut plan = prepare_restore(records)?;
+    leave_out_landed(&mut plan.works, &landed);
+    if plan.works.is_empty() && plan.categories.is_empty() {
+        return Ok(());
+    }
+    restore_missing(state, session, plan, &mut landed).await
+}
+
+/// One offline backup job, or two when many chapters come with works Suwayomi does not have yet:
+/// nearly all the time goes into chapters, so those works are put on the shelf first.
+async fn restore_missing(
+    state: &SharedAppState,
+    session: &AuthenticatedSession,
+    plan: ComicRestore,
+    landed: &mut LandedWorks,
+) -> anyhow::Result<()> {
     let chapters: usize = plan.works.iter().map(|work| work.chapters.len()).sum();
-    let on_shelf = early_shelves().shown.remove(&session.profile_id) == Some(plan.works.len());
+    let on_shelf = plan.works.iter().all(|work| landed.contains_key(&landed_key(work)));
     if chapters >= RESTORE_WORKS_FIRST_CHAPTERS && !on_shelf {
         restore_visibly(state, session, &shelf_only(&plan.works), &plan.categories).await?;
         landed_works::record_projection(&session.profile_id, "UpdateManga", &json!({}));
     }
-    if !plan.works.is_empty() || !plan.categories.is_empty() {
-        restore_visibly(state, session, &plan.works, &plan.categories).await?;
-    }
+    restore_visibly(state, session, &plan.works, &plan.categories).await?;
+    landed.extend(plan.works.into_iter().map(|work| (landed_key(&work), work)));
     Ok(())
 }
 
@@ -3244,6 +3403,50 @@ mod tests {
         assert_eq!((&shelf.title, &shelf.status), (&work.title, &work.status));
         assert_eq!((shelf.in_library, &shelf.category_orders), (work.in_library, &work.category_orders));
         assert!(shelf.chapters.is_empty() && shelf.history.is_none() && shelf.tracking.is_empty());
+    }
+
+    #[test]
+    fn a_restore_leaves_out_what_already_landed_and_starts_with_the_works_read_last() {
+        let record = |entity_type: &str, entity_key: &str, payload: Value| V4WireRecord {
+            server_seq: 1,
+            domain: "comics".to_owned(),
+            entity_type: entity_type.to_owned(),
+            entity_key: entity_key.to_owned(),
+            deleted: false,
+            hlc: super::super::hlc::Hlc::new(1, 0, "phone"),
+            origin_device_id: "phone".to_owned(),
+            payload,
+            updated_at_ms: 1,
+        };
+        let mut records = Vec::new();
+        for (url, read_at) in [("/a", 0), ("/b", 10), ("/c", 20), ("/d", 30)] {
+            let work = canonical_work_key("1", url);
+            let chapter_url = format!("{url}/1");
+            let chapter = canonical_chapter_key(&work, &chapter_url);
+            records.push(record("comic.work", &work, json!({"sourceId":"1","url":url})));
+            records.push(record("comic.chapter", &chapter, json!({"workKey":work,"url":chapter_url})));
+            if read_at > 0 {
+                records.push(record("comic.history", &work, json!({"chapterKey":chapter,"lastReadAtMs":read_at})));
+            }
+        }
+        let urls = |works: &[ImportWork]| works.iter().map(|work| work.url.clone()).collect::<Vec<_>>();
+        let mut landed: LandedWorks = prepare_restore(&records)
+            .unwrap()
+            .works
+            .into_iter()
+            .filter(|work| work.url == "/c" || work.url == "/b")
+            .map(|work| (landed_key(&work), work))
+            .collect();
+
+        let mut works = prepare_restore(&records).unwrap().works;
+        leave_out_landed(&mut works, &landed);
+        assert_eq!(urls(&works), ["/d", "/a"]);
+
+        // A chapter that arrived after its work was restored sends that work again.
+        landed.values_mut().find(|work| work.url == "/b").unwrap().chapters.clear();
+        let mut works = prepare_restore(&records).unwrap().works;
+        leave_out_landed(&mut works, &landed);
+        assert_eq!(urls(&works), ["/d", "/b", "/a"]);
     }
 
     #[test]
