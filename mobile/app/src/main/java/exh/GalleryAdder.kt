@@ -17,6 +17,8 @@ import yokai.domain.manga.interactor.GetManga
 import yokai.domain.manga.interactor.InsertManga
 import yokai.domain.manga.interactor.UpdateManga
 import yokai.domain.manga.models.MangaUpdate
+import yokai.i18n.MR
+import yokai.util.lang.getString
 
 class GalleryAdder {
     private val logger = Logger.withTag("GalleryAdder")
@@ -136,7 +138,7 @@ class GalleryAdder {
                 val newManga = Manga.create(cleanedMangaUrl, "", source.id)
                 newManga.id = insertManga.await(newManga)
                 manga = getManga.awaitByUrlAndSource(cleanedMangaUrl, source.id)
-                    ?: return GalleryAddEvent.Fail.Error(url, "Failed to insert manga into database (Gallery: $url)")
+                    ?: return GalleryAddEvent.Fail.Error(url, context.getString(MR.strings.gallery_adder_could_not_add_gallery, url))
             }
 
             // Fetch and update manga details from source
@@ -146,9 +148,9 @@ class GalleryAdder {
             nonNullManga.copyFrom(newMangaDetails)
             nonNullManga.initialized = true
             updateManga.await(nonNullManga.toMangaUpdate())
-            val mangaId = nonNullManga.id ?: return GalleryAddEvent.Fail.Error(url, "Manga has no ID (Gallery: $url)")
+            val mangaId = nonNullManga.id ?: return GalleryAddEvent.Fail.Error(url, context.getString(MR.strings.gallery_adder_could_not_add_gallery, url))
             manga = getManga.awaitById(mangaId)
-                ?: return GalleryAddEvent.Fail.Error(url, "Failed to reload manga after update (Gallery: $url)")
+                ?: return GalleryAddEvent.Fail.Error(url, context.getString(MR.strings.gallery_adder_could_not_add_gallery, url))
 
             if (fav) {
                 updateManga.await(MangaUpdate(id = manga.id ?: mangaId, favorite = true))
@@ -170,7 +172,7 @@ class GalleryAdder {
                 }
             } catch (e: Exception) {
                 logger.w(e) { "Chapter fetch error for ${manga.title}" }
-                return GalleryAddEvent.Fail.Error(url, "Failed to fetch chapters (Gallery: $url)")
+                return GalleryAddEvent.Fail.Error(url, context.getString(MR.strings.gallery_adder_chapter_fetch_error, url))
             }
 
             return if (cleanedChapterUrl != null) {
@@ -178,7 +180,7 @@ class GalleryAdder {
                 if (chapter != null) {
                     GalleryAddEvent.Success(url, manga, chapter)
                 } else {
-                    GalleryAddEvent.Fail.Error(url, "Could not identify chapter: $url")
+                    GalleryAddEvent.Fail.Error(url, context.getString(MR.strings.gallery_adder_could_not_identify_chapter, url))
                 }
             } else {
                 GalleryAddEvent.Success(url, manga)
@@ -187,12 +189,12 @@ class GalleryAdder {
             logger.w(e) { "Could not add gallery: $url" }
 
             if (e is EHentai.GalleryNotFoundException) {
-                return GalleryAddEvent.Fail.NotFound(url)
+                return GalleryAddEvent.Fail.NotFound(url, context.getString(MR.strings.batch_add_not_exist_log_message, url))
             }
 
             return GalleryAddEvent.Fail.Error(
                 url,
-                ((e.message ?: "Unknown error!") + " (Gallery: $url)").trim(),
+                e.message?.let { "$it ($url)" } ?: context.getString(MR.strings.gallery_adder_could_not_add_gallery, url),
             )
         }
     }
@@ -222,9 +224,10 @@ class GalleryAdder {
 }
 
 sealed class GalleryAddEvent {
-    abstract val logMessage: String
     abstract val galleryUrl: String
     open val galleryTitle: String? = null
+
+    abstract fun logMessage(context: Context): String
 
     class Success(
         override val galleryUrl: String,
@@ -232,24 +235,28 @@ sealed class GalleryAddEvent {
         val chapter: eu.kanade.tachiyomi.data.database.models.Chapter? = null,
     ) : GalleryAddEvent() {
         override val galleryTitle = manga.title
-        override val logMessage = "Successfully added gallery: $galleryTitle"
+        override fun logMessage(context: Context) =
+            context.getString(MR.strings.batch_add_success_log_message, galleryTitle)
     }
 
     sealed class Fail : GalleryAddEvent() {
         class UnknownType(override val galleryUrl: String) : Fail() {
-            override val logMessage = "Unknown gallery type: $galleryUrl"
+            override fun logMessage(context: Context) =
+                context.getString(MR.strings.batch_add_unknown_type_log_message, galleryUrl)
         }
 
         open class Error(
             override val galleryUrl: String,
-            override val logMessage: String,
-        ) : Fail()
+            private val message: String,
+        ) : Fail() {
+            override fun logMessage(context: Context) = message
+        }
 
-        class NotFound(galleryUrl: String) :
-            Error(galleryUrl, "Gallery does not exist: $galleryUrl")
+        class NotFound(galleryUrl: String, message: String) : Error(galleryUrl, message)
 
         class UnknownSource(override val galleryUrl: String) : Fail() {
-            override val logMessage = "Unknown source for gallery: $galleryUrl"
+            override fun logMessage(context: Context) =
+                context.getString(MR.strings.batch_add_unknown_source_log_message, galleryUrl)
         }
     }
 }

@@ -3,6 +3,7 @@ package exh.recs
 import yokai.util.koin.get
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
+import dev.icerock.moko.resources.StringResource
 import eu.kanade.tachiyomi.data.database.models.create
 import eu.kanade.tachiyomi.domain.manga.models.Manga
 import eu.kanade.tachiyomi.source.CatalogueSource
@@ -13,6 +14,7 @@ import exh.recs.sources.StaticResultPagingSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import yokai.i18n.MR
 import yokai.domain.manga.interactor.GetManga
 
 class BrowseRecommendsScreenModel(
@@ -43,7 +45,7 @@ class BrowseRecommendsScreenModel(
             try {
                 val source = resolveRecommendationSource()
                 if (source == null) {
-                    mutableState.update { State.Error("Could not resolve recommendation source") }
+                    mutableState.update { State.Error(fallback = MR.strings.rec_source_unavailable) }
                     return@launch
                 }
                 val result = source.requestNextPage(page)
@@ -77,7 +79,7 @@ class BrowseRecommendsScreenModel(
                     )
                 }
             } catch (e: Exception) {
-                mutableState.update { State.Error(e.message ?: "Unknown error") }
+                mutableState.update { State.Error(e.message) }
             }
         }
     }
@@ -98,6 +100,9 @@ class BrowseRecommendsScreenModel(
             val sourceCategory: dev.icerock.moko.resources.StringResource,
             val sourceContentType: RecommendationContentType,
         ) : State()
-        data class Error(val message: String) : State()
+        data class Error(
+            val message: String? = null,
+            val fallback: StringResource = MR.strings.unknown_error,
+        ) : State()
     }
 }

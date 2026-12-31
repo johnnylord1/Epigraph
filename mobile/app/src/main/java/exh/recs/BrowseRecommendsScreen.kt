@@ -105,7 +105,7 @@ class BrowseRecommendsScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = currentState.message,
+                            text = currentState.message ?: stringResource(currentState.fallback),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.error,
                         )

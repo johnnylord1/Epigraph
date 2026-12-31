@@ -2225,4 +2225,20 @@
     <string name="pref_change_app_icon_summary">此功能目前仍处于高度实验阶段！</string>
     <string name="pref_change_app_icon_title">要更改应用图标吗？</string>
     <string name="pref_change_app_icon_message">[高度实验性] 这可能会导致应用退出！</string>
+    <string name="novel_error_tap_to_dismiss">点按关闭</string>
+    <string name="local_books_categories_failed">无法保存分类</string>
+    <string name="local_books_remove_failed">无法移除书籍</string>
+    <string name="data_and_storage_legacy_notice">你打开了旧版“数据与存储”</string>
+    <string name="mangadex_source_not_found">未找到 MangaDex 图源</string>
+    <string name="rec_source_unavailable">这些推荐不可用</string>
+    <string name="batch_add_ok">[OK]</string>
+    <string name="batch_add_error">[错误]</string>
+    <string name="batch_add_summary">\n摘要：\n已添加：%1$d\n失败：%2$d</string>
+    <string name="batch_add_success_log_message">已添加图库：%1$s</string>
+    <string name="batch_add_unknown_type_log_message">未知的图库类型：%1$s</string>
+    <string name="batch_add_unknown_source_log_message">图库的图源未知：%1$s</string>
+    <string name="batch_add_not_exist_log_message">图库不存在：%1$s</string>
+    <string name="gallery_adder_chapter_fetch_error">无法更新图库的章节：%1$s</string>
+    <string name="gallery_adder_could_not_add_gallery">无法添加图库（%1$s）</string>
+    <string name="gallery_adder_could_not_identify_chapter">无法识别章节（%1$s）</string>
 </resources>

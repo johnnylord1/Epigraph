@@ -2256,4 +2256,20 @@
     <string name="pref_change_app_icon_summary">¡Esta función aún es muy experimental!</string>
     <string name="pref_change_app_icon_title">¿Cambiar icono de la app?</string>
     <string name="pref_change_app_icon_message">[Muy experimental] ¡Esto puede cerrar la app!</string>
+    <string name="novel_error_tap_to_dismiss">toca para cerrar</string>
+    <string name="local_books_categories_failed">No se pudieron guardar las categorías</string>
+    <string name="local_books_remove_failed">No se pudo eliminar el libro</string>
+    <string name="data_and_storage_legacy_notice">Has abierto la versión antigua de Datos y almacenamiento</string>
+    <string name="mangadex_source_not_found">No se encontró la fuente MangaDex</string>
+    <string name="rec_source_unavailable">Estas recomendaciones no están disponibles</string>
+    <string name="batch_add_ok">[OK]</string>
+    <string name="batch_add_error">[ERROR]</string>
+    <string name="batch_add_summary">\nResumen:\nAñadidas: %1$d\nFallidas: %2$d</string>
+    <string name="batch_add_success_log_message">Galería añadida: %1$s</string>
+    <string name="batch_add_unknown_type_log_message">Tipo de galería desconocido: %1$s</string>
+    <string name="batch_add_unknown_source_log_message">Fuente desconocida para la galería: %1$s</string>
+    <string name="batch_add_not_exist_log_message">La galería no existe: %1$s</string>
+    <string name="gallery_adder_chapter_fetch_error">No se pudieron actualizar los capítulos de la galería: %1$s</string>
+    <string name="gallery_adder_could_not_add_gallery">No se pudo añadir la galería (%1$s)</string>
+    <string name="gallery_adder_could_not_identify_chapter">No se pudo identificar el capítulo (%1$s)</string>
 </resources>

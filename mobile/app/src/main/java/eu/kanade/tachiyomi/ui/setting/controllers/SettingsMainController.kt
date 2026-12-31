@@ -114,7 +114,7 @@ class SettingsMainController : SettingsLegacyController(), FloatingSearchInterfa
             onClick { navigateTo(SettingsDataController()) }
             onLongClick {
                 navigateTo(SettingsDataLegacyController())
-                context.toast("You're entering legacy version of 'Data and storage'")
+                context.toast(context.getString(MR.strings.data_and_storage_legacy_notice))
             }
         }
         // Advanced — Compose-only. Legacy fallback removed per Phase F.5; the

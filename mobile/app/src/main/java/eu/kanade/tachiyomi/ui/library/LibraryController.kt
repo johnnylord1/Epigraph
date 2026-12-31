@@ -3368,7 +3368,7 @@ open class LibraryController(
                                 }
                             }
                         }
-                    }.onFailure { books.showStatus(it.message ?: "Categories could not be saved") }
+                    }.onFailure { books.showStatus(context.getString(MR.strings.local_books_categories_failed)) }
                     books.reloadCategories()
                 }
             }
@@ -3378,7 +3378,7 @@ open class LibraryController(
     private fun removeBook(book: epigraph.books.local.LocalBook) {
         viewScope.launch {
             runCatching { localBookRepository.remove(book.bookId, removeFile = true) }
-                .onFailure { unifiedBooksView?.showStatus(it.message ?: "Book could not be removed") }
+                .onFailure { activity?.let { unifiedBooksView?.showStatus(it.getString(MR.strings.local_books_remove_failed)) } }
         }
     }
 
@@ -3858,7 +3858,7 @@ open class LibraryController(
                 viewScope.launch {
                     runCatching {
                         if (changes.isNotEmpty()) applyChanges(changes)
-                    }.onFailure { books.showStatus(it.message ?: "Categories could not be saved") }
+                    }.onFailure { books.showStatus(context.getString(MR.strings.local_books_categories_failed)) }
                     books.reloadCategories()
                     destroyActionModeIfNeeded()
                 }
@@ -3876,7 +3876,7 @@ open class LibraryController(
                         localBookRepository.remove(book.bookId, removeFile = true)
                     }
                 }
-            }.onFailure { unifiedBooksView?.showStatus(it.message ?: "Book could not be removed") }
+            }.onFailure { activity?.let { unifiedBooksView?.showStatus(it.getString(MR.strings.local_books_remove_failed)) } }
         }
     }
 

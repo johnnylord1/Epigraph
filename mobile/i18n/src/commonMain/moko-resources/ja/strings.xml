@@ -2270,4 +2270,20 @@
     <string name="pref_change_app_icon_summary">この機能はまだ非常に実験的です！</string>
     <string name="pref_change_app_icon_title">アプリアイコンを変更しますか？</string>
     <string name="pref_change_app_icon_message">[非常に実験的] アプリが強制終了される場合があります！</string>
+    <string name="novel_error_tap_to_dismiss">タップして閉じる</string>
+    <string name="local_books_categories_failed">カテゴリーを保存できませんでした</string>
+    <string name="local_books_remove_failed">書籍を削除できませんでした</string>
+    <string name="data_and_storage_legacy_notice">「データとストレージ」の旧バージョンを開きました</string>
+    <string name="mangadex_source_not_found">MangaDexのソースが見つかりません</string>
+    <string name="rec_source_unavailable">このおすすめは利用できません</string>
+    <string name="batch_add_ok">[OK]</string>
+    <string name="batch_add_error">[エラー]</string>
+    <string name="batch_add_summary">\n結果:\n追加: %1$d件\n失敗: %2$d件</string>
+    <string name="batch_add_success_log_message">ギャラリーを追加しました: %1$s</string>
+    <string name="batch_add_unknown_type_log_message">不明な種類のギャラリーです: %1$s</string>
+    <string name="batch_add_unknown_source_log_message">ギャラリーのソースが不明です: %1$s</string>
+    <string name="batch_add_not_exist_log_message">ギャラリーが存在しません: %1$s</string>
+    <string name="gallery_adder_chapter_fetch_error">ギャラリーの章を更新できませんでした: %1$s</string>
+    <string name="gallery_adder_could_not_add_gallery">ギャラリーを追加できませんでした（%1$s）</string>
+    <string name="gallery_adder_could_not_identify_chapter">章を特定できませんでした（%1$s）</string>
 </resources>

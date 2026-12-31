@@ -201,7 +201,7 @@ class InterceptActivity : BaseActivity<Nothing>() {
 
         status.value = when (result) {
             is GalleryAddEvent.Success -> InterceptResult.Success(result.manga.id!!, result.manga)
-            is GalleryAddEvent.Fail -> InterceptResult.Failure(result.logMessage)
+            is GalleryAddEvent.Fail -> InterceptResult.Failure(result.logMessage(this))
         }
     }
 }

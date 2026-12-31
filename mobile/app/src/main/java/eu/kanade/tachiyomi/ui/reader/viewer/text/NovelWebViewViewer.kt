@@ -2428,7 +2428,8 @@ class NovelWebViewViewer(val activity: ReaderActivity) :
 
     private fun showInlineError(message: String, isPrepend: Boolean) {
         scope.launch(Dispatchers.Main) {
-            val escapedMessage = message.replace("\\", "\\\\")
+            val messageWithHint = "$message (${activity.getString(MR.strings.novel_error_tap_to_dismiss)})"
+            val escapedMessage = messageWithHint.replace("\\", "\\\\")
                 .replace("'", "\\'")
                 .replace("\n", "\\n")
 
@@ -2445,7 +2446,7 @@ class NovelWebViewViewer(val activity: ReaderActivity) :
                     errorDiv.style.color = '#FF5252';
                     errorDiv.style.backgroundColor = 'rgba(255, 82, 82, 0.1)';
                     errorDiv.style.cursor = 'pointer';
-                    errorDiv.innerHTML = '$escapedMessage (tap to dismiss)';
+                    errorDiv.innerHTML = '$escapedMessage';
                     errorDiv.onclick = function() { errorDiv.remove(); };
 
                     if ($isPrepend) {

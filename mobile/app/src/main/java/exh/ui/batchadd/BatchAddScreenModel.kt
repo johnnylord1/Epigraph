@@ -14,6 +14,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import yokai.i18n.MR
+import yokai.util.lang.getString
 
 class BatchAddScreenModel(
     private val exhPreferences: ExhPreferences = get(),
@@ -81,15 +83,15 @@ class BatchAddScreenModel(
                         progress = i + 1,
                         events = state.events.plus(
                             when (result) {
-                                is GalleryAddEvent.Success -> "OK"
-                                is GalleryAddEvent.Fail -> "Error"
-                            } + " " + result.logMessage,
+                                is GalleryAddEvent.Success -> context.getString(MR.strings.batch_add_ok)
+                                is GalleryAddEvent.Fail -> context.getString(MR.strings.batch_add_error)
+                            } + " " + result.logMessage(context),
                         ),
                     )
                 }
             }
 
-            val summary = "Added ${succeeded.size}, Failed ${failed.size}"
+            val summary = context.getString(MR.strings.batch_add_summary, succeeded.size, failed.size)
             mutableState.update { state ->
                 state.copy(events = state.events + summary)
             }

@@ -67,7 +67,7 @@ class MangaDexFollowsScreen(private val sourceId: Long) : Screen() {
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = currentState.message,
+                                text = currentState.message ?: stringResource(currentState.fallback),
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                         }
